@@ -203,7 +203,7 @@ export function Project({ project, env, pulls = false }: { project: string; env:
           ) : (
             <div className="flex flex-col gap-3">
             <div role="group" aria-label="View" className="self-start">
-              <Tabs variant="segmented" size="sm" tabs={[{ value: "table", label: "Table" }, { value: "canvas", label: "Canvas" }]} value={view} onValueChange={(v) => { setView(v as View); keepView(v as View); }} />
+              <Tabs variant="segmented" tabs={[{ value: "table", label: "Table" }, { value: "canvas", label: "Canvas" }]} value={view} onValueChange={(v) => { setView(v as View); keepView(v as View); }} />
             </div>
             {view === "canvas" ? <Canvas project={project} env={e} base={base} /> : <>
             {tags.length > 0 && (

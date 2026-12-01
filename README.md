@@ -1,4 +1,4 @@
-<p align="center"><img src=".github/assets/banner.svg" width="800" alt="Yawl. Open source PaaS. Deploy to your own servers. Push to Git. Yawl builds, deploys and rolls back on failure."></p>
+<p align="center"><img src=".github/assets/banner.png" width="800" alt="Yawl. Self-hosted PaaS. Deploy to your own servers. Every push deploys. Postgres restores to any second."></p>
 
 <p align="center">
   <a href="https://github.com/behzodhalil/yawl/actions/workflows/ci.yml"><img src="https://github.com/behzodhalil/yawl/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

@@ -136,7 +136,7 @@ function PageForm({ list, page, onSaved }: { list: SPList; page?: SPage; onSaved
             notify("Status page saved", "success", "The page changes within a minute."); onSaved(p);
           } catch (e) { setErr(errText(e)); }
         }}>{page ? "Save" : "Make the page"}</Button>
-        {page && <Button variant="secondary-destructive" onClick={() => setDeleting(true)}>Delete page</Button>}
+        {page && <Button variant="destructive" onClick={() => setDeleting(true)}>Delete page</Button>}
       </div>
       {err && <Callout tone="bad">{err}</Callout>}
       {deleting && page && (

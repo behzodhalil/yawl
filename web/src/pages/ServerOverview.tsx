@@ -93,7 +93,7 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
 function Info({ s }: { s: ServerView }) {
   return (
     <LayerCard render={<section />} className="col-span-full" aria-label="Info">
-      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-[18px] p-[18px]">
+      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-4 p-4">
         <Fact k="System">{s.os_name || NOT}{s.kernel && <div className={cn(SUBTLE, "font-mono")}>{s.kernel}</div>}</Fact>
         <Fact k="CPU">{s.cores ? `${s.cores} ${s.cores === 1 ? "core" : "cores"}` : NOT}</Fact>
         <Fact k="Memory">{s.mem_total ? bytes(s.mem_total) : NOT}</Fact>
