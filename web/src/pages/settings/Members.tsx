@@ -68,7 +68,7 @@ export function Members() {
                 <Table.Row key={m.id}>
                   <Table.Cell>{m.email}</Table.Cell>
                   <Table.Cell>
-                    {m.role === "admin" && admins === 1 ? ROLES.admin : <Select size="sm" aria-label={`Role of ${m.email}`} className="min-w-32" value={m.role} items={ROLES}
+                    {m.role === "admin" && admins === 1 ? <>{ROLES.admin}<div className="text-sm text-kumo-subtle">Only admin. Invite another admin before you change this role or leave.</div></> : <Select size="sm" aria-label={`Role of ${m.email}`} className="min-w-32" value={m.role} items={ROLES}
                       onValueChange={(v) => {
                         const r = String(v);
                         if (m.email === me.data?.email) return setSure({ kind: "ownRole", role: r });
@@ -94,14 +94,13 @@ export function Members() {
           </Table>
         </LayerCard>
       )}
-      {admins === 1 && <p className="text-kumo-subtle">You are the only admin. Invite another admin before you change your role or leave the team.</p>}
       {two.data && (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span>{two.data.required ? "Two-step sign-in is required for everyone." : "Two-step sign-in is up to each member."}</span>
-          <Button size="sm" onClick={() => two.data!.required ? act(() => api("PUT", "/api/settings/two-step", { required: false })) : setAsk({ title: "Require two-step sign-in for everyone?", yes: "Yes, require it", run: () => api("PUT", "/api/settings/two-step", { required: true }) })}>
-            {two.data.required ? "Stop requiring it" : "Require two-step sign-in for everyone"}
+        <Card title="Two-step sign-in" level={3} className="max-w-[560px]">
+          <p className="text-kumo-subtle">{two.data.required ? "Every member must set up two-step sign-in." : "Each member decides whether to use two-step sign-in."}</p>
+          <Button className="self-start" onClick={() => two.data!.required ? act(() => api("PUT", "/api/settings/two-step", { required: false })) : setAsk({ title: "Require two-step sign-in for everyone?", yes: "Yes, require it", run: () => api("PUT", "/api/settings/two-step", { required: true }) })}>
+            {two.data.required ? "Stop requiring it" : "Require it for everyone"}
           </Button>
-        </div>
+        </Card>
       )}
       {inviting && (
         <div ref={form} className="max-w-[560px]">

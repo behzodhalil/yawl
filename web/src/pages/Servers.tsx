@@ -24,7 +24,7 @@ export const FILL: Record<Level, string> = {
 export const TEXT: Record<Level, string | undefined> = { ok: undefined, warn: "text-kumo-warning", bad: "text-kumo-danger" };
 
 function DiskMeter({ pct }: { pct: number }) {
-  return <Meter label="Disk used" value={pct} customValue={`${pct}%`} className="w-32" indicatorClassName={FILL[level(pct)]} />;
+  return <Meter label="Disk used" value={pct} customValue={`${pct}%`} className="w-32 [&>div>:first-child]:sr-only" indicatorClassName={FILL[level(pct)]} />;
 }
 
 export function ServerState({ s }: { s: ServerView }) {
@@ -85,14 +85,14 @@ export function Servers() {
     sort: { name: (s) => s.name, seen: (s) => s.last_heartbeat ?? 0, disk: (s) => s.disk_used_pct } });
   return (
     <Shell crumb={["Servers"]} active="/servers">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1>Servers</h1><p className="mt-1 text-kumo-subtle">Each server runs one agent. The agent dials out to this panel, so no management port is open on it.</p></div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1>Servers</h1>
         <ButtonLink to="/servers/new" variant="primary" icon={<Icon name="plus" />}>Add server</ButtonLink>
       </div>
       {!list.data ? <Loading what={list} /> : (
         <div className="flex flex-col gap-3">
           {list.data.length === 1 && !managed && (
-            <Callout tone="warn">This machine watches itself. If it goes down, no message can be sent. A second machine fixes this in a later version.</Callout>
+            <Callout tone="warn">This server watches itself, so no alert goes out if it goes down. <Link to="/notifications/watcher" className="underline underline-offset-3">Turn on the watcher</Link> to hear about outages from outside.</Callout>
           )}
           {list.data.length === 0 ? (managed ? (
             <div className="flex flex-col gap-3"><h2>Add your first server</h2><p className="text-kumo-subtle">{MANAGED_NEEDS}</p><JoinCommand intro="Run the command on it; the server appears here within a minute." /></div>

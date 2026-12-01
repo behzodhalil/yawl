@@ -20,7 +20,6 @@ describe("Events", () => {
     expect(live.textContent).toContain("c03d9e5");
     expect(live.textContent).toContain("dilnoza");
     expect(live.textContent).toContain("2m 14s");
-    expect(live.querySelector("[aria-hidden=true]")!.textContent).toBe("d");
     expect(within(live).getByText("Deployed").className).toContain("ok");
     expect(within(screen.getByText("Add PDF export").closest("tr")!).getByText("Failed").className).toContain("bad");
     expect(screen.queryByText("health check failed")).toBeNull();

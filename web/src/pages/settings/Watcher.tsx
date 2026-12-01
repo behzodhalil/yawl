@@ -31,7 +31,7 @@ export function Watcher() {
               <Callout key={s.name} tone="warn">{`${s.name} is not watched yet: its agent has not taken the watcher's key.`}</Callout>
             ))}
             <div className="flex flex-wrap items-center gap-2.5">
-              <Button variant="secondary-destructive" onClick={() => setStop(true)}>Stop using the watcher</Button>
+              <Button variant="destructive" onClick={() => setStop(true)}>Stop using the watcher</Button>
             </div>
           </>
         ) : (

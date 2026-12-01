@@ -7,7 +7,7 @@ describe("Projects", () => {
   it("empty", async () => {
     fakeApi({ "GET /api/projects": [] });
     render(<Projects />);
-    await screen.findByText("No projects yet.");
+    await screen.findByText("No projects yet. Each one starts with a production environment.");
     expect(screen.getAllByText("New project").length).toBeGreaterThan(0);
   });
   it("lists projects with their service counts", async () => {
@@ -19,12 +19,11 @@ describe("Projects", () => {
     });
     render(<Projects />);
     await screen.findByText("acme");
-    expect(screen.getByText("New projects start with a production environment. Add more environments from the environment menu.")).toBeTruthy();
     expect(screen.getByText("3 services")).toBeTruthy();
     expect(screen.getByText("staging")).toBeTruthy();
     expect(screen.getByText("No services yet")).toBeTruthy();
-    expect(screen.getByTitle("Web Service").lastChild!.textContent).toBe("2");
-    expect(screen.getByTitle("Postgres").lastChild!.textContent).toBe("1");
+    expect(screen.getByTitle("Web service").textContent).toMatch(/2web$/);
+    expect(screen.getByTitle("Postgres").textContent).toMatch(/1postgres$/);
   });
   it("links a project without production to its first environment", async () => {
     fakeApi({ "GET /api/projects": [{ name: "x", envs: [{ name: "pr-3", preview_of: "dev", server: "hel1", services: [] }, { name: "dev", server: "hel1", services: [] }] }] });
@@ -37,12 +36,12 @@ describe("Projects", () => {
     many[3].name = "api-core";
     fakeApi({ "GET /api/projects": many });
     render(<Projects />);
-    await screen.findByText("25 projects");
+    await screen.findAllByText(/^(p\d\d|api-core)$/);
     expect(screen.getAllByText(/^(p\d\d|api-core)$/).length).toBe(20);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
     expect(screen.getAllByText(/^(p\d\d|api-core)$/).length).toBe(5);
     fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "api" } });
-    expect(screen.getByText("1 project")).toBeTruthy();
+    expect(screen.getByText("1 project found")).toBeTruthy();
     expect(screen.getByText("api-core")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "billing" } });
     expect(screen.getByText("p07")).toBeTruthy();

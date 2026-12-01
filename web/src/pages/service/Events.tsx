@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { Button, LayerCard, LayerDialog, Table, InlineCopyText } from "@cloudflare/kumo";
 import { api } from "../../api";
 import { actorName, deployWord, shortRef, shortSha, took } from "../../format";
-import { Author, firstLine } from "./Deploy";
+import { firstLine } from "./Deploy";
 import { navigate } from "../../router";
 import type { DeployRow } from "../../types";
 import { Ago, Callout, Empty, Link, Loading, Modal, StatusBadge, errText, useBusy, useLoad } from "../../ui";
@@ -32,7 +32,6 @@ export function Events({ project, env, service }: { project: string; env: string
                   <Table.Row key={d.id}>
                     <Table.Cell>
                       <div className="flex min-w-0 items-center gap-3">
-                        <Author by={d.by} />
                         <div className="min-w-0">
                           <Link to={`${base}/deploys/${d.id}`} className="block max-w-[60ch] truncate font-medium">{(d.subject && firstLine(d.subject)) || shortSha(d.commit) || "Branch head"}</Link>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-kumo-subtle">

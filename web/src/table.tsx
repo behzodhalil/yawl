@@ -36,8 +36,8 @@ export function SortTh<T>({ t, k, children, right }: { t: Table<T>; k: string; c
 
 export function TableBar<T>({ t, noun, find }: { t: Table<T>; noun: string; find: string }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="flex flex-col"><span className="text-kumo-subtle">Total</span><b className="font-medium">{t.total} {t.total === 1 ? noun.slice(0, -1) : noun}</b></div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <span className="text-kumo-subtle" aria-live="polite">{t.q.trim() ? `${t.total} ${t.total === 1 ? noun.slice(0, -1) : noun} found` : ""}</span>
       <InputGroup className="w-full sm:w-60">
         <InputGroup.Addon><Icon name="search" /></InputGroup.Addon>
         <InputGroup.Input type="search" aria-label={find} placeholder="Search" value={t.q} onChange={(e) => t.search(e.target.value)} />

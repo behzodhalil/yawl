@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cstyle%3E.e%7Bfill:%2357534e%7D.f%7Bfill:%231c1917%7D.y%7Bfill:%23fafaf9%7D%40media (prefers-color-scheme:dark)%7B.e%7Bfill:%23a9a49e%7D.f%7Bfill:%23f2f0ee%7D.y%7Bfill:%23141312%7D%7D%3C/style%3E%3Crect class=%22e%22 width=%2264%22 height=%2264%22/%3E%3Crect class=%22f%22 width=%2264%22 height=%2258%22/%3E%3Cpath class=%22y%22 d=%22M13 10h11l8 13 8-13h11L37 31v18H27V31Z%22/%3E%3C/svg%3E" type="image/svg+xml" />
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 54 54%22%3E%3Cstyle%3Erect%7Bfill:%2315140d%7D%40media (prefers-color-scheme:dark)%7Brect%7Bfill:%23f3f1e6%7D%7D%3C/style%3E%3Crect y=%2218%22 width=%2236%22 height=%2236%22/%3E%3Crect x=%2242%22 width=%2212%22 height=%2212%22/%3E%3C/svg%3E" type="image/svg+xml" />
 {{if and (eq .Page "me") (not .Open)}}<meta http-equiv="refresh" content="4">{{end}}
 <title>{{if .Title}}{{.Title}} · {{end}}Yawl Cloud</title>
 {{if .CSS}}<link rel="stylesheet" href="{{.CSS}}">{{end}}
@@ -22,7 +22,7 @@
 </style></head><body>
 {{if .App}}<div class="solo">
 <header class="top">
-<a class="brand" href="/"><span class="mark" aria-hidden="true">Y</span>Yawl Cloud</a>
+<a class="brand" href="/"><svg viewBox="0 0 54 54" width="16" height="16" fill="currentColor" aria-hidden="true" style="flex:none;margin-right:8px"><rect y="18" width="36" height="36"/><rect x="42" width="12" height="12"/></svg>Yawl Cloud</a>
 <nav class="crumb" aria-label="Breadcrumb">{{if .Title}}<b>{{.Title}}</b>{{end}}</nav>
 {{if .Login}}<span class="tbtn">{{.Login}}</span>
 <form class="tbtn" method="post" action="/signout"><button>Sign out</button></form>{{end}}
@@ -44,7 +44,7 @@
 
 {{define "landing"}}
 <div class="auth"><div class="box">
-<div class="logo"><span class="mark" aria-hidden="true">Y</span>Yawl Cloud</div>
+<div class="logo"><svg viewBox="0 0 54 54" width="16" height="16" fill="currentColor" aria-hidden="true" style="flex:none;margin-right:8px"><rect y="18" width="36" height="36"/><rect x="42" width="12" height="12"/></svg>Yawl Cloud</div>
 <div class="col" style="gap:6px"><h1>Sign in to Yawl Cloud</h1>
 <p class="muted">Your own Yawl panel, hosted for you. Your apps run on servers you rent and join to it.</p></div>
 <a class="btn pri wide" href="/auth/github">{{template "github"}}Continue with GitHub</a>

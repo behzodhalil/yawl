@@ -11,9 +11,9 @@ import { Callout, EnvName, Field, Icon, Link, errText, useBusy, useLoad, useReve
 import { BuildStep, choiceFor, detectedChoice, type BuildChoice } from "./BuildStep";
 
 const KINDS: [string, string, string, string][] = [
-  ["web", "Web Service", "globe", "Answers HTTP on a URL. Deploys blue/green behind a health check."],
-  ["worker", "Background Worker", "worker", "Runs without a port: queues, schedulers, bots."],
-  ["cron", "Cron Job", "cron", "Runs a command on a schedule, on the server, even when the panel is down."],
+  ["web", "Web service", "globe", "Answers HTTP on a URL. Deploys blue/green behind a health check."],
+  ["worker", "Background worker", "worker", "Runs without a port: queues, schedulers, bots."],
+  ["cron", "Cron job", "cron", "Runs a command on a schedule, on the server, even when the panel is down."],
   ["postgres", "Postgres", "postgres", `Postgres ${DB_VERSIONS.postgres[0]} with daily backups off this server.`],
   ["valkey", "Valkey", "valkey", "A Redis compatible cache and queue, kept on disk."],
   ["mysql", "MySQL", "mysql", "MySQL 8.4 with daily backups off this server."],
@@ -297,13 +297,26 @@ export function NewService({ project, env, kind }: { project: string; env: strin
   return (
     <Shell crumb={[<Link to="/">Projects</Link>, <Link to={`/p/${project}/${env}`}>{project}</Link>, <EnvName env={env} />, "New service"]} active="/">
       <h1>{importing ? "Import an app" : "New service"}</h1>
+      <h2 className="-mb-3 text-sm font-medium text-kumo-subtle">Apps</h2>
       <Grid variant="3up" gap="sm">
-        {KINDS.map(([k, label, icon, text]) => (
+        {KINDS.filter(([k]) => !isDb(k)).map(([k, label, icon, text]) => (
           <LayerCard key={k} render={<button type="button" onClick={() => choose(k)} />} aria-pressed={form?.kind === k && !importing} className={cn(TILE, form?.kind === k && !importing && "bg-kumo-tint ring-2 ring-kumo-brand")}>
             <span className="flex items-center gap-2.5"><Icon name={icon} /><b className="font-semibold">{label}</b></span>
             <span className="text-kumo-subtle">{text}</span>
           </LayerCard>
         ))}
+      </Grid>
+      <h2 className="-mb-3 text-sm font-medium text-kumo-subtle">Databases</h2>
+      <Grid variant="3up" gap="sm">
+        {KINDS.filter(([k]) => isDb(k)).map(([k, label, icon, text]) => (
+          <LayerCard key={k} render={<button type="button" onClick={() => choose(k)} />} aria-pressed={form?.kind === k && !importing} className={cn(TILE, form?.kind === k && !importing && "bg-kumo-tint ring-2 ring-kumo-brand")}>
+            <span className="flex items-center gap-2.5"><Icon name={icon} /><b className="font-semibold">{label}</b></span>
+            <span className="text-kumo-subtle">{text}</span>
+          </LayerCard>
+        ))}
+      </Grid>
+      <h2 className="-mb-3 text-sm font-medium text-kumo-subtle">Other ways to start</h2>
+      <Grid variant="3up" gap="sm">
         <LayerCard render={<button type="button" onClick={() => choose("web", true)} />} aria-pressed={importing} className={cn(TILE, importing && "bg-kumo-tint ring-2 ring-kumo-brand")}>
           <span className="flex items-center gap-2.5"><Icon name="code" /><b className="font-semibold">Import an app</b></span>
           <span className="text-kumo-subtle">Made with Lovable, Bolt, v0 or Replit, from its GitHub repository.</span>

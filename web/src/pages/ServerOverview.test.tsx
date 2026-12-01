@@ -86,6 +86,22 @@ describe("ServerOverview", () => {
     expect(screen.getAllByText(/cores/)).toHaveLength(1);
   });
 
+  it("names a broken private network briefly and keeps the cause on hover", async () => {
+    const cause = "the private network is not up: interface yawl0: operation not permitted";
+    fakeApi({
+      "GET /api/servers": [{ ...base, ...facts, private_ip: "10.73.0.1", network: cause }],
+      "GET /api/servers/hel1/metrics": { range: "24h", step_s: 60, points: [], services: [] },
+    });
+    render(<ServerOverview name="hel1" />);
+    expect((await screen.findByText("Private network down")).getAttribute("title")).toBe(cause);
+    cleanup();
+    fakeApi({
+      "GET /api/servers": [{ ...base, ...facts, network: "rejoin to use the private network" }],
+      "GET /api/servers/hel1/metrics": { range: "24h", step_s: 60, points: [], services: [] },
+    });
+    render(<ServerOverview name="hel1" />);
+    expect(await screen.findByText("rejoin to use the private network")).toBeTruthy();
+  });
   it("says network speed in bits", () => {
     expect(rate(1.25e6)).toBe("10.0 Mbps");
     expect(rate(5000)).toBe("40 kbps");

@@ -14,7 +14,7 @@ import { ServerSelect, firstOnlineName } from "./NewProject";
 import { DeleteDialog } from "../DeleteDialog";
 import { Pager, SortTh, TableBar, useTable } from "../table";
 
-export const KIND: Record<string, [string, string]> = { web: ["Web Service", "globe"], worker: ["Background Worker", "worker"], cron: ["Cron Job", "cron"], postgres: ["Postgres", "postgres"], valkey: ["Valkey", "valkey"], mysql: ["MySQL", "mysql"], mongodb: ["MongoDB", "mongodb"], mariadb: ["MariaDB", "mariadb"], clickhouse: ["ClickHouse", "clickhouse"] };
+export const KIND: Record<string, [string, string]> = { web: ["Web service", "globe"], worker: ["Background worker", "worker"], cron: ["Cron job", "cron"], postgres: ["Postgres", "postgres"], valkey: ["Valkey", "valkey"], mysql: ["MySQL", "mysql"], mongodb: ["MongoDB", "mongodb"], mariadb: ["MariaDB", "mariadb"], clickhouse: ["ClickHouse", "clickhouse"] };
 
 type CopyPlan = { lines: string[]; to_pubkey?: string; recovery_pubkey?: string; vars: SealedRow[] };
 

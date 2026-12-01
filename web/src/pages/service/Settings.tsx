@@ -324,7 +324,7 @@ function DeleteService({ project, env, service, path, kind }: { project: string;
     <LayerCard id="danger" render={<section />} className="flex flex-col">
       <h2>Delete service</h2>
       <p className="text-kumo-subtle">{kind === "postgres" ? "The database stops at once. After 48 hours in the trash its data and its backups are gone." : "It stops at once and waits 48 hours in the trash, where it can be restored."}</p>
-      <div><Button variant="secondary-destructive" onClick={async () => {
+      <div><Button variant="destructive" onClick={async () => {
         setErr("");
         try { setInfo(await api<{ purge_at: number; users: string[] }>("GET", path + "/delete-info")); } catch (e) { setErr(errText(e)); }
       }}>Delete service</Button></div>

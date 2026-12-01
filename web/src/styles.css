@@ -19,7 +19,10 @@
     --ok: var(--color-kumo-success); --warn: var(--color-kumo-warning); --bad: var(--color-kumo-danger);
     --accent: var(--color-kumo-brand); --pri: var(--color-kumo-brand);
     --display: var(--font-sans); --body: var(--font-sans); --mono: var(--font-mono);
+    --focus-ring: #2563eb;
+    --danger-fill: #dc2626;
   }
+  :root[data-mode="dark"] { --focus-ring: #60a5fa; --danger-fill: #b91c1c; }
   html, body, #root { height: 100%; }
   #root { isolation: isolate; }
   body { background: var(--color-kumo-canvas); color: var(--text-color-kumo-default); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
@@ -33,7 +36,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:400 14px/1.5 var(--body);-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 code{font-family:var(--mono);font-size:12.5px}
 h1,h2,h3{margin:0;text-wrap:balance}
 h1{font:600 24px/1.2 var(--display);letter-spacing:-.01em}
@@ -43,8 +46,8 @@ p{margin:0}
 .ico{width:16px;height:16px;flex:none}
 main{overflow:auto;min-width:0}
 input[type=file]{font:inherit}
-input[type=file]::file-selector-button{font:inherit;height:36px;padding:0 14px;margin-right:10px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:inherit;cursor:pointer}
-.logs{background:var(--bg);border:1px solid var(--line);border-radius:6px;font:12px/1.65 var(--mono);max-height:420px;overflow:auto;padding:8px 0}
+input[type=file]::file-selector-button{font:inherit;height:36px;padding:0 14px;margin-right:10px;border:1px solid var(--line2);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer}
+.logs{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-sm);font:12px/1.65 var(--mono);max-height:420px;overflow:auto;padding:8px 0}
 .logs div{padding:0 14px;white-space:pre-wrap;word-break:break-word}
 .logs .ts{color:var(--dim)}.logs .er{color:var(--bad)}
 .logs .ln{display:flex;gap:12px;align-items:flex-start;white-space:normal}
@@ -56,7 +59,7 @@ input[type=file]::file-selector-button{font:inherit;height:36px;padding:0 14px;m
 .logs .ln .tx{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .logs .ln.hd .tx{font-weight:600}
 .logs .ln.js{cursor:pointer}
-.logs .ln .pill{display:inline-block;margin-right:8px;padding:0 6px;border:1px solid var(--line);font-size:11px;text-transform:uppercase;color:var(--dim)}
+.logs .ln .pill{display:inline-block;margin-right:8px;padding:0 6px;border:1px solid var(--line);font-size:11px;color:var(--dim)}
 .logs .ln .pill.warn,.logs .ln .st.warn{color:var(--warn)}.logs .ln .pill.bad,.logs .ln .st.bad{color:var(--bad)}.logs .ln .st.ok{color:var(--ok)}
 .logs .ln .st{margin-right:8px;font-variant-numeric:tabular-nums}
 .logs .raw{padding-left:28px;color:var(--dim);overflow-wrap:anywhere}
@@ -118,6 +121,35 @@ input[type=checkbox]:disabled,input[type=radio]:disabled{opacity:.5;cursor:not-a
 }
 
 @layer utilities {
+  .shadow-xs { --tw-shadow: 0 0 #0000 !important; }
+  [data-kumo-component="Button"], [data-kumo-component="LinkButton"] { transition: background-color 100ms; }
+  :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"])[class*=" h-6.5 "]:not([class*="size-6.5"]) { height: 32px; padding-inline: 11px; font-size: 13.5px; }
+  :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"])[class*="size-6.5"] { width: 32px; height: 32px; }
+  [data-kumo-component="Button"]:focus-visible, [data-kumo-component="LinkButton"]:focus-visible { outline: 2px solid var(--focus-ring) !important; outline-offset: 2px; }
+  button[style*="--color-kumo-brand"], a[style*="--color-kumo-brand"] {
+    --kumo-button-emphasis-bg: var(--text-color-kumo-default) !important;
+    --kumo-button-emphasis-ring: var(--text-color-kumo-default) !important;
+    color: var(--color-kumo-base) !important;
+  }
+  button[style*="--color-kumo-brand"] > span[aria-hidden="true"], a[style*="--color-kumo-brand"] > span[aria-hidden="true"] { display: none; }
+  button[style*="--color-kumo-brand"]:not(:disabled):hover, a[style*="--color-kumo-brand"]:hover { --kumo-button-emphasis-bg: color-mix(in oklab, var(--text-color-kumo-default) 86%, var(--color-kumo-base)) !important; }
+  button[style*="--color-kumo-brand"]:not(:disabled):active, a[style*="--color-kumo-brand"]:active { --kumo-button-emphasis-bg: color-mix(in oklab, var(--text-color-kumo-default) 76%, var(--color-kumo-base)) !important; }
+  button[style*="--color-kumo-danger"], a[style*="--color-kumo-danger"] {
+    --kumo-button-emphasis-bg: var(--danger-fill) !important;
+    --kumo-button-emphasis-ring: var(--danger-fill) !important;
+  }
+  button[style*="--color-kumo-danger"] > span[aria-hidden="true"], a[style*="--color-kumo-danger"] > span[aria-hidden="true"] { display: none; }
+  button[style*="--color-kumo-danger"]:not(:disabled):hover { --kumo-button-emphasis-bg: color-mix(in oklab, var(--danger-fill) 88%, black) !important; }
+  button[style*="--color-kumo-danger"]:not(:disabled):active { --kumo-button-emphasis-bg: color-mix(in oklab, var(--danger-fill) 80%, black) !important; }
+  [role="group"] [aria-haspopup][style*="--color-kumo-brand"] { border-inline-start: 1px solid color-mix(in oklab, var(--color-kumo-base) 40%, transparent); }
+  @media (prefers-reduced-motion: no-preference) {
+    :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]):not(:disabled):not([role="group"] *):active { transform: translateY(1px); }
+  }
+  button:disabled[class*="kumo-button-emphasis-bg"] { opacity: 1; background: var(--color-kumo-recessed); color: var(--text-color-kumo-subtle) !important; --tw-ring-color: transparent; cursor: not-allowed; }
+  @media (forced-colors: active) {
+    [data-kumo-component="Button"], [data-kumo-component="LinkButton"] { border: 1px solid ButtonText; }
+    [data-kumo-component="Button"]:disabled { color: GrayText !important; border-color: GrayText; }
+  }
   .rounded, [data-kumo-component="Badge"], [role="meter"] .rounded-full { border-radius: 2px; }
   @media (max-width:760px){
     .settings .rail>ul,.settings .rail .del,.settings .rail:not(:has(.callout)){display:none}

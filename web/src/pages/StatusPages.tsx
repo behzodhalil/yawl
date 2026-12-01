@@ -3,7 +3,7 @@ import { Button, Checkbox, Combobox, LayerCard, Select, Switch, Table, Textarea,
 import { Shell } from "../Shell";
 import { api } from "../api";
 import { navigate } from "../router";
-import { ButtonLink, Callout, Confirm, Empty, Field, Link, Loading, Modal, Row, StatusBadge, errText, notify, useLoad, type BadgeKind, Input, Card } from "../ui";
+import { ButtonLink, Callout, Icon, Confirm, Empty, Field, Link, Loading, Modal, Row, StatusBadge, errText, notify, useLoad, type BadgeKind, Input, Card } from "../ui";
 
 type SPRow = { id?: string; name: string; subject: string };
 type Host = { host: string; dns: string; dns_detail: string; cert: string };
@@ -29,9 +29,9 @@ export function StatusPages() {
   const list = useLoad<SPList>(LIST);
   return (
     <Shell crumb={["Status pages"]} active="/status-pages">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1>Status pages</h1>
-        <ButtonLink to="/status-pages/new" variant="primary">New status page</ButtonLink>
+        <ButtonLink to="/status-pages/new" variant="primary" icon={<Icon name="plus" />}>New status page</ButtonLink>
       </div>
       {!list.data ? <Loading what={list} /> : list.data.pages.length === 0 ? (
         <Empty text="No status pages yet. A page shows the services you pick, under names you choose, at an address of yours." />
@@ -65,7 +65,7 @@ export function StatusPage({ id }: { id: string }) {
   }
   return (
     <Shell crumb={[<Link key="l" to="/status-pages">Status pages</Link>, page?.title ?? "New"]} active="/status-pages">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1>{page?.title ?? "New status page"}</h1>
         {page && <div className="flex flex-wrap items-center gap-2">
           {page.url && <ButtonLink to={page.url} target="_blank" rel="noreferrer">Open</ButtonLink>}

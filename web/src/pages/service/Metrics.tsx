@@ -27,6 +27,7 @@ export function Metrics({ project, env, service }: { project: string; env: strin
 function Graphs({ base, range, view }: { base: string; range: Range; view: ServiceView }) {
   const data = useLoad<{ step_s: number; points: AppPoint[] }>(`${base}/metrics?range=${range}`);
   if (!data.data) return <Loading what={data} />;
+  if (data.data.points.length === 0) return <p className="text-kumo-subtle">No metrics in this range yet. The agent sends a point every minute while the service runs.</p>;
   const web = view.form.kind === "web";
   const step = data.data.step_s * 1000;
   const to = Date.now();
