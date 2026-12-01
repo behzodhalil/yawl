@@ -117,7 +117,7 @@ function RequestLog({ path, onOpen, utc, onUtc }: { path: string; onOpen: (id: s
           {tiles.map(([label, value]) => (
             <LayerCard key={label} render={<dl />} className="m-0 min-w-35 px-4 py-3">
               <dt className="text-xs text-kumo-subtle">{label}</dt>
-              <dd className="m-0 font-mono text-[22px]">{value}</dd>
+              <dd className="m-0 font-mono text-2xl">{value}</dd>
             </LayerCard>
           ))}
         </div>

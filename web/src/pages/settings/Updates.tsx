@@ -56,7 +56,7 @@ export function Updates() {
           <p>{`v${s.latest} is out.`}</p>
           <div className="flex flex-wrap items-center gap-2.5">
             <Button icon={busy ? <span aria-hidden="true" className="inline-flex"><Loader size={14} /></span> : undefined} variant="primary" disabled={busy} onClick={() => run(false)}>{busy ? "Backing up and updating…" : `Update to v${s.latest}`}</Button>
-            {backupFailed && <Button variant="secondary-destructive" disabled={busy} onClick={() => setAsking(true)}>Update without a backup</Button>}
+            {backupFailed && <Button variant="destructive" disabled={busy} onClick={() => setAsking(true)}>Update without a backup</Button>}
           </div>
         </>
       )}

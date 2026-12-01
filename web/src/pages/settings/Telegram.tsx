@@ -85,8 +85,8 @@ function Shared({ tg, r, setTg, onOwn }: { tg: TG; r: Relay; setTg: (t: TG) => v
     <Card title={<><Icon name="telegram" />Telegram<StatusBadge kind="busy">Waiting</StatusBadge></>} className="max-w-[var(--w-form)]">
       <div className="flex flex-wrap items-center gap-7">
         <div className="flex flex-[1_1_320px] flex-col gap-3.5">
-          {group ? <p className="text-[15px]">Pick the group in Telegram. @{bot} joins it and links it.</p>
-            : <p className="text-[15px]">Press <b>Start</b> in the chat with @{bot} that just opened.</p>}
+          {group ? <p className="text-base">Pick the group in Telegram. @{bot} joins it and links it.</p>
+            : <p className="text-base">Press <b>Start</b> in the chat with @{bot} that just opened.</p>}
           {group && (
             <div className="flex flex-col gap-1.5">
               <span className="text-sm text-kumo-subtle">If @{bot} is in the group already, send this there:</span>
@@ -235,7 +235,7 @@ function OwnBot({ tg, setTg: setAll, other }: { tg: TG; setTg: (t: TG) => void; 
 
   if (tg.state === "pending") return (
     <Card title={<><Icon name="telegram" />Telegram<StatusBadge kind="busy">Waiting</StatusBadge></>} className="max-w-[var(--w-form)]">
-      <p className="text-[15px]">Send this code to @{tg.bot}.</p>
+      <p className="text-base">Send this code to @{tg.bot}.</p>
       <div className="flex flex-wrap items-center gap-2.5"><span className="rounded-lg border border-kumo-line bg-kumo-tint px-4 py-1.5 font-mono text-3xl font-medium tracking-[.08em]">{tg.code}</span><Copy text={tg.code ?? ""} /></div>
       <div className="flex flex-wrap items-center gap-2.5">
         <ButtonLink to={`https://t.me/${tg.bot}`} target="_blank" rel="noopener" icon={<Icon name="send" />}>Open @{tg.bot}</ButtonLink>

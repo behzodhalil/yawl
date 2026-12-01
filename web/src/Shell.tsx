@@ -16,13 +16,13 @@ const NAV_GROUPS: [string, NavItem[]][] = [
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 const WIDE_ONLY = "group-data-[state=collapsed]/sidebar:hidden";
 const ICON_ROW = "group-data-[state=collapsed]/sidebar:min-h-9";
-const SEARCH = ICON_ROW + " min-h-[38px] text-[15px] font-medium text-kumo-subtle [&_.ico]:size-[18px] bg-kumo-base ring ring-kumo-line hover:bg-kumo-base hover:text-kumo-default "
+const SEARCH = ICON_ROW + " min-h-10 text-base font-medium text-kumo-subtle [&_.ico]:size-4 bg-kumo-base ring ring-kumo-line hover:bg-kumo-base hover:text-kumo-default "
   + "group-data-[state=collapsed]/sidebar:bg-transparent group-data-[state=collapsed]/sidebar:ring-0 group-data-[state=collapsed]/sidebar:hover:bg-kumo-tint/60";
-const NAV_ITEM = ICON_ROW + " min-h-[38px] text-[15px] font-medium text-kumo-subtle hover:bg-kumo-tint/60 hover:text-kumo-default "
+const NAV_ITEM = ICON_ROW + " min-h-10 text-base font-medium text-kumo-subtle hover:bg-kumo-tint/60 hover:text-kumo-default "
   + "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-[active]:focus-visible:ring-2 data-[active]:focus-visible:ring-kumo-brand "
   + "group-data-[state=collapsed]/sidebar:data-[active]:ring-inset "
   + "data-[active]:bg-kumo-tint data-[active]:font-semibold data-[active]:text-kumo-default data-[active]:shadow-none data-[active]:hover:bg-kumo-tint "
-  + "[&_.ico]:size-[18px] [&_.ico]:text-kumo-subtle data-[active]:[&_.ico]:text-kumo-default";
+  + "[&_.ico]:size-4 [&_.ico]:text-kumo-subtle data-[active]:[&_.ico]:text-kumo-default";
 const PAGES: Place[] = [...NAV.map(([to, label, icon]) => ({ to, label, icon })), { to: "/account", label: "Account", icon: "person" }];
 
 export const OPEN_SEARCH = "yawl:search";

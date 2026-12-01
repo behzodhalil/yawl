@@ -1,6 +1,6 @@
 # Tests that need Docker run inside a Linux container on the Docker host's own
 # network and PID namespace, so /proc/<pid>/net/tcp and container IPs are real.
-.PHONY: test docker-test wg-test fw-test e2e web web-test watch watch-test release site-release accept-releases hcloud-token hetzner boxes boxes-clean banner banner-text github-release
+.PHONY: test docker-test wg-test fw-test e2e web web-test watch watch-test release site-release accept-releases hcloud-token hetzner boxes boxes-clean github-release
 
 E2E_RUN ?= .
 E2E_TIMEOUT ?= 35m
@@ -92,10 +92,3 @@ boxes-clean:
 	-docker volume rm -f yawl-box-one-docker yawl-box-two-docker yawl-box-one-containerd yawl-box-two-containerd
 	-docker images -q yawl-box | xargs -r docker rmi -f
 
-banner:
-	node tools/banner/hall.mjs
-
-banner-text:
-	@test -n "$(FONT)" || (echo "usage: make banner-text FONT=<folder with IoskeleyMono-Regular.ttf, -Medium.ttf, -SemiBold.ttf>"; exit 1)
-	python3 tools/banner/text.py $(FONT)
-	node tools/banner/hall.mjs
