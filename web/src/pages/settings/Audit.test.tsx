@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { chooseOption, fakeApi } from "../../test-api";
-import { Audit, actorName, auditQuery } from "./Audit";
+import { Audit, actorName, auditQuery, entries } from "./Audit";
 
 process.env.TZ = "Asia/Tashkent";
 
@@ -27,6 +27,37 @@ describe("Audit", () => {
     expect((screen.getByRole("link", { name: "Export CSV" }) as HTMLAnchorElement).getAttribute("href")).toBe("/api/audit.csv?actor=owner");
     await chooseOption("Who", "Anyone");
     expect((screen.getByRole("link", { name: "Export CSV" }) as HTMLAnchorElement).getAttribute("href")).toBe("/api/audit.csv");
+  });
+
+  it("folds a deploy's request, start and result into one row that opens to the raw events", async () => {
+    const t0 = Date.UTC(2026, 9, 28, 12, 0, 0);
+    fakeApi({ "GET /api/audit": { rows: [
+      { at: t0 + 12000, actor: "system", text: "deploy.live", kind: "deploy.live", ref: "dep_1" },
+      { at: t0 + 1000, actor: "owner", text: "env.revealed", kind: "env.revealed" },
+      { at: t0, actor: "owner", text: "deployed acme/production/web", kind: "audit" },
+      { at: t0, actor: "owner", text: "deploy.queued", kind: "deploy.queued", ref: "dep_1" },
+    ], more: false } });
+    render(<Audit />);
+    const summary = (await screen.findByText("deployed acme/production/web", { selector: "summary span" })).closest("summary")!;
+    expect(summary.textContent).toContain("live in 12s");
+    expect(summary.textContent).toContain("3 events");
+    const section = summary.closest("section")!;
+    expect(section.querySelectorAll(":scope > ul > li")).toHaveLength(2);
+    expect(summary.closest("details")!.textContent).toContain("completed a deployment");
+  });
+
+  it("names the result of a deploy with no request, and leaves rows without a deploy alone", () => {
+    const out = entries([
+      { at: 9000, actor: "system", text: "deploy.failed", kind: "deploy.failed", ref: "dep_2" },
+      { at: 5000, actor: "owner", text: "deployed acme/production/api", kind: "audit" },
+      { at: 0, actor: "system", text: "deploy.queued", kind: "deploy.queued", ref: "dep_2" },
+    ]);
+    expect(out).toHaveLength(2);
+    expect("row" in out[0] && out[0].row.text).toBe("deployed acme/production/api");
+    const d = "deploy" in out[1] ? out[1].deploy : undefined;
+    expect(d?.text).toBe("started a deployment");
+    expect(d?.outcome).toEqual(["failed", "bad"]);
+    expect(d?.took).toBe(9000);
   });
 
   it("names a token by its name and member, and the system plainly", () => {

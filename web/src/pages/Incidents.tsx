@@ -55,7 +55,7 @@ export function Incidents() {
       <h1>Incidents</h1>
       <p className="text-kumo-subtle">Opened by the watcher when a check fails. Status pages have their own public incidents.</p>
       {!list.data ? <Loading what={list} /> : "off" in list.data ? (
-        <Empty text="Incidents come from the watcher, and it is off."><ButtonLink to="/notifications/watcher" variant="primary">Set up the watcher</ButtonLink></Empty>
+        <Empty text="Incidents come from the watcher, and it is off."><ButtonLink to="/watcher" variant="primary">Set up the watcher</ButtonLink></Empty>
       ) : (
         <IncidentList items={list.data} reload={list.reload} />
       )}

@@ -28,7 +28,7 @@ describe("Incidents", () => {
     fakeApi({ "GET /api/incidents": { off: true } });
     render(<Incidents />);
     expect(await screen.findByText("Incidents come from the watcher, and it is off.")).toBeTruthy();
-    expect((screen.getByRole("link", { name: "Set up the watcher" }) as HTMLAnchorElement).getAttribute("href")).toBe("/notifications/watcher");
+    expect((screen.getByRole("link", { name: "Set up the watcher" }) as HTMLAnchorElement).getAttribute("href")).toBe("/watcher");
   });
 
   it("searches and pages past incidents, open ones stay", async () => {

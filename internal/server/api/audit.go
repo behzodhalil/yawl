@@ -213,6 +213,7 @@ type auditView struct {
 	Text      string `json:"text"`
 	Kind      string `json:"kind"`
 	Container string `json:"container,omitempty"`
+	Ref       string `json:"ref,omitempty"`
 }
 
 const auditPage = 100
@@ -246,7 +247,11 @@ func (h *handler) auditRows(r *http.Request, limit int) ([]auditView, error) {
 		if b.Text == "" {
 			b.Text = e.Kind
 		}
-		out = append(out, auditView{At: e.CreatedAt, Actor: e.Actor, Text: b.Text, Kind: e.Kind, Container: b.Container})
+		v := auditView{At: e.CreatedAt, Actor: e.Actor, Text: b.Text, Kind: e.Kind, Container: b.Container}
+		if strings.HasPrefix(e.Kind, "deploy.") {
+			v.Ref = e.SubjectID
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

@@ -8,8 +8,8 @@ const now = Date.now();
 describe("AI agents", () => {
   it("states the MCP tools yawl mcp really serves", async () => {
     fakeApi({ "GET /api/audit": { rows: [], more: false }, "GET /api/members": [] });
-    render(<Group group="integrations" section="agents" />);
-    expect(screen.getByRole("heading", { name: "AI agents", level: 1 })).toBeTruthy();
+    render(<Group group="team" section="agents" />);
+    expect(screen.getByRole("link", { name: "AI agents" }).getAttribute("aria-current")).toBe("page");
     expect(within(screen.getByRole("list", { name: "Reads" })).getAllByRole("listitem").map((li) => li.textContent))
       .toEqual(["list_services", "service", "deploys", "deploy_log", "logs", "incidents"]);
     expect(within(screen.getByRole("list", { name: "Changes" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["deploy", "rollback"]);
@@ -18,7 +18,7 @@ describe("AI agents", () => {
   });
   it("names where each agent's skill is written", async () => {
     fakeApi({ "GET /api/audit": { rows: [], more: false }, "GET /api/members": [] });
-    render(<Group group="integrations" section="agents" />);
+    render(<Group group="team" section="agents" />);
     expect(screen.getByText(".claude/skills/yawl/SKILL.md")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Cursor" }));
     expect(await screen.findByText(".cursor/rules/yawl.mdc")).toBeTruthy();
@@ -33,7 +33,7 @@ describe("AI agents", () => {
       ] },
       "GET /api/members": [{ email: "dev@acme.uz", role: "developer" }],
     });
-    render(<Group group="integrations" section="agents" />);
+    render(<Group group="team" section="agents" />);
     const table = (await screen.findByText("started a deployment")).closest("table")!;
     const rows = within(table).getAllByRole("row").slice(1).map((r) => [...r.querySelectorAll("td")].slice(1).map((td) => td.textContent));
     expect(rows).toEqual([["laptop · dev@acme.uz · Developer", "started a deployment"], ["ci", "rolled back web"]]);

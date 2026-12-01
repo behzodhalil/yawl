@@ -1,6 +1,7 @@
-import { useContext, type ReactNode } from "react";
+import { useContext, useEffect, type ReactNode } from "react";
 import { LayerCard, cn } from "@cloudflare/kumo";
 import { SessionContext } from "../session";
+import { navigate } from "../router";
 import { Shell } from "../Shell";
 import { ButtonLink, Icon, Link, NavTabs, useLoad } from "../ui";
 import { Telegram } from "./settings/Telegram";
@@ -33,8 +34,6 @@ export const GROUPS: Record<string, { title: string; sections: Section[] }> = {
     ["gitlab", "GitLab", () => <GitLab />],
     ["gitea", "Gitea and Forgejo", () => <Gitea />],
     ["registries", "Registries", () => <Registries />],
-    ["builds", "Builds", () => <Builds />],
-    ["agents", "AI agents", () => <Agents />],
   ] },
   notifications: { title: "Notifications", sections: [
     ["telegram", "Telegram", () => <Telegram />],
@@ -43,12 +42,12 @@ export const GROUPS: Record<string, { title: string; sections: Section[] }> = {
     ["email", "Email", () => <Notifications only="email" />],
     ["webhook", "Webhook", () => <Notifications only="webhook" />],
     ["ntfy", "ntfy", () => <Notifications only="ntfy" />],
-    ["watcher", "Watcher", () => <Watcher />],
   ] },
   team: { title: "Team", sections: [
     ["members", "Members", () => <Members />],
     ["sso", "Sign-in", () => <SSO />],
     ["tokens", "API tokens", () => <Tokens />],
+    ["agents", "AI agents", () => <Agents />],
   ] },
   activity: { title: "Activity", sections: [
     ["audit", "Audit log", () => <Audit />],
@@ -56,6 +55,7 @@ export const GROUPS: Record<string, { title: string; sections: Section[] }> = {
   ] },
   settings: { title: "Settings", sections: [
     ["panel", "Panel", () => <Panel />],
+    ["builds", "Builds", () => <Builds />],
     ["storage", "Backup storage", () => <Storage />],
     ["updates", "Updates", () => <Updates />],
     ["recovery", "Recovery key", () => <Recovery />],
@@ -63,14 +63,19 @@ export const GROUPS: Record<string, { title: string; sections: Section[] }> = {
   ] },
 };
 
-const CELL_SETTINGS = ["storage", "recovery", "appearance"];
+const CELL_SETTINGS = ["builds", "storage", "recovery", "appearance"];
+
+const MOVED: Record<string, string> = { "integrations/builds": "/settings/builds", "integrations/agents": "/team/agents", "notifications/watcher": "/watcher" };
 
 const SECTION_ALIAS: Record<string, string> = { "sign-in": "sso" };
 
 const NOT_CONNECTED = "Not connected";
 
 export function Group({ group, section }: { group: string; section: string }) {
+  const moved = MOVED[`${group}/${section}`];
+  useEffect(() => { if (moved) navigate(moved, true); }, [moved]);
   const managed = useContext(SessionContext).managed;
+  if (moved) return null;
   const all = GROUPS[group];
   const g = managed && group === "settings" ? { ...all, sections: all.sections.filter((s) => CELL_SETTINGS.includes(s[0])) } : all;
   if (group === "integrations" || group === "notifications") return <Listed group={group} section={section} />;
@@ -121,10 +126,9 @@ type Channels = { slack: Hook; discord: Hook; webhook?: Hook; ntfy?: Hook; email
 function ChannelList() {
   const tg = useLoad<{ state: string; relay?: { chats: { gone_at: number | null }[] } }>("/api/settings/telegram");
   const ch = useLoad<Channels>("/api/settings/notifications");
-  const watch = useLoad<{ state: string }>("/api/settings/watch");
   const hook = (k: string, name: string, what: string, h?: Hook): Line =>
     ({ k, name, what, state: !ch.data ? "" : h?.set ? `Posts to ${h.host}` : NOT_CONNECTED, ok: !!h?.set, act: h?.set ? "Manage" : "Set up" });
-  const t = tg.data, w = watch.data, c = ch.data;
+  const t = tg.data, c = ch.data;
   const chats = t?.relay?.chats ?? [], gone = chats.filter((x) => x.gone_at).length;
   const tgOK = chats.length ? !gone : t?.state === "linked";
   const rows: Line[] = [
@@ -136,8 +140,6 @@ function ChannelList() {
       state: !c ? "" : c.email.set ? `To ${c.email.to}` : NOT_CONNECTED },
     hook("webhook", "Webhook", "Every alert POSTed as JSON to a URL.", c?.webhook),
     hook("ntfy", "ntfy", "A topic on ntfy.sh or your own server.", c?.ntfy),
-    { k: "watcher", name: "Watcher", what: "Checks from outside, so an outage of this server is heard too.", icon: "globe", ok: w?.state === "on", act: w?.state === "on" ? "Manage" : "Set up",
-      state: !w ? "" : w.state === "on" ? "Watching" : w.state === "error" ? "Failed" : NOT_CONNECTED },
   ];
   return <Lines group="notifications" rows={rows} />;
 }
@@ -149,10 +151,9 @@ function IntegrationList() {
   const gitlab = useLoad<{ host: string }[]>("/api/settings/gitlab");
   const gitea = useLoad<{ host: string }[]>("/api/settings/gitea");
   const regs = useLoad<unknown[]>("/api/registries");
-  const builds = useLoad<{ server: string }>("/api/settings/builds");
   const hosts = (k: string, name: string, what: string, l?: { host: string }[]): Line =>
     ({ k, name, what, state: !l ? "" : l.length ? `Connected: ${l.map((h) => h.host).join(", ")}` : NOT_CONNECTED, ok: !!l?.length, act: l?.length ? "Manage" : "Connect" });
-  const gh = github.data, r = regs.data, b = builds.data;
+  const gh = github.data, r = regs.data;
   return <Lines group="integrations" rows={[
     { k: "github", name: "GitHub", what: "Deploys from your repositories through this panel's own GitHub App.", ok: !!gh?.connected,
       state: !gh ? "" : gh.connected ? `Connected: ${gh.slug}` : NOT_CONNECTED, act: gh?.connected ? "Manage" : "Connect" },
@@ -160,15 +161,15 @@ function IntegrationList() {
     hosts("gitea", "Gitea and Forgejo", "Deploys from a Gitea or Forgejo you run.", gitea.data),
     { k: "registries", name: "Registries", what: "Logins for private images.", icon: "docker", ok: false,
       state: !r ? "" : r.length ? plural(r.length, "login") : "No logins yet", act: r?.length ? "Manage" : "Add a login" },
-    { k: "builds", name: "Builds", what: "Where images are built before they ship.", icon: "build", ok: false,
-      state: !b ? "" : b.server ? `On ${b.server}` : "Each server builds its own", act: "Change" },
-    { k: "agents", name: "AI agents", what: "Claude Code, Cursor or Codex deploy and debug with your token's role.", icon: "code", ok: false,
-      state: "MCP server and agent skill", act: "Set up" },
   ]} />;
 }
 
 export function SharedPage() {
   return <Shell crumb={["Shared variables"]} active="/shared"><h1>Shared variables</h1><SharedVars /></Shell>;
+}
+
+export function WatcherPage() {
+  return <Shell crumb={["Watcher"]} active="/watcher"><h1>Watcher</h1><Watcher /></Shell>;
 }
 
 export function AccountPage() {

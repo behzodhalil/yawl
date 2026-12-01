@@ -10,7 +10,7 @@ const offlineText = (n: number) => `${n} ${n === 1 ? "server" : "servers"} offli
 type NavItem = [string, string, string];
 const NAV_GROUPS: [string, NavItem[]][] = [
   ["Hosting", [["/", "Projects", "folders"], ["/servers", "Servers", "server"], ["/shared", "Shared variables", "braces"]]],
-  ["Monitoring", [["/incidents", "Incidents", "siren"], ["/status-pages", "Status pages", "broadcast"]]],
+  ["Monitoring", [["/incidents", "Incidents", "siren"], ["/status-pages", "Status pages", "broadcast"], ["/watcher", "Watcher", "globe"]]],
   ["Panel", [["/integrations", "Integrations", "puzzle"], ["/notifications", "Notifications", "bell-simple"], ["/team", "Team", "users-three"], ["/activity", "Activity", "activity-list"], ["/settings", "Settings", "gear-six"]]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
