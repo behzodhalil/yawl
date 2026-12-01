@@ -17,7 +17,7 @@ async function pick(name: string, typed: string, option: string | RegExp) {
 }
 
 function readRepo() {
-  fireEvent.click(screen.getByRole("button", { name: /Web Service/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Web service/ }));
   fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "https://github.com/acme/api" } });
   fireEvent.click(screen.getByRole("button", { name: "Read repository" }));
 }
@@ -131,7 +131,7 @@ describe("NewService cron", () => {
       "POST /api/environments/acme/production/services?new=1&dry=1": fail(400, 'report: "schedule" must be five fields (minute hour day month weekday), got "0 3 * *"'),
     });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(screen.getByRole("button", { name: /Cron Job/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Cron job/ }));
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "https://github.com/acme/report" } });
     fireEvent.click(screen.getByRole("button", { name: "Read repository" }));
     await screen.findByLabelText("Schedule");
@@ -240,7 +240,7 @@ describe("NewService repository picker", () => {
   it("lists the App's repositories newest first, finds one and fills the URL and branch", async () => {
     fakeApi({ "GET /api/projects": tree, "GET /api/github/repos": repos });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(screen.getByRole("button", { name: /Web Service/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Web service/ }));
     const input = await screen.findByRole("combobox", { name: "Your repositories" });
     act(() => input.focus());
     fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -256,7 +256,7 @@ describe("NewService repository picker", () => {
   it("keeps a branch someone typed", async () => {
     fakeApi({ "GET /api/projects": tree, "GET /api/github/repos": repos });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(screen.getByRole("button", { name: /Web Service/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Web service/ }));
     fireEvent.change(screen.getByLabelText("Branch"), { target: { value: "release" } });
     await screen.findByRole("combobox", { name: "Your repositories" });
     await pick("Your repositories", "site", /acme\/site/);
@@ -267,7 +267,7 @@ describe("NewService repository picker", () => {
   it("points to Integrations when the GitHub App is not connected, and the URL still works by hand", async () => {
     fakeApi({ "GET /api/projects": tree, "GET /api/github/repos": [] });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(screen.getByRole("button", { name: /Web Service/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Web service/ }));
     expect((await screen.findByRole("link", { name: "Connect the GitHub App in Integrations" })).getAttribute("href")).toBe("/integrations");
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "https://github.com/acme/public" } });
     expect((screen.getByLabelText("Repository") as HTMLInputElement).value).toBe("https://github.com/acme/public");

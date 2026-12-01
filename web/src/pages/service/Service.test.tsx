@@ -210,7 +210,7 @@ describe("ServiceFrame deploy", () => {
     render(<ServiceFrame p={p} tab="settings">{null}</ServiceFrame>);
     expect(await screen.findByText("Deployed")).toBeTruthy();
     expect(screen.getByText("c03d9e5")).toBeTruthy();
-    expect(document.querySelector("h1")!.parentElement!.nextElementSibling!.textContent).toBe("c03d9e5 · Fix invoice rounding · 1 h ago · by dilnoza");
+    expect(document.querySelector("h1")!.parentElement!.nextElementSibling!.textContent).toBe(`${apiView.url} · c03d9e5 · Fix invoice rounding · 1 h ago · by dilnoza`);
   });
 });
 

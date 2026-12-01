@@ -21,12 +21,12 @@ export function Projects() {
   const tbl = useTable(list.data ?? [], { text: (p) => [p.name, ...p.envs.flatMap((e) => [e.name, ...e.services.map((s) => s.service)])].join(" "), sort: {} });
   return (
     <Shell crumb={["Projects"]} active="/">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1>Projects</h1><p className="mt-1 text-kumo-subtle">New projects start with a production environment. Add more environments from the environment menu.</p></div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1>Projects</h1>
         <ButtonLink to="/projects/new" variant="primary" icon={<Icon name="plus" />}>New project</ButtonLink>
       </div>
         {!list.data ? <Loading what={list} /> : list.data.length === 0 ? (
-          <Empty text="No projects yet."><ButtonLink to="/projects/new" variant="primary">New project</ButtonLink></Empty>
+          <Empty text="No projects yet. Each one starts with a production environment."><ButtonLink to="/projects/new" variant="primary">New project</ButtonLink></Empty>
         ) : (
           <div className="flex flex-col gap-3">
             <TableBar t={tbl} noun="projects" find="Search projects" />
@@ -37,7 +37,7 @@ export function Projects() {
                     <h2>{p.name}</h2>
                     <span className="flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-sm text-kumo-subtle">{p.envs.map((e) => <EnvName key={e.name} env={e.name} />)}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-kumo-hairline pt-2.5">
-                      {kinds(p).map(([kind, n]) => <span key={kind} className="inline-flex items-center gap-1 tabular-nums text-kumo-subtle" title={KIND[kind]?.[0] ?? kind}><Icon name={KIND[kind]?.[1] ?? "box"} />{n}</span>)}
+                      {kinds(p).map(([kind, n]) => <span key={kind} className="inline-flex items-center gap-1 tabular-nums text-kumo-subtle" title={KIND[kind]?.[0] ?? kind}><Icon name={KIND[kind]?.[1] ?? "box"} /><span>{n}</span>{kind}</span>)}
                       <span className="ml-auto text-kumo-subtle">{summary(p)}</span>
                     </span>
                   </LayerCard>

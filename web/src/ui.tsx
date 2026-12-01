@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from "react";
-import { Badge, Banner, Button, DropdownMenu, Empty as KumoEmpty, Input as KumoInput, Label, LayerCard, LayerDialog, LinkButton, LinkProvider, SkeletonLine, createKumoToastManager, labelVariants, type BadgeVariant, type InputProps, type LinkButtonProps } from "@cloudflare/kumo";
+import { Badge, Banner, Button, DropdownMenu, cn, Input as KumoInput, Label, LayerCard, LayerDialog, LinkButton, LinkProvider, SkeletonLine, createKumoToastManager, labelVariants, type BadgeVariant, type InputProps, type LinkButtonProps } from "@cloudflare/kumo";
 import type { IconWeight } from "@phosphor-icons/react";
 import { BRANDS } from "./brands";
 import { ICONS, envIcon } from "./icons";
@@ -55,6 +55,14 @@ function edgeFade(hiddenBefore: boolean, hiddenAfter: boolean): string | undefin
   return `linear-gradient(to right, ${at(hiddenBefore)}, black ${EDGE_FADE_PX}px, black calc(100% - ${EDGE_FADE_PX}px), ${at(hiddenAfter)})`;
 }
 
+export function Mark({ size }: { size: number }) {
+  return <svg viewBox="0 0 54 54" width={size} height={size} fill="currentColor" aria-hidden="true" className="shrink-0"><rect y="18" width="36" height="36" /><rect x="42" width="12" height="12" /></svg>;
+}
+
+export function Logo({ size = 24, className }: { size?: number; className?: string }) {
+  return <span className={cn("inline-flex items-center gap-[0.21em] leading-none", className)} style={{ fontSize: size }}><Mark size={Math.round(size * 0.71)} /><span className="font-semibold tracking-[-0.035em]">yawl</span></span>;
+}
+
 export function NavTabs({ label, tabs }: { label: string; tabs: { to: string; label: ReactNode; current: boolean }[] }) {
   const strip = useRef<HTMLElement>(null);
   const [hidden, setHidden] = useState<[boolean, boolean]>([false, false]);
@@ -72,10 +80,10 @@ export function NavTabs({ label, tabs }: { label: string; tabs: { to: string; la
   const fade = edgeFade(...hidden);
   return (
     <nav ref={strip} aria-label={label} onScroll={measure} style={fade ? { maskImage: fade } : undefined}
-      className="flex h-9 max-w-full shrink-0 scroll-px-4 items-stretch self-start overflow-x-auto rounded-lg bg-kumo-recessed px-0.5 ring ring-kumo-hairline/70">
+      className="flex h-10 max-w-full shrink-0 scroll-px-4 items-stretch gap-5 overflow-x-auto border-b border-kumo-hairline">
       {tabs.map((t) => (
         <Link key={t.to} to={t.to} aria-current={t.current ? "page" : undefined}
-          className="my-0.5 flex items-center rounded-md px-2.5 font-medium whitespace-nowrap text-kumo-subtle hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-hidden aria-[current=page]:bg-kumo-base aria-[current=page]:text-kumo-default aria-[current=page]:shadow-sm aria-[current=page]:ring aria-[current=page]:ring-kumo-line">
+          className="flex items-center font-medium whitespace-nowrap text-kumo-subtle hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-hidden aria-[current=page]:text-kumo-default aria-[current=page]:shadow-[inset_0_-2px_0_currentColor]">
           {t.label}
         </Link>
       ))}
@@ -394,5 +402,5 @@ export function Row({ title, hint, children }: { title: string; hint?: ReactNode
 }
 
 export function Empty({ text, children }: { text: string; children?: ReactNode }) {
-  return <KumoEmpty title={text} contents={children} className="rounded-lg border border-dashed border-kumo-line" />;
+  return <div className="flex flex-col items-start gap-3 border-t border-kumo-hairline pt-4"><p className="text-kumo-subtle">{text}</p>{children}</div>;
 }

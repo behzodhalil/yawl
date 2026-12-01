@@ -5,7 +5,7 @@ import { Servers, attention, level } from "./Servers";
 import type { ServerView } from "../types";
 import { ServerOverview } from "./ServerOverview";
 
-const gap = "This machine watches itself. If it goes down, no message can be sent. A second machine fixes this in a later version.";
+const gap = /This server watches itself, so no alert goes out if it goes down/;
 const s = (name: string, extra = {}) => ({ id: name, name, public_ip: "1.2.3.4", agent_version: "dev", last_heartbeat: Date.now(), disk_used_pct: 40, offline: false, ...extra });
 
 describe("Servers", () => {

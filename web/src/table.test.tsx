@@ -32,11 +32,14 @@ describe("table", () => {
     fireEvent.click(head);
     expect(names()).toEqual(["beta", "alpha", "gamma"]);
   });
-  it("says one row, not one rows", () => {
-    render(<List rows={[ROWS[0]]} />);
-    expect(screen.getByText("1 row")).toBeTruthy();
+  it("counts only while searching, and says one row, not one rows", () => {
     render(<List />);
-    expect(screen.getByText("3 rows")).toBeTruthy();
+    expect(screen.queryByText(/found/)).toBeNull();
+    const box = screen.getByRole("searchbox", { name: "Search rows" });
+    fireEvent.change(box, { target: { value: "a" } });
+    expect(screen.getByText("3 rows found")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "GAM" } });
+    expect(screen.getByText("1 row found")).toBeTruthy();
   });
   it("search narrows the rows and the count, and goes back to page one", () => {
     render(<List size={1} />);
@@ -44,7 +47,7 @@ describe("table", () => {
     expect(names()).toEqual(["alpha"]);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search rows" }), { target: { value: "GAM" } });
     expect(names()).toEqual(["gamma"]);
-    expect(screen.getByText("1 row")).toBeTruthy();
+    expect(screen.getByText("1 row found")).toBeTruthy();
     expect(screen.queryByText(/Page/)).toBeNull();
   });
   it("pages hold size rows each", () => {

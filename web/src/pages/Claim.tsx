@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button, LayerCard, inputVariants } from "@cloudflare/kumo";
 import { api } from "../api";
 import { fragment } from "../router";
-import { Callout, Field, errText } from "../ui";
+import { Callout, Field, Logo, errText } from "../ui";
 import { RecoveryStep } from "./RecoveryStep";
 
 export function Claim({ onDone }: { onDone: (email: string) => void }) {
@@ -65,7 +65,7 @@ export function Centered({ title, children }: { title: string; children: React.R
   return (
     <main className="grid min-h-full place-items-center px-4 py-6">
       <LayerCard className="flex w-full max-w-sm flex-col gap-3 p-6">
-        <div className="flex items-center gap-2.5"><span className="grid size-5 place-items-center rounded bg-kumo-contrast font-mono text-xs text-kumo-inverse" aria-hidden="true">Y</span><b>Yawl</b></div>
+        <Logo size={24} className="self-start" />
         <h1>{title}</h1>
         {children}
       </LayerCard>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Button, Flow, LayerCard, Loader, cn } from "@cloudflare/kumo";
 import { api } from "../../api";
-import { actorName, ago, commitSubject, dateTime, deployWord, shortRef, shortSha, stepName, took } from "../../format";
+import { ago, commitSubject, dateTime, deployWord, shortRef, shortSha, stepName, took } from "../../format";
 import { LogLines } from "../../LogView";
 import type { DeployRow, DeployView, StepView } from "../../types";
 import { Callout, Icon, StatusBadge, errText, type Load } from "../../ui";
@@ -12,11 +12,6 @@ const LOUD = /error|fatal|panic|exception/i;
 export const Deploys = createContext<Load<DeployRow[]>>({ reload: () => {} });
 
 export const firstLine = (subject: string) => commitSubject(subject).split("\n")[0];
-
-export function Author({ by }: { by?: string }) {
-  if (!by) return null;
-  return <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-kumo-recessed text-xs font-semibold uppercase ring ring-kumo-line" aria-hidden="true">{actorName(by).charAt(0)}</span>;
-}
 
 export function Deploy({ id }: { project: string; env: string; service: string; id: string }) {
   const [d, setD] = useState<DeployView | null>(null);
@@ -57,7 +52,7 @@ export function Deploy({ id }: { project: string; env: string; service: string; 
       <LayerCard>
         <div className="border-b border-kumo-hairline p-4">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <span className="flex min-w-0 items-center gap-3"><Author by={d.by} /><h2 className="truncate">{(d.subject && firstLine(d.subject)) || shortSha(d.commit) || d.id}</h2></span>
+            <span className="flex min-w-0 items-center gap-3"><h2 className="truncate">{(d.subject && firstLine(d.subject)) || shortSha(d.commit) || d.id}</h2></span>
             <span className="flex items-center gap-2">
               {cancelable && <Button variant="ghost" size="sm" onClick={() => { setCancelErr(""); api("POST", `/api/deploys/${id}/cancel`).catch((e) => setCancelErr(errText(e))); }}>Cancel</Button>}
               <StatusBadge kind={tone}>{word}</StatusBadge>

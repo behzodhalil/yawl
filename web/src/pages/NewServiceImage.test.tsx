@@ -10,7 +10,7 @@ describe("NewService from an image", () => {
   it("asks the image, names the service after it and plans it without a repository", async () => {
     const calls = fakeApi({ "GET /api/projects": tree, [`POST ${path}`]: { changes: [{ op: "create", kind: "service", name: "grafana" }] } });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Web Service/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Web service/ }));
     fireEvent.click(screen.getByRole("tab", { name: "From an image" }));
     expect(screen.queryByRole("button", { name: "Read repository" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Image"), { target: { value: "grafana/grafana:11" } });
@@ -26,7 +26,7 @@ describe("NewService from an image", () => {
   it("drops the missing keys and the branch when the source becomes an image", async () => {
     fakeApi({ "GET /api/projects": tree, "POST /api/inspect": { commit: "abc", dockerfile: true, language: "", reads_port: true, port: 0, health_path: "/", missing: ["SECRET_KEY"], warnings: [], builder: "", static: false, notes: [] } });
     render(<NewService project="acme" env="production" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Web Service/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Web service/ }));
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "https://github.com/acme/api" } });
     fireEvent.click(screen.getByRole("button", { name: "Read repository" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));

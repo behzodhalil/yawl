@@ -95,14 +95,14 @@ export function ServiceFrame({ p, tab, children }: { p: P; tab: string; children
                 ? <NoSignal lastSeen={view.data.server_last_seen} />
                 : dbPending ? <span className="inline-block h-6 w-22 animate-pulse rounded-md bg-kumo-fill" data-pending="" aria-hidden="true" /> : dbWord ? <StatusBadge kind={dbWord[1]}>{dbWord[0]}</StatusBadge> : live && <StatusBadge kind="ok">{serviceWord(kind, "live")[0]}</StatusBadge>}
               <span className="text-kumo-subtle">
-                {isDb(kind) ? `${DB_NAMES[kind]} ${DB_SHOWN[kind] ?? view.data.form.version}` : kind === "web" ? "Web Service" : kind === "cron" ? "Cron Job" : "Background Worker"} on {view.data.server}
+                {isDb(kind) ? `${DB_NAMES[kind]} ${DB_SHOWN[kind] ?? view.data.form.version}` : kind === "web" ? "Web service" : kind === "cron" ? "Cron job" : "Background worker"} on {view.data.server}
               </span>
-              {view.data.url && <a href={view.data.url} target="_blank" rel="noreferrer" className="font-mono text-sm">{view.data.url}</a>}
               <Actions path={path} base={base} project={p.project} env={p.env} name={p.service} kind={kind} stopped={!!view.data.stopped} canRollBack={!!deploys.data?.some((d) => d.can_roll_back)} rollTo={deploys.data?.find((d) => d.rollback_target)} reload={view.reload} />
             </div>
-            {(live || outside) && (
+            {(live || outside || view.data.url) && (
               <p className="text-sm text-kumo-subtle">
                 {[
+                  view.data.url && <a key="url" href={view.data.url} target="_blank" rel="noreferrer" className="font-mono text-kumo-default hover:underline">{view.data.url}</a>,
                   live && <span key="sha" className="font-mono">{shortSha(live.commit) || live.digest?.slice(7, 19)}</span>,
                   live?.subject && <span key="subject">{commitSubject(live.subject)}</span>,
                   live && <Ago key="ago" ms={live.created_at} />,

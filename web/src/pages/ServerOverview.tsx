@@ -5,7 +5,7 @@ import { Shell } from "../Shell";
 import type { ServerView } from "../types";
 import type { View as FirewallView } from "./Firewall";
 import { rebootText, updatesText, type Status as OsStatus } from "./OSUpdates";
-import { cn, InlineCopyText, LayerCard, linkVariants, Meter as KumoMeter } from "@cloudflare/kumo";
+import { cn, InlineCopyText, LayerCard, Meter as KumoMeter } from "@cloudflare/kumo";
 import { Ago, Link, Loading, POLL_MS, useLoad } from "../ui";
 import { FILL, TEXT, attention, diskText, level } from "./Servers";
 import { ServerTabs } from "./ServerTabs";
@@ -47,6 +47,7 @@ export function ServerOverview({ name }: { name: string }) {
 }
 
 const MEM_ATTENTION_PCT = 85;
+const NET_DOWN = "the private network is not up: ";
 
 function NeedsAttention({ s, memPct }: { s: ServerView; memPct?: number | null }) {
   const base = `/api/servers/${encodeURIComponent(s.name)}`;
@@ -77,8 +78,8 @@ function NeedsAttention({ s, memPct }: { s: ServerView; memPct?: number | null }
       <div className={CARD_HEAD}>Needs attention</div>
       <ul className="m-0 grid list-none gap-1.5 px-4 pt-2.5 pb-4">
         {lines.map((l) => {
-          const tone = l.bad ? DANGER : undefined;
-          return <li key={l.key}>{l.to ? <Link to={l.to} className={cn(linkVariants({ variant: "inline" }), tone)}>{l.text}</Link> : <span className={tone}>{l.text}</span>}</li>;
+          const tone = l.bad ? DANGER : "text-kumo-warning";
+          return <li key={l.key}>{l.to ? <Link to={l.to} className="group inline-flex items-baseline gap-1.5 hover:underline hover:underline-offset-3"><span className={tone}>{l.text}</span><span aria-hidden="true" className={cn(tone, "transition-transform group-hover:translate-x-0.5")}>→</span></Link> : <span className={tone}>{l.text}</span>}</li>;
         })}
       </ul>
     </LayerCard>
@@ -100,7 +101,7 @@ function Info({ s }: { s: ServerView }) {
         <Fact k="Public IP"><InlineCopyText variant="mono">{s.public_ip}</InlineCopyText></Fact>
         <Fact k="Private IP">
           {s.private_ip ? <InlineCopyText variant="mono">{s.private_ip}</InlineCopyText> : <span className={SUBTLE}>None</span>}
-          {s.network && <div className={SUBTLE}>{s.network}</div>}
+          {s.network && <div className="text-sm font-normal text-kumo-warning" title={s.network}>{s.network.startsWith(NET_DOWN) ? "Private network down" : s.network}</div>}
           {s.peers?.map((p) => <div key={p.name} className={SUBTLE}>{p.name}: {p.last_handshake ? `handshake ${secondsAgo(p.last_handshake)}` : "no handshake yet"}</div>)}
         </Fact>
         <Fact k="Agent"><span className="font-mono">{s.agent_version || "unknown"}</span><div className={SUBTLE}>seen <Ago ms={s.last_heartbeat} /></div></Fact>

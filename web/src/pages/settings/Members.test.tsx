@@ -96,7 +96,7 @@ describe("Members", () => {
     const cases: [() => unknown, string, string, { method: string; url: string; body: unknown }][] = [
       [() => choose("Role of dev@acme.uz", "Viewer"), "Make dev@acme.uz viewer?", "Yes, make viewer", { method: "PUT", url: "/api/members/own_2", body: { role: "viewer" } }],
       [() => fireEvent.click(screen.getByRole("button", { name: "Revoke" })), "Revoke this invite?", "Yes, revoke", { method: "DELETE", url: "/api/invites/inv_1", body: undefined }],
-      [() => fireEvent.click(screen.getByRole("button", { name: "Require two-step sign-in for everyone" })), "Require two-step sign-in for everyone?", "Yes, require it", { method: "PUT", url: "/api/settings/two-step", body: { required: true } }],
+      [() => fireEvent.click(screen.getByRole("button", { name: "Require it for everyone" })), "Require two-step sign-in for everyone?", "Yes, require it", { method: "PUT", url: "/api/settings/two-step", body: { required: true } }],
     ];
     for (const [open, title, yes, req] of cases) {
       await open();
@@ -141,6 +141,6 @@ describe("Members, the only admin", () => {
     expect(screen.queryByLabelText("Role of me@acme.uz")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove me@acme.uz" })).toBeNull();
     expect(screen.getByRole("button", { name: "Remove dev@acme.uz" })).toBeTruthy();
-    expect(screen.getByText("You are the only admin. Invite another admin before you change your role or leave the team.")).toBeTruthy();
+    expect(screen.getByText("Only admin. Invite another admin before you change this role or leave.")).toBeTruthy();
   });
 });

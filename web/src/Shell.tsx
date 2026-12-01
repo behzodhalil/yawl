@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, Banner, Button, LinkProvider, Sidebar, Toasty, cn } from "@cloudflare/kumo";
 import { SessionContext } from "./session";
-import { ButtonLink, Icon, Link, POLL_MS, toasts, useLoad } from "./ui";
+import { ButtonLink, Icon, Link, Mark, POLL_MS, toasts, useLoad } from "./ui";
 import type { Incident, ServerView } from "./types";
 import { Palette, type Place } from "./palette";
 
@@ -21,8 +21,7 @@ const SEARCH = ICON_ROW + " min-h-[38px] text-[15px] font-medium text-kumo-subtl
 const NAV_ITEM = ICON_ROW + " min-h-[38px] text-[15px] font-medium text-kumo-subtle hover:bg-kumo-tint/60 hover:text-kumo-default "
   + "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-[active]:focus-visible:ring-2 data-[active]:focus-visible:ring-kumo-brand "
   + "group-data-[state=collapsed]/sidebar:data-[active]:ring-inset "
-  + "data-[active]:bg-kumo-control data-[active]:font-semibold data-[active]:text-kumo-default data-[active]:ring-1 data-[active]:ring-kumo-line "
-  + "data-[active]:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_2px_rgb(0_0_0/0.35)] data-[active]:hover:bg-kumo-elevated "
+  + "data-[active]:bg-kumo-tint data-[active]:font-semibold data-[active]:text-kumo-default data-[active]:shadow-none data-[active]:hover:bg-kumo-tint "
   + "[&_.ico]:size-[18px] [&_.ico]:text-kumo-subtle data-[active]:[&_.ico]:text-kumo-default";
 const PAGES: Place[] = [...NAV.map(([to, label, icon]) => ({ to, label, icon })), { to: "/account", label: "Account", icon: "person" }];
 
@@ -132,7 +131,7 @@ export function Shell({ crumb, active, children }: { crumb: ReactNode[]; active:
     <Sidebar.Provider collapsible="icon" defaultOpen={keptOpen()} onOpenChange={keepOpen} className="h-full min-h-0">
       <Sidebar>
         <Sidebar.Header className="flex h-14 flex-row items-center gap-2.5 border-b border-kumo-line px-4">
-          <Link to="/" className="flex min-w-0 items-center gap-2.5 text-base font-semibold"><span className="grid size-6 shrink-0 place-items-center rounded-sm bg-kumo-contrast font-mono text-xs text-kumo-inverse" aria-hidden="true">Y</span><span className={WIDE_ONLY}>Yawl</span></Link>
+          <Link to="/" aria-label="Yawl" className="flex min-w-0 items-center gap-[5px] leading-none"><Mark size={17} /><span className={cn("text-2xl font-semibold tracking-[-0.035em]", WIDE_ONLY)}>yawl</span></Link>
           {version && <span className={cn("ml-auto font-mono text-xs text-kumo-subtle", WIDE_ONLY)}>{version}</span>}
         </Sidebar.Header>
         <Sidebar.Content>

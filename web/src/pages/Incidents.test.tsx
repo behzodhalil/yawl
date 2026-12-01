@@ -35,7 +35,7 @@ describe("Incidents", () => {
     const past = Array.from({ length: 25 }, (_, i) => ({ id: `inc_${i}`, subject: "server:s", kind: "server", label: `srv${String(i).padStart(2, "0")}`, source: "watch", opened_at: now - 86_400_000, closed_at: now - 86_400_000 + 60_000, cause: i === 4 ? "disk full" : "not answering", note: i === 9 ? "rebooted" : "" }));
     fakeApi({ "GET /api/incidents": [list[0], ...past] });
     render(<Incidents />);
-    await screen.findByText("25 incidents");
+    await screen.findAllByText(/^srv\d\d$/);
     expect(screen.getAllByText("not answering").length + screen.getAllByText("disk full").length + screen.getAllByText("rebooted").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^srv\d\d$/).length).toBe(20);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));

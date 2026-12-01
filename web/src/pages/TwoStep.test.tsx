@@ -136,7 +136,7 @@ describe("two-step sign in", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn off two-step sign-in for ops@acme.uz" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, turn off" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/members/own_3/two-step")).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: "Require two-step sign-in for everyone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Require it for everyone" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, require it" }));    await waitFor(() => expect(calls.find((c) => c.method === "PUT" && c.url === "/api/settings/two-step")?.body).toEqual({ required: true }));
   });
 });

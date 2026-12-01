@@ -16,7 +16,7 @@ function PanelForm({ data, reload }: { data: { domain: string; hosts: DomainView
   const [saved, setSaved] = useState(false);
   const [busy, run] = useBusy();
   return (
-    <Card title="Panel" className="max-w-[var(--w-form)]">
+    <Card title="Address" className="max-w-[var(--w-form)]">
       {data.hosts.length === 0 ? <p className="text-kumo-subtle">No server is marked as the panel's own yet. The installer marks it.</p> : (
         <div className="flex flex-col gap-2">
           {data.hosts.map((d) => (
