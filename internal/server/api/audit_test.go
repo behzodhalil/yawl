@@ -174,4 +174,3 @@ func TestAuditDeployRef(t *testing.T) {
 		t.Fatalf("%v", refs)
 	}
 }
-
