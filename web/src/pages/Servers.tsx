@@ -92,7 +92,7 @@ export function Servers() {
       {!list.data ? <Loading what={list} /> : (
         <div className="flex flex-col gap-3">
           {list.data.length === 1 && !managed && (
-            <Callout tone="warn">This server watches itself, so no alert goes out if it goes down. <Link to="/notifications/watcher" className="underline underline-offset-3">Turn on the watcher</Link> to hear about outages from outside.</Callout>
+            <Callout tone="warn">This server watches itself, so no alert goes out if it goes down. <Link to="/watcher" className="underline underline-offset-3">Turn on the watcher</Link> to hear about outages from outside.</Callout>
           )}
           {list.data.length === 0 ? (managed ? (
             <div className="flex flex-col gap-3"><h2>Add your first server</h2><p className="text-kumo-subtle">{MANAGED_NEEDS}</p><JoinCommand intro="Run the command on it; the server appears here within a minute." /></div>

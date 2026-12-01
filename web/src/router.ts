@@ -28,6 +28,7 @@ const PATTERNS: [string, string][] = [
   ["/incidents", "incidents"],
   ["/status-pages", "status-pages"],
   ["/status-pages/:id", "status-page"],
+  ["/watcher", "watcher"],
   ["/settings/?:section", "settings"],
   ["/integrations/?:section", "integrations"],
   ["/notifications/?:section", "notifications"],

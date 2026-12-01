@@ -26,7 +26,7 @@ describe("managed cell", () => {
   it("keeps only the settings the customer owns", () => {
     fakeApi({ "GET /api/settings/storage": { set: false } });
     managed(<Group group="settings" section="" />);
-    expect(within(screen.getByRole("navigation", { name: "Tabs" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Backup storage", "Recovery key", "Appearance"]);
+    expect(within(screen.getByRole("navigation", { name: "Tabs" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Builds", "Backup storage", "Recovery key", "Appearance"]);
   });
   it("offers no Hetzner card", async () => {
     const calls = fakeApi({ "GET /api/hetzner": { connected: false } });

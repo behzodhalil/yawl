@@ -12,6 +12,7 @@ type auditRow struct {
 	Text      string `json:"text"`
 	Kind      string `json:"kind"`
 	Container string `json:"container"`
+	Ref       string `json:"ref"`
 }
 
 func auditRows(t *testing.T, b []byte) []auditRow {
@@ -154,5 +155,22 @@ func TestAuditFindsAServicesTerminalSessions(t *testing.T) {
 	rows := auditRows(t, b)
 	if len(rows) != 1 || rows[0].Kind != "terminal.opened" || rows[0].Container != "yawl-web-1" || rows[0].Actor != "dilnoza" {
 		t.Fatalf("%+v", rows)
+	}
+}
+
+func TestAuditDeployRef(t *testing.T) {
+	srv, tok := ready(t, true)
+	for _, e := range [][3]string{{"evt_ref1", "deploy.queued", "dep_ref"}, {"evt_ref2", "deploy.live", "dep_ref"}, {"evt_ref3", "audit", "POST /api/services/{project}/{env}/{name}/deploys"}} {
+		if _, err := testDB.Exec(`INSERT INTO events (id, kind, subject_id, actor, body_json, created_at, updated_at) VALUES (?, ?, ?, 'owner', '{}', 1, 1)`, e[0], e[1], e[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, b := call(t, srv, tok, "GET", "/api/audit?from=0&to=2", "")
+	refs := map[string]string{}
+	for _, r := range auditRows(t, b) {
+		refs[r.Kind] = r.Ref
+	}
+	if refs["deploy.queued"] != "dep_ref" || refs["deploy.live"] != "dep_ref" || refs["audit"] != "" {
+		t.Fatalf("%v", refs)
 	}
 }

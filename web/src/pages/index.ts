@@ -14,7 +14,7 @@ import { AddServer } from "./AddServer";
 import { NewService } from "./NewService";
 import { ServiceFrame } from "./service/Service";
 import { Deploy } from "./service/Deploy";
-import { AccountPage, Group, SharedPage } from "./Group";
+import { AccountPage, Group, SharedPage, WatcherPage } from "./Group";
 import { ServerOverview } from "./ServerOverview";
 import { Adopt } from "./Adopt";
 import { CliLogin } from "./CliLogin";
@@ -47,6 +47,7 @@ for (const g of ["integrations", "notifications", "team", "activity", "settings"
   PAGES[g] = (r) => h(Group, { group: g, section: r.params.section, key: g + r.params.section });
 }
 PAGES["shared"] = () => h(SharedPage, {});
+PAGES["watcher"] = () => h(WatcherPage, {});
 PAGES["account"] = () => h(AccountPage, {});
 PAGES["server"] = (r) => h(ServerOverview, { name: r.params.name, key: r.params.name });
 PAGES["adopt"] = () => h(Adopt);

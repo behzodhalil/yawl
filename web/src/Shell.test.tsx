@@ -98,7 +98,7 @@ describe("Shell", () => {
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Hosting", "Monitoring", "Panel"]);
     expect(groups.map((g) => within(g).getAllByRole("link").map((a) => a.textContent))).toEqual([
       ["Projects", "Servers", "Shared variables"],
-      ["Incidents", "Status pages"],
+      ["Incidents", "Status pages", "Watcher"],
       ["Integrations", "Notifications", "Team", "Activity", "Settings"],
     ]);
   });

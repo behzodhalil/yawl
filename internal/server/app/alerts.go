@@ -336,11 +336,11 @@ func Revealed(label, key, by, text string) notify.Message {
 func WatcherDown(cause, text string) notify.Message {
 	return notify.New(fail, "Watcher offline", "Offline", "The watcher is not answering", text).
 		AddCode("Error", cause).Then("Alerts come from the panel until it answers; check it in Notifications.").
-		Open("Watcher", "/notifications/watcher")
+		Open("Watcher", "/watcher")
 }
 
 func WatcherUp(text string) notify.Message {
-	return notify.New(ok, "Watcher online", "Online", "The watcher is answering again", text).Open("Watcher", "/notifications/watcher")
+	return notify.New(ok, "Watcher online", "Online", "The watcher is answering again", text).Open("Watcher", "/watcher")
 }
 
 func LastGood(ms int64) string {

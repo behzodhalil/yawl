@@ -4,7 +4,7 @@ import { InputGroup, LayerCard, Select, buttonVariants, cn } from "@cloudflare/k
 import { Field, Icon, Loading, useLoad, Input } from "../../ui";
 import { Pager } from "../../table";
 
-type Row = { at: number; actor: string; text: string; kind: string };
+type Row = { at: number; actor: string; text: string; kind: string; ref?: string };
 
 const SENTENCES: Record<string, string> = {
   "terminal.opened": "opened a terminal session",
@@ -29,12 +29,45 @@ const SENTENCES: Record<string, string> = {
 
 export const plain = (r: Row) => SENTENCES[r.text] ?? (r.text === r.kind ? r.text.replace(/[._]/g, " ") : r.text);
 
-const KIND_ICONS: Record<string, string> = {
-  deploy: "rocket", backup: "db", restore: "db", terminal: "code", env: "key", variable: "key",
-  member: "users", owner: "users", firewall: "server",
+type Tone = "ok" | "bad" | "mute";
+
+const OUTCOMES: Record<string, [string, Tone]> = {
+  "deploy.live": ["live", "ok"],
+  "deploy.failed": ["failed", "bad"],
+  "deploy.canceled": ["canceled", "mute"],
+  "deploy.rolled_back": ["rolled back", "bad"],
+  "deploy.auto_rollback": ["rolled back", "bad"],
 };
 
-const kindIcon = (kind: string) => KIND_ICONS[kind.split(".")[0]] ?? "log";
+const TONE_CLASS: Record<Tone, string> = { ok: "text-kumo-success", bad: "text-kumo-danger", mute: "text-kumo-subtle" };
+
+const PAIR_MS = 5000;
+
+type Deploy = { at: number; actor: string; text: string; outcome?: [string, Tone]; took?: number; rows: Row[] };
+export type Entry = { row: Row } | { deploy: Deploy };
+
+export function entries(rows: Row[]): Entry[] {
+  const byRef = new Map<string, Row[]>();
+  for (const r of rows) if (r.ref) byRef.set(r.ref, [...(byRef.get(r.ref) ?? []), r]);
+  const used = new Set<Row>();
+  const anchors = new Map<Row, Deploy>();
+  for (const q of rows) {
+    if (q.kind !== "deploy.queued" || !q.ref) continue;
+    const request = rows.find((r) => r.kind === "audit" && r.text.startsWith("deployed ") && r.actor === q.actor && !used.has(r) && Math.abs(r.at - q.at) <= PAIR_MS);
+    const members = [...(request ? [request] : []), ...(byRef.get(q.ref) ?? [])].sort((a, b) => a.at - b.at);
+    const end = members.filter((r) => OUTCOMES[r.kind]).at(-1);
+    members.forEach((r) => used.add(r));
+    anchors.set(q, { at: q.at, actor: q.actor, text: request ? request.text : plain(q), outcome: end && OUTCOMES[end.kind], took: end && end.at - q.at, rows: members });
+  }
+  return rows.flatMap((r): Entry[] => (anchors.has(r) ? [{ deploy: anchors.get(r)! }] : used.has(r) ? [] : [{ row: r }]));
+}
+
+const entryAt = (e: Entry) => ("row" in e ? e.row.at : e.deploy.at);
+
+function took(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
 
 const RANGES = [["today", "Today", 0], ["7d", "Last 7 days", 6], ["30d", "Last 30 days", 29]] as const;
 
@@ -51,15 +84,42 @@ function heading(ms: number): string {
   return label === daysBack(0) ? "Today" : label === daysBack(1) ? "Yesterday" : label;
 }
 
-function byDay(rows: Row[]): { head: string; rows: Row[] }[] {
-  const groups: { head: string; rows: Row[] }[] = [];
-  for (const r of rows) {
-    const head = heading(r.at);
+function byDay(items: Entry[]): { head: string; items: Entry[] }[] {
+  const groups: { head: string; items: Entry[] }[] = [];
+  for (const e of items) {
+    const head = heading(entryAt(e));
     const last = groups.at(-1);
-    if (last?.head === head) last.rows.push(r);
-    else groups.push({ head, rows: [r] });
+    if (last?.head === head) last.items.push(e);
+    else groups.push({ head, items: [e] });
   }
   return groups;
+}
+
+const ROW = "flex items-baseline gap-2.5 py-2 [overflow-wrap:anywhere]";
+
+function Line({ r }: { r: Row }) {
+  return (
+    <>
+      <time className="font-mono text-sm text-kumo-subtle" dateTime={new Date(r.at).toISOString()} title={dateTime(r.at)}>{hhmm(r.at)}</time>
+      <span><span className={r.actor === "system" ? "font-semibold text-kumo-subtle" : "font-semibold"}>{actorName(r.actor)}</span> <span title={r.text}>{plain(r)}</span></span>
+    </>
+  );
+}
+
+function DeployItem({ d }: { d: Deploy }) {
+  return (
+    <details className="group">
+      <summary className={cn(ROW, "cursor-pointer list-none hover:bg-kumo-tint/60 [&::-webkit-details-marker]:hidden")}>
+        <time className="font-mono text-sm text-kumo-subtle" dateTime={new Date(d.at).toISOString()} title={dateTime(d.at)}>{hhmm(d.at)}</time>
+        <span><span className={d.actor === "system" ? "font-semibold text-kumo-subtle" : "font-semibold"}>{actorName(d.actor)}</span> {d.text}</span>
+        <span className={cn("text-sm", d.outcome ? TONE_CLASS[d.outcome[1]] : "text-kumo-subtle")}>{d.outcome ? `${d.outcome[0]} in ${took(d.took ?? 0)}` : "in progress"}</span>
+        <span className="ml-auto flex flex-none items-center gap-1.5 self-center text-sm text-kumo-subtle [&_.ico]:size-3.5 [&_.ico]:transition-transform group-open:[&_.ico]:rotate-90">{d.rows.length} events<Icon name="chev" /></span>
+      </summary>
+      <ul className="m-0 mb-2 list-none bg-kumo-recessed px-3">
+        {d.rows.map((r, i) => <li key={r.at + ":" + i} className={ROW}><Line r={r} /></li>)}
+      </ul>
+    </details>
+  );
 }
 
 const ANYONE = "*";
@@ -134,15 +194,13 @@ export function Audit() {
           <DayField label="To" value={to} onChange={(v) => reset(() => setTo(v))} />
         </div>
       )}
-      {!list.data ? <Loading what={list} /> : list.data.rows.length === 0 ? <p className="text-kumo-subtle">Nothing matches.</p> : byDay(list.data.rows).map((g) => (
+      {!list.data ? <Loading what={list} /> : list.data.rows.length === 0 ? <p className="text-kumo-subtle">Nothing matches.</p> : byDay(entries(list.data.rows)).map((g) => (
         <section key={g.head}>
           <h3 className="border-b border-kumo-hairline py-2">{g.head}</h3>
           <ul className="m-0 list-none p-0">
-            {g.rows.map((r, i) => (
-              <li key={r.at + ":" + i} className="flex items-baseline gap-2.5 border-b border-kumo-hairline py-2 [overflow-wrap:anywhere] [&>.ico]:flex-none [&>.ico]:self-center [&>.ico]:text-kumo-subtle">
-                <time className="font-mono text-sm text-kumo-subtle" dateTime={new Date(r.at).toISOString()} title={dateTime(r.at)}>{hhmm(r.at)}</time>
-                <Icon name={kindIcon(r.kind)} />
-                <span><span className={r.actor === "system" ? "font-semibold text-kumo-subtle" : "font-semibold"}>{actorName(r.actor)}</span> <span title={r.text}>{plain(r)}</span></span>
+            {g.items.map((e, i) => (
+              <li key={entryAt(e) + ":" + i} className={"row" in e ? cn(ROW, "border-b border-kumo-hairline") : "border-b border-kumo-hairline"}>
+                {"row" in e ? <Line r={e.row} /> : <DeployItem d={e.deploy} />}
               </li>
             ))}
           </ul>
