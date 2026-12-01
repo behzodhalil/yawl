@@ -27,7 +27,7 @@
   #root { isolation: isolate; }
   body { background: var(--color-kumo-canvas); color: var(--text-color-kumo-default); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   code { font-family: var(--font-mono); font-size: 0.9em; }
-  :root[data-mode="light"] .kumo-input-placeholder { --color-kumo-line: #8a8a8a; }
+  :root[data-mode="light"] .kumo-input-placeholder { --color-kumo-line: #8a8672; }
 }
 
 @layer components {
@@ -155,3 +155,49 @@ input[type=checkbox]:disabled,input[type=radio]:disabled{opacity:.5;cursor:not-a
     .settings .rail>ul,.settings .rail .del,.settings .rail:not(:has(.callout)){display:none}
   }
 }
+
+:root:root:not([data-mode="dark"]) {
+  --color-kumo-canvas: #f3f1e6;
+  --color-kumo-base: #fbfaf4;
+  --color-kumo-elevated: #fbfaf4;
+  --color-kumo-recessed: #ebe8da;
+  --color-kumo-tint: #e6e3d3;
+  --color-kumo-overlay: #fbfaf4;
+  --color-kumo-control: #fbfaf4;
+  --color-kumo-fill: #e6e3d3;
+  --color-kumo-fill-hover: #efede2;
+  --color-kumo-interact: #d3cfba;
+  --color-kumo-contrast: #15140d;
+  --color-kumo-hairline: #e1ddcc;
+  --color-kumo-line: rgb(21 20 13 / 0.16);
+  --text-color-kumo-default: #15140d;
+  --text-color-kumo-strong: #0c0b06;
+  --text-color-kumo-subtle: #5c5a48;
+  --text-color-kumo-inactive: #a29f88;
+  --text-color-kumo-placeholder: #8a8672;
+  --text-color-kumo-inverse: #f3f1e6;
+  --text-color-kumo-warning: oklch(47% 0.13 57.5);
+}
+
+:root:root[data-mode="dark"] {
+  --color-kumo-canvas: #15140d;
+  --color-kumo-base: #1d1c14;
+  --color-kumo-elevated: #1a1912;
+  --color-kumo-recessed: #11100a;
+  --color-kumo-tint: #2a2920;
+  --color-kumo-overlay: #22211a;
+  --color-kumo-control: #1d1c14;
+  --color-kumo-fill: #2a2920;
+  --color-kumo-fill-hover: #353326;
+  --color-kumo-interact: #45432f;
+  --color-kumo-contrast: #f3f1e6;
+  --color-kumo-hairline: #2e2c21;
+  --color-kumo-line: #4a4836;
+  --text-color-kumo-default: #f3f1e6;
+  --text-color-kumo-strong: #fffdf4;
+  --text-color-kumo-subtle: #aba891;
+  --text-color-kumo-inactive: #6f6c56;
+  --text-color-kumo-placeholder: #8a876f;
+  --text-color-kumo-inverse: #15140d;
+}
+
