@@ -198,7 +198,7 @@ func (d *Dispatcher) CronTick(ctx context.Context, m time.Time) {
 	var skips []skip
 	defer func() {
 		for _, s := range skips {
-			go d.cronReport(ctx, "skip", s.j, s.r)
+			d.cron.wg.Go(func() { d.cronReport(ctx, "skip", s.j, s.r) })
 		}
 	}()
 	d.cron.mu.Lock()
