@@ -120,7 +120,7 @@ func TestE2EAutoRollback(t *testing.T) {
 	}
 	waitFor(t, 30*time.Second, "the rollback message", func() bool {
 		for _, m := range b.telegram.all() {
-			if strings.Contains(m, "e2e-hello failed 3 health checks within 5 minutes of going live; rolled back to") {
+			if strings.Contains(m, "<b>Production deploy rolled back</b>") && strings.Contains(m, "Check: failed 3 health checks within 5 minutes of going live") {
 				return true
 			}
 		}

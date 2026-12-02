@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,7 +72,8 @@ func (f *telegramFake) all() []string {
 func (b *box) startServer() {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.stopServer = cancel
-	go server.Run(ctx, []string{"--data", filepath.Join(b.dir, "data"), "--etc", filepath.Join(b.dir, "etc"), "--listen", listen}, "dev")
+	go server.Run(ctx, []string{"--data", filepath.Join(b.dir, "data"), "--etc", filepath.Join(b.dir, "etc"),
+		"--listen", "0.0.0.0:7070", "--public-url", "http://" + hostIP(b.t) + ":7070"}, "dev")
 	waitFor(b.t, 10*time.Second, "server up", func() bool {
 		res, err := http.Get("http://" + listen + "/api/status")
 		if err == nil {
@@ -79,6 +81,20 @@ func (b *box) startServer() {
 		}
 		return err == nil
 	})
+}
+
+func hostIP(t *testing.T) string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			return n.IP.String()
+		}
+	}
+	t.Fatal("no address but loopback: the agent refuses to fetch from 127.0.0.1")
+	return ""
 }
 
 func (b *box) store() *store.Store {
@@ -311,7 +327,7 @@ func TestE2ECrashKeepsOld(t *testing.T) {
 	}
 	waitFor(t, 15*time.Second, "telegram message", func() bool {
 		for _, m := range b.telegram.all() {
-			if strings.Contains(m, "jinja2") && strings.Contains(m, "The previous version is still live.") {
+			if strings.Contains(m, "<b>Production deploy failed</b>") && strings.Contains(m, "jinja2") && strings.Contains(m, "Still serving: ") {
 				return true
 			}
 		}
@@ -680,7 +696,7 @@ func TestE2EMissedBackupMessage(t *testing.T) {
 	st.DB.Exec(`UPDATE services SET created_at = ? WHERE name = 'notes-db'`, time.Now().Add(-27*time.Hour).UnixMilli())
 	waitFor(t, 75*time.Second, "missed-backup message", func() bool {
 		for _, m := range b.telegram.all() {
-			if strings.Contains(m, "notes-db: no backup has succeeded in 26 hours") && strings.Contains(m, "Backup storage is not set") {
+			if strings.Contains(m, "<b>Production backup missed</b>") && strings.Contains(m, "<code>e2e/production/notes-db</code>") && strings.Contains(m, "Set the backup storage: yawl server storage set.") {
 				return true
 			}
 		}

@@ -73,7 +73,7 @@ services:
 	}
 	waitFor(t, 75*time.Second, "the failure on Telegram", func() bool {
 		for _, m := range b.telegram.all() {
-			if strings.HasPrefix(m, "e2e/production/report failed at ") && strings.Contains(m, "(UTC): exit 3 after ") {
+			if strings.Contains(m, "<b>Production cron job failed</b>") && strings.Contains(m, "<code>e2e/production/report</code>") && strings.Contains(m, "Error: <code>exit 3 after ") {
 				return true
 			}
 		}
