@@ -54,7 +54,7 @@ services:
 		b.api("GET", runs, &v)
 		n := 0
 		for _, r := range v.Runs {
-			if r.FinishedAt > 0 && !r.Skipped {
+			if r.FinishedAtMs > 0 && !r.Skipped {
 				n++
 			}
 		}
@@ -63,12 +63,12 @@ services:
 	waitFor(t, 75*time.Second, "a scheduled run", func() bool { return finished() >= 1 })
 	r := v.Runs[0]
 	for _, x := range v.Runs {
-		if x.FinishedAt > 0 && !x.Skipped {
+		if x.FinishedAtMs > 0 && !x.Skipped {
 			r = x
 			break
 		}
 	}
-	if r.Exit != 3 || !strings.HasSuffix(r.Output, "hello from cron") || r.ScheduledAt%60_000 != 0 {
+	if r.Exit != 3 || !strings.HasSuffix(r.Output, "hello from cron") || r.ScheduledAtMs%60_000 != 0 {
 		t.Fatalf("run %+v", r)
 	}
 	waitFor(t, 75*time.Second, "the failure on Telegram", func() bool {

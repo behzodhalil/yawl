@@ -15,9 +15,13 @@ import (
 	"rsc.io/qr"
 )
 
-// Two-step sign in: RFC 6238 codes, SHA-1, 6 digits, 30 s.
-
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+const (
+	totpDigits  = 6
+	totpModulus = 1_000_000
+	totpPeriod  = 30 * time.Second
+)
 
 func newTOTPSecret() []byte {
 	b := make([]byte, 20)
@@ -31,15 +35,15 @@ func totpCode(secret []byte, step int64) string {
 	sum := m.Sum(nil)
 	off := sum[len(sum)-1] & 0x0f
 	n := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
-	return fmt.Sprintf("%06d", n%1_000_000)
+	return fmt.Sprintf("%0*d", totpDigits, n%totpModulus)
 }
 
 func totpStep(secret []byte, code string, now time.Time, last int64) (int64, bool) {
 	code = strings.ReplaceAll(code, " ", "")
-	if len(code) != 6 {
+	if len(code) != totpDigits {
 		return 0, false
 	}
-	step := now.Unix() / 30
+	step := now.Unix() / int64(totpPeriod/time.Second)
 	for _, s := range []int64{step - 1, step, step + 1} {
 		if s > last && subtle.ConstantTimeCompare([]byte(totpCode(secret, s)), []byte(code)) == 1 {
 			return s, true

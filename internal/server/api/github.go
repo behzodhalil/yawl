@@ -25,9 +25,11 @@ import (
 
 const (
 	stateTTL    = 10 * time.Minute
-	maxHookBody = 25 << 20 // GitHub caps payloads at 25 MiB
+	maxHookBody = 25 << 20
 	hookSlots   = 4
 	hookRead    = 30 * time.Second
+
+	githubMaxPushCommits = 2048
 )
 
 type ghHandler struct {
@@ -300,7 +302,7 @@ func (h *ghHandler) webhook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	info := app.PushInfo{Message: p.HeadCommit.Message, Partial: len(p.Commits) >= 2048} // a webhook lists at most 2048 commits; the Events API lists 20
+	info := app.PushInfo{Message: p.HeadCommit.Message, Partial: len(p.Commits) >= githubMaxPushCommits}
 	for _, c := range p.Commits {
 		info.Files = append(append(append(info.Files, c.Added...), c.Modified...), c.Removed...)
 	}

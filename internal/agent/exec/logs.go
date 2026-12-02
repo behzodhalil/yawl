@@ -48,7 +48,7 @@ func (d *Dispatcher) logs(ctx context.Context, a proto.LogsArgs) proto.Result {
 		own := envMasker(st)
 		var kept []proto.LogsLine
 		err = d.rt.Logs(ctx, c.ID, a.Since, func(l runtime.LogLine) {
-			if a.Stream != "" && l.Stream != a.Stream {
+			if a.Stream != proto.StreamStdout && proto.LogStream(l.Stream) != a.Stream {
 				return
 			}
 			text := mask(own.Mask(l.Text))
@@ -58,7 +58,7 @@ func (d *Dispatcher) logs(ctx context.Context, a proto.LogsArgs) proto.Result {
 			if oldest && len(kept) >= limit {
 				return
 			}
-			kept = append(kept, proto.LogsLine{Time: l.Time, Deploy: c.Labels["yawl.deploy"], Text: text, Stream: l.Stream})
+			kept = append(kept, proto.LogsLine{Time: l.Time, Deploy: c.Labels["yawl.deploy"], Text: text, Stream: proto.LogStream(l.Stream)})
 			if len(kept) > 2*limit {
 				kept = slices.Delete(kept, 0, len(kept)-limit)
 			}

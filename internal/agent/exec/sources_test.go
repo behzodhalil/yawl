@@ -171,7 +171,7 @@ func TestGuardRefusesCloudMetadata(t *testing.T) {
 		"[fd00:ec2::253]:443": false,
 		"[fd00::1]:443":       false,
 	} {
-		if err := guarded.Control("tcp", addr, nil); (err != nil) != refused {
+		if err := dialPublicOnly.Control("tcp", addr, nil); (err != nil) != refused {
 			t.Errorf("%s: %v", addr, err)
 		}
 	}

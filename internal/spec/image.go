@@ -15,8 +15,6 @@ var (
 	imageRe   = regexp.MustCompile(`^(?:` + imageHost + `(?:\.` + imageHost + `)*(?::[0-9]+)?/)?` + imagePart + `(?:/` + imagePart + `)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$`)
 )
 
-// RegistryHost is the registry a reference is pulled from: its first part
-// when that looks like a host (a dot, a port, or localhost), else docker.io.
 func RegistryHost(ref string) string {
 	first, _, ok := strings.Cut(ref, "/")
 	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {

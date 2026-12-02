@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/behzodhalil/yawl/internal/spec"
 )
 
 func Warnings(dir string, keys []string, env string, uses string) []string {
@@ -23,7 +25,7 @@ func Warnings(dir string, keys []string, env string, uses string) []string {
 		}
 	}
 	out = append(out, replitWarning(dir, read)...)
-	if uses != "railpack" { // it reads .nvmrc, engines and the rest as it plans
+	if uses != spec.BuilderRailpack { // it reads .nvmrc, engines and the rest as it plans
 		out = append(out, versions(dir, uses == "generate")...)
 	}
 	slices.Sort(out)
@@ -32,13 +34,12 @@ func Warnings(dir string, keys []string, env string, uses string) []string {
 
 var ambient = map[string]bool{"PORT": true, "NODE_ENV": true, "HOME": true, "PATH": true, "HOSTNAME": true, "PWD": true}
 
-// viteOwn are set by Vite itself, and only in import.meta.env.
+// Vite sets these itself, and only in import.meta.env
 var viteOwn = map[string]bool{"MODE": true, "DEV": true, "PROD": true, "BASE_URL": true, "SSR": true}
 
 var importMetaRe = regexp.MustCompile(`import\.meta\.env\.([A-Za-z_][A-Za-z0-9_]*)`)
 
-// committedKeys are the keys with a value in a committed .env or
-// .env.production: Vite and Next read those files at build time.
+// Vite and Next read .env and .env.production at build time
 func committedKeys(dir string) map[string]bool {
 	out := map[string]bool{}
 	for _, f := range []string{".env", ".env.production"} {

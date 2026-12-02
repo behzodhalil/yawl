@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// magicRe finds a name as $NAME, ${NAME} or ${NAME:-default} (the default is
-// dropped: Yawl gives the value); $$ is Compose's escaped dollar, left alone.
+// $$ is Compose's escaped dollar.
 var magicRe = regexp.MustCompile(`\$\$|\$\{(SERVICE_[A-Z0-9_]+)(?::?[-?][^}]*)?\}|\$(SERVICE_[A-Z0-9_]+)`)
 
 func nameOf(m []string) string { return m[1] + m[2] }
@@ -29,7 +28,7 @@ func namesIn(v string) []string {
 const (
 	alnumSet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 	lowerSet = "abcdefghijklmnopqrstuvwxyz0123456789"
-	symSet   = "!#%&*+-=?@^_~" // none that a shell, a URL or YAML quoting reads
+	symSet   = "!#%&*+-=?@^_~"
 )
 
 func pick(set string, n int) string {
@@ -112,8 +111,6 @@ func newNamer(services []string, host func(string) string) *namer {
 	return n
 }
 
-// address reads SERVICE_URL_<ID>[_<PORT>] or SERVICE_FQDN_<ID>[_<PORT>]: the
-// service, its port (80 without one), and whether it wants the scheme.
 func (n *namer) address(name string) (service string, port int, url, ok bool) {
 	rest, url := strings.CutPrefix(name, "SERVICE_URL_")
 	if !url {

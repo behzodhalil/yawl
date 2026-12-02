@@ -82,8 +82,7 @@ func CheckHealth(ctx context.Context, rt runtime.Runtime, a proto.HealthArgs, ge
 	}
 }
 
-// crashed is true once the app has exited even once: Docker restarts it
-// (unless-stopped), so "running" alone would hide a crash loop.
+// Docker restarts it (unless-stopped), so Running alone hides a crash loop
 func crashed(st runtime.State) bool { return !st.Running || st.Restarting || st.Restarts > 0 }
 
 var errLine = regexp.MustCompile(`(?i)(error|exception|fatal|panic)`)

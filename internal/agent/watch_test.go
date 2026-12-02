@@ -133,12 +133,12 @@ func TestCronReports(t *testing.T) {
 	dir := t.TempDir()
 	report := ReportCron(dir, "srv_1", nil)
 	j := proto.CronJob{ID: "svc_1"}
-	report(context.Background(), "start", j, proto.CronRun{ScheduledAt: 1000})
+	report(context.Background(), "start", j, proto.CronRun{ScheduledAtMs: 1000})
 	if len(got) != 0 {
 		t.Fatal("sent without watch.json")
 	}
 	writeWatch(t, dir, srv.URL)
-	report(context.Background(), "finish", j, proto.CronRun{ScheduledAt: 1000, StartedAt: 1500, FinishedAt: 42500, Exit: 3})
+	report(context.Background(), "finish", j, proto.CronRun{ScheduledAtMs: 1000, StartedAtMs: 1500, FinishedAtMs: 42500, Exit: 3})
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 1 || got[0]["subject"] != "cron:svc_1" || got[0]["event"] != "finish" || got[0]["exit"] != float64(3) ||

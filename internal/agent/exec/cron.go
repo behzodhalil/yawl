@@ -138,7 +138,7 @@ func (d *Dispatcher) CronStart(ctx context.Context) error {
 			if going[r.ID] {
 				continue
 			}
-			r.FinishedAt, r.Exit, r.Cause = now, -1, "The agent restarted during this run."
+			r.FinishedAtMs, r.Exit, r.Cause = now, -1, "The agent restarted during this run."
 			if err := d.St.FinishCronRun(r); err != nil {
 				return err
 			}
@@ -198,7 +198,7 @@ func (d *Dispatcher) CronTick(ctx context.Context, m time.Time) {
 	var skips []skip
 	defer func() {
 		for _, s := range skips {
-			go d.cronReport(ctx, "skip", s.j, s.r)
+			d.cron.wg.Go(func() { d.cronReport(ctx, "skip", s.j, s.r) })
 		}
 	}()
 	d.cron.mu.Lock()
@@ -210,7 +210,7 @@ func (d *Dispatcher) CronTick(ctx context.Context, m time.Time) {
 			continue
 		}
 		if d.cron.running[j.ID] != "" {
-			r := proto.CronRun{ID: runID(j, m) + "-skip", ScheduledAt: m.UnixMilli(), StartedAt: 0, FinishedAt: d.Clock.Now().UnixMilli(),
+			r := proto.CronRun{ID: runID(j, m) + "-skip", ScheduledAtMs: m.UnixMilli(), StartedAtMs: 0, FinishedAtMs: d.Clock.Now().UnixMilli(),
 				Skipped: true, Cause: "Skipped: the run before was still going."}
 			d.St.AddCronRun(j.ID, r)
 			skips = append(skips, skip{j, r})
@@ -236,7 +236,7 @@ func (d *Dispatcher) startRunLocked(ctx context.Context, j proto.CronJob, at tim
 	if d.cron.running == nil {
 		d.cron.running = map[string]string{}
 	}
-	r := proto.CronRun{ID: runID(j, at), ScheduledAt: at.UnixMilli(), StartedAt: d.Clock.Now().UnixMilli()}
+	r := proto.CronRun{ID: runID(j, at), ScheduledAtMs: at.UnixMilli(), StartedAtMs: d.Clock.Now().UnixMilli()}
 	d.cron.running[j.ID] = r.ID
 	if err := d.St.AddCronRun(j.ID, r); err != nil {
 		slog.Warn("cron: record", "err", err)
@@ -258,7 +258,7 @@ func (d *Dispatcher) runCron(ctx context.Context, j proto.CronJob, r proto.CronR
 	name := r.ID
 	d.cronReport(ctx, "start", j, r)
 	finish := func() proto.CronRun {
-		r.FinishedAt = d.Clock.Now().UnixMilli()
+		r.FinishedAtMs = d.Clock.Now().UnixMilli()
 		if d.Keys != nil {
 			m := d.Keys.Masker()
 			r.Output, r.Cause = m.Mask(r.Output), m.Mask(r.Cause)
@@ -285,11 +285,11 @@ func (d *Dispatcher) runCron(ctx context.Context, j proto.CronJob, r proto.CronR
 		r.Exit, r.Cause = -1, cause
 		return finish(), true
 	}
-	if cause := checkCPU(j.Service, j.CPU, goruntime.NumCPU()); cause != "" {
+	if cause := checkCPU(j.Service, j.CPUCores, goruntime.NumCPU()); cause != "" {
 		r.Exit, r.Cause = -1, cause
 		return finish(), true
 	}
-	exit, stderr, err := d.rt.RunOnce(rctx, runtime.ContainerSpec{Name: name, Image: j.Image, Network: network, Env: env, Cmd: j.Cmd, Networks: j.Networks, CPU: j.CPU, Memory: j.Memory,
+	exit, stderr, err := d.rt.RunOnce(rctx, runtime.ContainerSpec{Name: name, Image: j.Image, Network: network, Env: env, Cmd: j.Cmd, Networks: j.Networks, CPU: j.CPUCores, Memory: j.MemoryBytes,
 		Labels: map[string]string{"yawl.project": j.Project, "yawl.env": j.Env, "yawl.service": j.Service, "yawl.cron": "1"}}, nil, out)
 	text := strings.TrimRight(out.String(), "\n")
 	if stderr != "" {

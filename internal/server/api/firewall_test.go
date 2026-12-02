@@ -24,7 +24,7 @@ func (f *fwAgent) Send(_ context.Context, server string, c proto.Command) (proto
 	defer f.mu.Unlock()
 	f.cmds = append(f.cmds, c)
 	if c.Name == proto.CmdFirewallStatus {
-		b, _ := json.Marshal(proto.FirewallStatus{On: true, Available: true, Version: "v", Bans: []proto.FwBan{{IP: "192.0.2.9", Until: 1}},
+		b, _ := json.Marshal(proto.FirewallStatus{On: true, Available: true, Version: "v", Bans: []proto.FwBan{{IP: "192.0.2.9", UntilMs: 1}},
 			Ports: []proto.FwPort{{Proto: "tcp", Port: 22, Address: "0.0.0.0", Process: "sshd", Exposure: "everyone"}}})
 		return proto.Result{OK: true, Data: b}, nil
 	}

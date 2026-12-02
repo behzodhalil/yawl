@@ -79,10 +79,10 @@ func ReportCron(dataDir, serverID string, hc *http.Client) func(context.Context,
 	path := filepath.Join(dataDir, "watch.json")
 	return func(ctx context.Context, event string, j proto.CronJob, r proto.CronRun) {
 		ms := int64(0)
-		if r.FinishedAt > 0 && r.StartedAt > 0 {
-			ms = r.FinishedAt - r.StartedAt
+		if r.FinishedAtMs > 0 && r.StartedAtMs > 0 {
+			ms = r.FinishedAtMs - r.StartedAtMs
 		}
-		body, _ := json.Marshal(map[string]any{"subject": "cron:" + j.ID, "event": event, "scheduled_at": r.ScheduledAt,
+		body, _ := json.Marshal(map[string]any{"subject": "cron:" + j.ID, "event": event, "scheduled_at": r.ScheduledAtMs,
 			"exit": r.Exit, "ms": ms, "cause": r.Cause, "timed_out": r.TimedOut})
 		post(ctx, path, serverID, hc, "/cron", body)
 	}

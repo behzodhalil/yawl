@@ -152,7 +152,7 @@ func (w *Network) apply(ctx context.Context, s db.Server, a proto.NetworkArgs, b
 		if err := q.DeleteServerPeers(ctx, s.ID); err != nil {
 			return err
 		}
-		for k, ms := range d.Handshakes {
+		for k, ms := range d.HandshakesMs {
 			peer, ok := byKey[k]
 			if !ok {
 				continue

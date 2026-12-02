@@ -81,12 +81,7 @@ func (d *Dispatcher) deleteBackups(ctx context.Context, a proto.DeleteBackupsArg
 	return res
 }
 
-// pauseRewrites stops Valkey rewriting its append only files and waits for
-// a rewrite under way to end, so a copy of the volume is whole: the manifest
-// and the files it names. A tail cut mid command is dropped at load
-// (aof-load-truncated). resume puts the setting back; it runs also when the
-// backup fails. (A snapshot alone, dump.rdb, is not loaded when the append
-// only file is on: the e2e test found it restoring empty.)
+// Valkey drops a tail cut mid command at load (aof-load-truncated) and ignores dump.rdb while the append only file is on
 func (d *Dispatcher) pauseRewrites(ctx context.Context, image, network, host, pw string) (resume func(), cause string) {
 	cli := func(args ...string) (string, string) {
 		var out bytes.Buffer

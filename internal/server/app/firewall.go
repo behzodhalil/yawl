@@ -92,7 +92,7 @@ func (a *App) FirewallArgs(ctx context.Context, serverID string, r FirewallRules
 		if len(from) == 0 {
 			from = nil
 		}
-		out.Kept = append(out.Kept, proto.FwRule{Proto: "tcp", Port: int(p.OutsidePort), From: from})
+		out.Kept = append(out.Kept, proto.FwRule{Proto: proto.FwTCP, Port: int(p.OutsidePort), From: from})
 	}
 	b, _ := json.Marshal(out)
 	sum := sha256.Sum256(b)
@@ -105,7 +105,7 @@ func CheckFirewallRules(r FirewallRules) error {
 		if x.Port < 1 || x.Port > 65535 {
 			return fmt.Errorf("Port %d is not between 1 and 65535.", x.Port)
 		}
-		if x.Proto != "tcp" && x.Proto != "udp" && x.Proto != "both" {
+		if x.Proto != proto.FwTCP && x.Proto != proto.FwUDP && x.Proto != proto.FwBoth {
 			return fmt.Errorf("Port %d: the protocol is TCP, UDP or both.", x.Port)
 		}
 		if err := checkAddrs(x.From); err != nil {

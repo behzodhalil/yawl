@@ -258,8 +258,7 @@ func (h *handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// auth lets a request in with a bearer API token or a session cookie. A
-// cookie write must carry X-Yawl-Request, which a page on another site cannot set.
+// A cookie write must carry X-Yawl-Request, which a page on another site cannot set.
 func (h *handler) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && tok != "" {

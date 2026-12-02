@@ -53,45 +53,41 @@ type Service struct {
 	Name          string        `yaml:"name"`
 	Kind          Kind          `yaml:"kind"`
 	Repo          string        `yaml:"repo"`
-	Image         string        `yaml:"image"` // in place of repo: a prebuilt image
+	Image         string        `yaml:"image"`
 	Branch        string        `yaml:"branch"`
 	Port          int           `yaml:"port"`
 	HealthPath    string        `yaml:"health_path"`
 	HealthTimeout time.Duration `yaml:"health_timeout"`
 	DrainTimeout  time.Duration `yaml:"drain_timeout"`
-	AutoDeploy    bool          `yaml:"auto_deploy"` // deploy on a push to Branch; true unless written false
-	Version       int           `yaml:"version"`     // postgres: 16, 17 or 18
-	BackupAt      string        `yaml:"backup_at"`   // postgres: daily backup time, "HH:MM" UTC
-	Backup        *bool         `yaml:"backup"`      // a database but Postgres: back up nightly
-	Builder       string        `yaml:"builder"`     // an app with no Dockerfile: "railpack"
-	Root          string        `yaml:"root"`        // an app from a repo: the folder it builds from, like landing
-	NoIndex       bool          `yaml:"noindex"`     // web: X-Robots-Tag noindex
-	Preview       *bool         `yaml:"preview"`     // false: pull requests' previews leave it out
-	WWW           string        `yaml:"www"`         // web: "bare" or "www", the name the other answers 301 to
-	Watch         []string      `yaml:"watch"`       // an app from a repo: a push deploys it only when a changed file matches
-	PITR          bool          `yaml:"pitr"`        // postgres: 7 days to any second
-	Replicas      int           `yaml:"replicas"`    // web, worker: copies on the server, 1 to 10; 0 is one
-	Tags          []string      `yaml:"tags"`        // labels to filter and deploy by
-	Keep          *Keep         `yaml:"keep"`        // a database or volumes: how many backups; nil is 7 daily, 4 weekly
+	AutoDeploy    bool          `yaml:"auto_deploy"`
+	Version       int           `yaml:"version"`
+	BackupAt      string        `yaml:"backup_at"`
+	Backup        *bool         `yaml:"backup"`
+	Builder       string        `yaml:"builder"`
+	Root          string        `yaml:"root"`
+	NoIndex       bool          `yaml:"noindex"`
+	Preview       *bool         `yaml:"preview"`
+	WWW           string        `yaml:"www"`
+	Watch         []string      `yaml:"watch"`
+	PITR          bool          `yaml:"pitr"`
+	Replicas      int           `yaml:"replicas"`
+	Tags          []string      `yaml:"tags"`
+	Keep          *Keep         `yaml:"keep"`
 	Steps         Steps         `yaml:"steps"`
 
-	Release        []string      `yaml:"release"`         // web, worker: argv run on the new image before start
-	ReleaseTimeout time.Duration `yaml:"release_timeout"` // default 10m when Release is set
-	Domains        []string      `yaml:"domains"`         // web only
-	OutsidePort    int           `yaml:"outside_port"`    // postgres only; 0 = no outside access
-	Allow          []string      `yaml:"allow"`           // postgres only: CIDRs allowed through OutsidePort
+	Release        []string      `yaml:"release"`
+	ReleaseTimeout time.Duration `yaml:"release_timeout"`
+	Domains        []string      `yaml:"domains"`
+	OutsidePort    int           `yaml:"outside_port"`
+	Allow          []string      `yaml:"allow"`
 
-	// web and worker only: named directories kept across
-	// deploys, backed up nightly at BackupAt (default 03:30 UTC).
 	Volumes []Volume `yaml:"volumes"`
 
-	// cron only. An empty Timezone is the panel's own.
 	Schedule string        `yaml:"schedule"`
 	Timezone string        `yaml:"timezone"`
-	Command  []string      `yaml:"command"` // also web and worker: replaces the image's CMD; empty runs the image's own
-	Timeout  time.Duration `yaml:"timeout"` // default 1h
+	Command  []string      `yaml:"command"`
+	Timeout  time.Duration `yaml:"timeout"`
 
-	// every kind: 0 is no limit
 	CPU    Cores `yaml:"cpu"`
 	Memory Size  `yaml:"memory"`
 }
@@ -135,12 +131,10 @@ func RepoKey(url string) (string, bool) {
 }
 
 type File struct {
-	Project     string `yaml:"project"`
-	Environment string `yaml:"environment"`
-	Server      string `yaml:"server"`
-	Preview     bool   `yaml:"preview"` // every pull request gets a copy of this environment
-	// PreviewDomain gives each preview's web services <service>-pr-<n>.<this>,
-	// under a wildcard DNS record the owner points at the server.
+	Project       string    `yaml:"project"`
+	Environment   string    `yaml:"environment"`
+	Server        string    `yaml:"server"`
+	Preview       bool      `yaml:"preview"`
 	PreviewDomain string    `yaml:"preview_domain"`
 	Services      []Service `yaml:"services"`
 }
@@ -298,6 +292,8 @@ func (s *Service) defaults() {
 	}
 }
 
+const BuilderRailpack = "railpack"
+
 func (f File) validate() error {
 	for _, fv := range [][2]string{{"project", f.Project}, {"environment", f.Environment}, {"server", f.Server}} {
 		if !nameRe.MatchString(fv[1]) {
@@ -352,7 +348,7 @@ func (f File) validate() error {
 		}
 		if s.Builder != "" && (IsDatabase(s.Kind) || s.Image != "") {
 			return fmt.Errorf(`%s: "builder" is for apps built from a repo`, s.Name)
-		} else if s.Builder != "" && s.Builder != "railpack" {
+		} else if s.Builder != "" && s.Builder != BuilderRailpack {
 			return fmt.Errorf(`%s: "builder" is railpack or left out`, s.Name)
 		}
 		if s.Root != "" && (IsDatabase(s.Kind) || s.Image != "") {

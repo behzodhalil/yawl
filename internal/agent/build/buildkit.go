@@ -20,8 +20,7 @@ import (
 
 const tailLines, tailBytes, logBufBytes = 30, 4 << 10, 64 << 10
 
-// buildLog keeps the last logBufBytes of build output as raw bytes, so a
-// secret split across BuildKit log chunks is whole again before masking.
+// BuildKit can split a secret across log chunks
 type buildLog struct {
 	buf []byte
 	cut bool
@@ -101,9 +100,7 @@ func solve(ctx context.Context, c *client.Client, contextDir, dockerfileDir stri
 	}, r)
 }
 
-// contextFS is the repository BuildKit reads. A Dockerfile Yawl wrote copies
-// all of it, so .git stays out of the image; the frontend
-// still applies the repository's own .dockerignore.
+// the frontend applies the repository's own .dockerignore
 func contextFS(dir string, generated bool) (fsutil.FS, error) {
 	fs, err := fsutil.NewFS(dir)
 	if err != nil || !generated {

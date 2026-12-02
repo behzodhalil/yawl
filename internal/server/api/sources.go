@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/behzodhalil/yawl/internal/proto"
 	"github.com/behzodhalil/yawl/internal/server/store"
 	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
@@ -64,16 +65,16 @@ func (h *handler) setSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	p := r.PathValue("provider")
+	p := proto.SecretProvider(r.PathValue("provider"))
 	why := ""
 	switch {
-	case p != "doppler" && p != "infisical" && p != "vault":
+	case p != proto.ProviderDoppler && p != proto.ProviderInfisical && p != proto.ProviderVault:
 		why = "Yawl reads secrets from doppler, infisical or vault."
 	case !validBox(in.AgentBox) || !validBox(in.RecoveryBox):
 		why = "Send the token sealed to the server's agent and to the recovery key; the panel takes no plain token."
-	case p == "vault" && (in.URL == "" || in.Path == ""):
+	case p == proto.ProviderVault && (in.URL == "" || in.Path == ""):
 		why = "Vault needs its address and the path of a KV secret, like secret/data/shop."
-	case p == "infisical" && (in.Workspace == "" || in.Env == ""):
+	case p == proto.ProviderInfisical && (in.Workspace == "" || in.Env == ""):
 		why = "Infisical needs the project's ID and the environment's slug."
 	case in.URL != "" && !managerURLNotLocal(r.Context(), in.URL):
 		why = "The address is the manager's own, starting with https://; not localhost or a link-local address like 169.254.169.254."
@@ -82,11 +83,11 @@ func (h *handler) setSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, why, http.StatusBadRequest)
 		return
 	}
-	if p == "infisical" && in.URL == "" {
+	if p == proto.ProviderInfisical && in.URL == "" {
 		in.URL = "https://app.infisical.com"
 	}
 	now := time.Now().UnixMilli()
-	if err := h.a.St.Q.UpsertSource(r.Context(), db.UpsertSourceParams{ID: store.NewID("src_"), EnvironmentID: id, Provider: p, Url: in.URL, Path: in.Path,
+	if err := h.a.St.Q.UpsertSource(r.Context(), db.UpsertSourceParams{ID: store.NewID("src_"), EnvironmentID: id, Provider: string(p), Url: in.URL, Path: in.Path,
 		Workspace: in.Workspace, Env: in.Env, AgentBox: in.AgentBox, RecoveryBox: in.RecoveryBox, CreatedAt: now, UpdatedAt: now}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -172,7 +172,7 @@ func (h *handler) signInCode(w http.ResponseWriter, r *http.Request) {
 }
 
 // issuer names this panel in the authenticator app: the host without a
-// port, since apps split the label on the colon (25-2fa).
+// port, since apps split the label on the colon.
 func (h *handler) issuer() string {
 	if u, err := url.Parse(h.d.PublicURL); err == nil && u.Hostname() != "" {
 		return u.Hostname()

@@ -290,12 +290,12 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 		if cause := yawlNetworks(a.Networks); cause != "" {
 			return proto.Result{Cause: cause}
 		}
-		if cause := checkCPU(a.Service, a.CPU, goruntime.NumCPU()); cause != "" {
+		if cause := checkCPU(a.Service, a.CPUCores, goruntime.NumCPU()); cause != "" {
 			return proto.Result{Cause: cause}
 		}
 		id, err := d.startCopies(ctx, runtime.ContainerSpec{
 			Name: fmt.Sprintf("yawl-%s-%s-%s-%s", a.Project, a.Env, a.Service, a.Deploy), Image: a.Image,
-			Network: netName, Env: env, Mounts: mounts, Networks: a.Networks, CPU: a.CPU, Memory: a.Memory, Cmd: a.Cmd,
+			Network: netName, Env: env, Mounts: mounts, Networks: a.Networks, CPU: a.CPUCores, Memory: a.MemoryBytes, Cmd: a.Cmd,
 			Aliases: []string{a.Service},
 			Labels:  map[string]string{"yawl.project": a.Project, "yawl.env": a.Env, "yawl.service": a.Service, "yawl.deploy": a.Deploy},
 		}, a.Replicas)
@@ -495,7 +495,7 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 		if d.Ring == nil {
 			return ok(proto.MetricsData{})
 		}
-		return ok(proto.MetricsData{Samples: d.Ring.Since(a.Since)})
+		return ok(proto.MetricsData{Samples: d.Ring.Since(a.SinceMs)})
 	}
 	switch c.Name {
 	case proto.CmdCronSchedule, proto.CmdCronRemove, proto.CmdCronRuns, proto.CmdCronRunNow:

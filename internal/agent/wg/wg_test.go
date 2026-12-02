@@ -70,10 +70,10 @@ func TestNetworkReportsHandshakes(t *testing.T) {
 	l.Seen = map[wgtypes.Key]time.Time{b.PublicKey(): at}
 	m := &Mesh{Link: l, Key: key(t)}
 	d, err := m.Apply(args(b, c))
-	if err != nil || d.Handshakes[b.PublicKey().String()] != at.UnixMilli() || d.Handshakes[c.PublicKey().String()] != 0 {
+	if err != nil || d.HandshakesMs[b.PublicKey().String()] != at.UnixMilli() || d.HandshakesMs[c.PublicKey().String()] != 0 {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if keys := slicesKeys(d.Handshakes); !slices.Contains(keys, c.PublicKey().String()) {
+	if keys := slicesKeys(d.HandshakesMs); !slices.Contains(keys, c.PublicKey().String()) {
 		t.Fatal("a peer never seen is reported as 0")
 	}
 }

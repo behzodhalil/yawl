@@ -29,11 +29,11 @@ func (s *samples) Send(ctx context.Context, id string, c proto.Command) (proto.R
 	}
 	var a proto.MetricsArgs
 	json.Unmarshal(c.Args, &a)
-	s.asks = append(s.asks, a.Since)
+	s.asks = append(s.asks, a.SinceMs)
 	s.watch = a.LogWatch
 	var out []proto.Sample
 	for _, x := range s.all {
-		if x.At > a.Since {
+		if x.At > a.SinceMs {
 			out = append(out, x)
 		}
 	}
@@ -45,8 +45,8 @@ var tM = time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 
 func sample(at time.Time) proto.Sample {
 	return proto.Sample{At: at.UnixMilli(), HostsOK: true,
-		Machine:    proto.MachineSample{CPU: 25, Mem: 3 << 30, MemTotal: 4 << 30, Disk: 20 << 30, DiskTotal: 50 << 30, Load: 0.5},
-		Containers: []proto.ContainerSample{{Project: "acme", Env: "production", Service: "api", CPU: 12, Mem: 300 << 20}},
+		Machine:    proto.MachineSample{CPUPctAllCores: 25, Mem: 3 << 30, MemTotal: 4 << 30, Disk: 20 << 30, DiskTotal: 50 << 30, Load: 0.5},
+		Containers: []proto.ContainerSample{{Project: "acme", Env: "production", Service: "api", CPUPctOneCore: 12, Mem: 300 << 20}},
 		Hosts: []proto.HostSample{{Host: "api-production.1-2-3-4.sslip.io", Req: 60, Err5: 1, P95ms: 120},
 			{Host: "api.acme.uz", Req: 40, Err5: 0, P95ms: 250}, {Host: "unknown.example", Req: 9}}}
 }
@@ -126,7 +126,7 @@ func TestMetricsFoldsHours(t *testing.T) {
 	st, w, gw, now := metricsWorld(t)
 	for i := 0; i < 60; i++ {
 		s := sample(tM.Add(-time.Hour + time.Duration(i)*time.Minute))
-		s.Machine.CPU = float64(i)
+		s.Machine.CPUPctAllCores = float64(i)
 		gw.all = append(gw.all, s)
 	}
 	st.DB.Exec(`INSERT INTO metric_minutes (server_id, service_id, at) VALUES ('srv_1', '', ?)`, tM.Add(-8*24*time.Hour).UnixMilli())

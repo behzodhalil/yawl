@@ -57,8 +57,7 @@ func New(q *db.Queries, ca CA, log *slog.Logger) *Gateway {
 		changed: make(chan struct{}), pending: map[string]chan proto.Result{}}
 }
 
-// Close drops every agent connection; agents reconnect with backoff to
-// whatever serves next. http.Server.Shutdown does not end hijacked WebSockets.
+// http.Server.Shutdown does not end hijacked WebSockets.
 func (g *Gateway) Close() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -346,8 +345,7 @@ func (g *Gateway) renew(ctx context.Context, c *agentConn, id string, body json.
 	return c.ws.Write(ctx, websocket.MessageText, b)
 }
 
-// keepalive pings until ctx ends and cancels the connection when a ping is not
-// answered in time. Pongs are read by the connection's read loop.
+// Pongs are read by the connection's read loop.
 func keepalive(ctx context.Context, ws *websocket.Conn, every time.Duration, cancel context.CancelFunc) {
 	t := time.NewTicker(every)
 	defer t.Stop()

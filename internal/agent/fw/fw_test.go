@@ -34,7 +34,7 @@ func (f *fakeNFT) Delete() error   { f.applied = append(f.applied, "DELETE"); re
 func (f *fakeNFT) Present() bool   { return !f.gone }
 func (f *fakeNFT) Available() bool { return !f.none }
 func (f *fakeNFT) Ban(a netip.Addr, d time.Duration) error {
-	f.bans = append(f.bans, proto.FwBan{IP: a.String(), Until: f.now.Add(d).UnixMilli()})
+	f.bans = append(f.bans, proto.FwBan{IP: a.String(), UntilMs: f.now.Add(d).UnixMilli()})
 	return nil
 }
 func (f *fakeNFT) Unban(netip.Addr) error       { return nil }
@@ -64,7 +64,7 @@ func TestTrialRevertsAlone(t *testing.T) {
 	if err := f.Apply(args("v2", true, 9090)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(n.last(), "9090") || f.Status().TrialUntil != now.Add(2*time.Minute).UnixMilli() {
+	if !strings.Contains(n.last(), "9090") || f.Status().TrialUntilMs != now.Add(2*time.Minute).UnixMilli() {
 		t.Fatalf("trial not applied: %+v", f.Status())
 	}
 	f.Check()
@@ -73,7 +73,7 @@ func TestTrialRevertsAlone(t *testing.T) {
 	}
 	*now = now.Add(2*time.Minute + time.Second)
 	f.Check()
-	if !strings.Contains(n.last(), "8080") || f.Status().Version != "v1" || f.Status().TrialUntil != 0 {
+	if !strings.Contains(n.last(), "8080") || f.Status().Version != "v1" || f.Status().TrialUntilMs != 0 {
 		t.Fatalf("not reverted: %q %+v", n.last(), f.Status())
 	}
 
@@ -119,7 +119,7 @@ func TestBootAppliesKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	gn := g.NFT.(*fakeNFT)
-	if !strings.Contains(gn.last(), "8080") || g.Status().TrialUntil != 0 {
+	if !strings.Contains(gn.last(), "8080") || g.Status().TrialUntilMs != 0 {
 		t.Fatalf("boot: %q", gn.last())
 	}
 	if _, err := os.Stat(filepath.Join(f.Dir, "fw.trial.json")); !os.IsNotExist(err) {
@@ -166,14 +166,14 @@ func TestSSHPort(t *testing.T) {
 func TestStatusPortsAndBans(t *testing.T) {
 	f, n, now := newFW(t)
 	f.Proc = "testdata/proc"
-	n.bans = []proto.FwBan{{IP: "192.0.2.9", Until: now.Add(time.Minute).UnixMilli()}}
+	n.bans = []proto.FwBan{{IP: "192.0.2.9", UntilMs: now.Add(time.Minute).UnixMilli()}}
 	f.Apply(proto.FirewallArgs{On: true, Version: "v1", SSHFrom: []string{"192.0.2.0/24"}})
 	s := f.Status()
-	exp := map[int]string{}
+	exp := map[int]proto.Exposure{}
 	for _, p := range s.Ports {
 		exp[p.Port] = p.Exposure
 	}
-	if exp[22] != "some" || exp[6379] != "closed" || exp[51820] != "closed" || len(s.Bans) != 1 || s.Bans[0].Until != now.Add(time.Minute).UnixMilli() {
+	if exp[22] != "some" || exp[6379] != "closed" || exp[51820] != "closed" || len(s.Bans) != 1 || s.Bans[0].UntilMs != now.Add(time.Minute).UnixMilli() {
 		t.Fatalf("%+v", s)
 	}
 	if !f.SSHAllowed(netip.MustParseAddr("192.0.2.7")) || f.SSHAllowed(netip.MustParseAddr("198.51.100.1")) {
@@ -257,11 +257,11 @@ func TestSSHPortOf(t *testing.T) {
 func TestApplyKeepsBans(t *testing.T) {
 	f, n, now := newFW(t)
 	until := now.Add(30 * time.Minute).UnixMilli()
-	n.bans = []proto.FwBan{{IP: "192.0.2.9", Until: until}, {IP: "2001:db8::9", Until: now.Add(-time.Minute).UnixMilli()}}
+	n.bans = []proto.FwBan{{IP: "192.0.2.9", UntilMs: until}, {IP: "2001:db8::9", UntilMs: now.Add(-time.Minute).UnixMilli()}}
 	f.Apply(args("v1", false, 8080))
 	*now = now.Add(10 * time.Minute)
 	f.Apply(args("v2", true, 9090))
-	if want := []proto.FwBan{{IP: "192.0.2.9", Until: until}}; !reflect.DeepEqual(n.bans, want) {
+	if want := []proto.FwBan{{IP: "192.0.2.9", UntilMs: until}}; !reflect.DeepEqual(n.bans, want) {
 		t.Fatalf("bans %+v, want %+v", n.bans, want)
 	}
 }

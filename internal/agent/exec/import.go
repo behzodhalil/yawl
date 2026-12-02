@@ -20,7 +20,7 @@ import (
 
 var importName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-var importClient = &http.Client{Transport: &http.Transport{DialContext: guarded.DialContext, ResponseHeaderTimeout: time.Minute}}
+var importClient = &http.Client{Transport: &http.Transport{DialContext: dialPublicOnly.DialContext, ResponseHeaderTimeout: time.Minute}}
 
 func (d *Dispatcher) importDump(ctx context.Context, a proto.ImportArgs) proto.Result {
 	if a.Kind == "valkey" {
@@ -81,8 +81,7 @@ func (d *Dispatcher) importDump(ctx context.Context, a proto.ImportArgs) proto.R
 	return proto.Result{OK: true, Output: fmt.Sprintf("Loaded %d MB with %s.", n.n>>20, spec.Cmd[0])}
 }
 
-// importSource opens the link or the file in the imports folder. An error
-// names the link's host and path only: a presigned query is a secret.
+// a presigned URL's query is a secret
 func (d *Dispatcher) importSource(ctx context.Context, a proto.ImportArgs) (io.ReadCloser, error) {
 	if a.URL != "" {
 		u, err := url.Parse(a.URL)

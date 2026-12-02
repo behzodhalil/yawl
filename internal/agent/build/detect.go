@@ -15,14 +15,14 @@ import (
 
 func choose(dir, builder string) string {
 	switch {
-	case builder == "railpack":
-		return "railpack"
+	case builder == spec.BuilderRailpack:
+		return spec.BuilderRailpack
 	case exists(dir, "Dockerfile"):
 		return "dockerfile"
 	case exists(dir, "go.mod") || exists(dir, "package.json") || exists(dir, "requirements.txt") || exists(dir, "pyproject.toml"):
 		return "generate"
 	}
-	return "railpack"
+	return spec.BuilderRailpack
 }
 
 func Generate(dir string, secretKeys []string, st spec.Steps) ([]byte, error) {
@@ -71,7 +71,7 @@ func goDockerfile(dir, mounts, web string) (string, error) {
 	}
 	cmd := `["/app"]`
 	if web != "" {
-		cmd = shell(herokuBin.ReplaceAllString(web, "/app")) // bin/<name> is Heroku's build output; Yawl's is /app (0.1.2, owner chose B)
+		cmd = shell(herokuBin.ReplaceAllString(web, "/app")) // bin/<name> is Heroku's build output
 	}
 	return "FROM golang:" + ver + " AS build\nWORKDIR /src\nCOPY go.mod go.sum* ./\n" +
 		"RUN " + mounts + "go mod download\nCOPY . .\n" +

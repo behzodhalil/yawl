@@ -79,8 +79,6 @@ func Restore(ctx context.Context, o RestoreOpts, in io.Reader, out io.Writer) er
 		defer obj.Close()
 		return io.ReadAll(obj)
 	}
-	// Anyone who can write the bucket can encrypt to the public recovery key:
-	// only a backup signed with the key derived from it is taken.
 	key, enc := o.From, []byte(nil)
 	if key == "" {
 		keys, err := st.List(ctx, selfbackup.Prefix)
@@ -90,20 +88,8 @@ func Restore(ctx context.Context, o RestoreOpts, in io.Reader, out io.Writer) er
 		if len(keys) == 0 {
 			return fmt.Errorf("No panel backup in %s under %s.", o.Bucket, selfbackup.Prefix)
 		}
-		for i := len(keys) - 1; i >= 0 && enc == nil; i-- {
-			if !selfbackup.Signed(keys[i]) {
-				fmt.Fprintf(out, "Skipped %s: it is not signed.\n", keys[i])
-				continue
-			}
-			b, err := get(keys[i])
-			if err != nil {
-				return err
-			}
-			if !selfbackup.Valid(sign, keys[i], b) {
-				fmt.Fprintf(out, "Skipped %s: its signature does not match this recovery key.\n", keys[i])
-				continue
-			}
-			key, enc = keys[i], b
+		if key, enc, err = newestSignedBackup(keys, sign, get, out); err != nil {
+			return err
 		}
 		if enc == nil {
 			return fmt.Errorf("No panel backup in %s is signed with this recovery key. To restore an unsigned one, name it: --from <key> --unverified.", o.Bucket)
@@ -152,6 +138,25 @@ func Restore(ctx context.Context, o RestoreOpts, in io.Reader, out io.Writer) er
 	}
 	fmt.Fprintf(out, "Restored the panel from %s. Start yawl-server: it opens in adopt mode.\n", key)
 	return nil
+}
+
+func newestSignedBackup(keys []string, sign []byte, get func(string) ([]byte, error), out io.Writer) (string, []byte, error) {
+	for i := len(keys) - 1; i >= 0; i-- {
+		if !selfbackup.Signed(keys[i]) {
+			fmt.Fprintf(out, "Skipped %s: it is not signed.\n", keys[i])
+			continue
+		}
+		b, err := get(keys[i])
+		if err != nil {
+			return "", nil, err
+		}
+		if !selfbackup.Valid(sign, keys[i], b) {
+			fmt.Fprintf(out, "Skipped %s: its signature does not match this recovery key.\n", keys[i])
+			continue
+		}
+		return keys[i], b, nil
+	}
+	return "", nil, nil
 }
 
 func secret(r *bufio.Reader, in io.Reader, out io.Writer, prompt, env string) (string, error) {

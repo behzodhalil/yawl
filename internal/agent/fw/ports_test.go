@@ -38,11 +38,11 @@ func TestClassify(t *testing.T) {
 		{Proto: "tcp", Port: 22, Address: "0.0.0.0"}, {Proto: "tcp", Port: 2222, Address: "0.0.0.0"},
 	}
 	a := proto.FirewallArgs{On: true, Allow: []proto.FwRule{{Proto: "tcp", Port: 8080, From: []string{"203.0.113.0/24"}}}, SSHFrom: []string{"192.0.2.10"}}
-	got := map[int]string{}
+	got := map[int]proto.Exposure{}
 	for _, p := range Classify(ports, a, []int{22, 2222}) {
 		got[p.Port] = p.Exposure
 	}
-	if !reflect.DeepEqual(got, map[int]string{8080: "some", 443: "everyone", 6379: "closed", 22: "some", 2222: "some"}) {
+	if !reflect.DeepEqual(got, map[int]proto.Exposure{8080: "some", 443: "everyone", 6379: "closed", 22: "some", 2222: "some"}) {
 		t.Fatalf("on: %v", got)
 	}
 	off := Classify(ports, proto.FirewallArgs{}, []int{22})

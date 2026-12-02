@@ -308,8 +308,8 @@ func (h *handler) logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := proto.LogsArgs{Project: svc.Project, Env: svc.Env, Service: svc.Name, Query: r.URL.Query().Get("q"),
-		Drain: r.URL.Query().Get("from") == "drain", Stream: r.URL.Query().Get("stream")}
-	if a.Stream != "" && a.Stream != "stderr" {
+		Drain: r.URL.Query().Get("from") == "drain", Stream: proto.LogStream(r.URL.Query().Get("stream"))}
+	if a.Stream != proto.StreamStdout && a.Stream != proto.StreamStderr {
 		http.Error(w, "stream is stderr, or not given", http.StatusBadRequest)
 		return
 	}

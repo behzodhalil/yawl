@@ -76,7 +76,7 @@ func (w *Metrics) pull(ctx context.Context, serverID string, now time.Time, byNa
 	if err != nil {
 		since = now.Add(-time.Hour).UnixMilli()
 	}
-	cmd, _ := proto.NewCommand(fmt.Sprintf("metrics:%s:%d", serverID, now.UnixMilli()), proto.CmdMetrics, proto.MetricsArgs{Since: since, LogWatch: lw})
+	cmd, _ := proto.NewCommand(fmt.Sprintf("metrics:%s:%d", serverID, now.UnixMilli()), proto.CmdMetrics, proto.MetricsArgs{SinceMs: since, LogWatch: lw})
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	res, err := w.GW.Send(sctx, serverID, cmd)
 	cancel()
@@ -91,7 +91,7 @@ func (w *Metrics) pull(ctx context.Context, serverID string, now time.Time, byNa
 	err = w.St.Tx(ctx, func(q *db.Queries) error {
 		for _, s := range data.Samples {
 			m := s.Machine
-			if err := q.InsertMetricMinute(ctx, db.InsertMetricMinuteParams{ServerID: serverID, ServiceID: "", At: s.At, Cpu: m.CPU,
+			if err := q.InsertMetricMinute(ctx, db.InsertMetricMinuteParams{ServerID: serverID, ServiceID: "", At: s.At, Cpu: m.CPUPctAllCores,
 				Mem: int64(m.Mem), MemTotal: int64(m.MemTotal), Disk: int64(m.Disk), DiskTotal: int64(m.DiskTotal), Load: m.Load,
 				NetRx: nullInt(m.NetRx), NetTx: nullInt(m.NetTx)}); err != nil {
 				return err
@@ -106,7 +106,7 @@ func (w *Metrics) pull(ctx context.Context, serverID string, now time.Time, byNa
 			for _, c := range s.Containers {
 				if id := byName[c.Project+"/"+c.Env+"/"+c.Service]; id != "" {
 					r := row(id)
-					r.Cpu += c.CPU
+					r.Cpu += c.CPUPctOneCore
 					r.Mem += int64(c.Mem)
 				}
 			}

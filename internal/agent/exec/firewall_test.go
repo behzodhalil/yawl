@@ -38,7 +38,7 @@ func TestFirewallCommands(t *testing.T) {
 	var st proto.FirewallStatus
 	res = d.Handle(ctx, cmd(t, proto.CmdFirewallStatus, struct{}{}))
 	json.Unmarshal(res.Data, &st)
-	if !st.On || st.TrialUntil == 0 || st.Version != "v1" {
+	if !st.On || st.TrialUntilMs == 0 || st.Version != "v1" {
 		t.Fatalf("status: %+v", st)
 	}
 	if res := d.Handle(ctx, cmd(t, proto.CmdFirewallKeep, proto.FirewallKeepArgs{Version: "v1"})); !res.OK {
@@ -47,7 +47,7 @@ func TestFirewallCommands(t *testing.T) {
 	res = d.Handle(ctx, cmd(t, proto.CmdFirewallStatus, struct{}{}))
 	st = proto.FirewallStatus{}
 	json.Unmarshal(res.Data, &st)
-	if st.TrialUntil != 0 {
+	if st.TrialUntilMs != 0 {
 		t.Fatalf("after keep: %+v", st)
 	}
 }

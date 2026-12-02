@@ -140,7 +140,7 @@ func (f *front) card(w http.ResponseWriter, r *http.Request, id int64) {
 		if email != "" { // without one Dodo asks on its page
 			in["customer"] = map[string]string{"email": email, "name": login}
 		}
-		if n := daysLeft(b.TrialEndsMs, time.Now()); n > 0 { // a card added early is first charged when the trial ends
+		if n := daysLeft(b.TrialEndsMs, time.Now()); n > 0 {
 			in["subscription_data"] = map[string]int{"trial_period_days": n}
 		}
 		var out struct {
@@ -184,10 +184,9 @@ func (f *front) dodo(ctx context.Context, path string, in, out any) error {
 	return json.Unmarshal(b, out)
 }
 
-// verifyWebhook checks a Standard Webhooks signature: HMAC-SHA256
-// of id.timestamp.body under the base64 secret after whsec_; any v1 may
-// match; the timestamp within 5 minutes of now.
-func verifyWebhook(secret string, h http.Header, body []byte, now time.Time) error {
+const standardWebhookTolerance = 5 * time.Minute
+
+func verifyStandardWebhook(secret string, h http.Header, body []byte, now time.Time) error {
 	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
 	if err != nil {
 		return errors.New("the webhook secret is not whsec_ and base64")
@@ -197,7 +196,7 @@ func verifyWebhook(secret string, h http.Header, body []byte, now time.Time) err
 	if id == "" || err != nil {
 		return errors.New("no webhook-id or webhook-timestamp")
 	}
-	if d := now.Sub(time.Unix(sec, 0)); d > 5*time.Minute || d < -5*time.Minute {
+	if d := now.Sub(time.Unix(sec, 0)); d > standardWebhookTolerance || d < -standardWebhookTolerance {
 		return errors.New("the timestamp is too far from now")
 	}
 	m := hmac.New(sha256.New, key)
@@ -221,7 +220,7 @@ func (f *front) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err == nil {
-		err = verifyWebhook(f.cfg.DodoSecret, r.Header, body, time.Now())
+		err = verifyStandardWebhook(f.cfg.DodoSecret, r.Header, body, time.Now())
 	}
 	if err != nil {
 		slog.Warn("cloud: a webhook refused", "err", err)
@@ -247,7 +246,7 @@ func (f *front) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, isSub := strings.CutPrefix(ev.Type, "subscription.")
-	if !isSub || ev.Data.ProductID != f.cfg.DodoProduct { // B10: answered, so Dodo stops sending it
+	if !isSub || ev.Data.ProductID != f.cfg.DodoProduct {
 		slog.Info("cloud: a Dodo event not ours", "type", ev.Type, "product", ev.Data.ProductID)
 		return
 	}

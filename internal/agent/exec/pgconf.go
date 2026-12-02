@@ -20,15 +20,12 @@ import (
 	"time"
 )
 
-// pgUID is the postgres user of the official image; Postgres refuses a key
-// that it does not own.
+// the official image's postgres user; Postgres refuses a key it does not own
 const pgUID = 999
 
 const pgConfDir = "/etc/yawl-pg"
 
-// HBA is the database's pg_hba.conf. First match wins: the allowlist over
-// TLS, then a reject for the bridge gateway (published-port traffic proxied
-// from the host itself), then the environment's own network.
+// pg_hba.conf's first match wins; Docker's proxy brings published-port traffic from the bridge gateway
 func HBA(allow []netip.Prefix, gateway netip.Addr, subnet netip.Prefix, replication bool) string {
 	var b strings.Builder
 	b.WriteString("local all all trust\n")

@@ -88,7 +88,7 @@ func (f *Firewall) put(a applied) error {
 	}
 	for _, b := range bans {
 		a, err := netip.ParseAddr(b.IP)
-		if left := time.UnixMilli(b.Until).Sub(f.Now()); err == nil && left > 0 {
+		if left := time.UnixMilli(b.UntilMs).Sub(f.Now()); err == nil && left > 0 {
 			if err := f.NFT.Ban(a, left); err != nil {
 				slog.Warn("firewall: a ban could not be put back", "ip", a, "err", err)
 			}
@@ -195,7 +195,7 @@ func (f *Firewall) Boot() error {
 	}
 	var k applied
 	if !f.load("fw.kept.json", &k) {
-		return f.NFT.Delete() // the table outlives the agent: a trial on top of off must go
+		return f.NFT.Delete()
 	}
 	if err := f.put(k); err != nil {
 		f.NFT.Delete()
@@ -210,7 +210,7 @@ func (f *Firewall) Status() proto.FirewallStatus {
 	cur, tr := f.current()
 	s := proto.FirewallStatus{On: cur.Args.On, Available: f.NFT.Available(), Version: cur.Version, Bans: []proto.FwBan{}, Ports: []proto.FwPort{}}
 	if tr != nil {
-		s.TrialUntil = tr.Until
+		s.TrialUntilMs = tr.Until
 	}
 	if f.UFW != nil {
 		s.UFW = f.UFW()
@@ -247,7 +247,7 @@ func SSHPortOf(proc, config string) []int {
 	var out []int
 	if ports, err := Listening(proc); err == nil {
 		for _, p := range ports {
-			if p.Proto == "tcp" && p.Process == "sshd" {
+			if p.Proto == proto.FwTCP && p.Process == "sshd" {
 				out = append(out, p.Port)
 			}
 		}
@@ -265,7 +265,7 @@ func SSHPortFrom(path string) int {
 	return 22
 }
 
-// portIn reads Port and Include lines in order, as sshd does (first wins).
+// sshd reads Port and Include lines in order, and the first Port wins
 func portIn(path string, depth int) int {
 	file, err := os.Open(path)
 	if err != nil || depth > 4 {

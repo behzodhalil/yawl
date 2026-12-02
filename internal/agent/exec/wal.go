@@ -18,8 +18,6 @@ import (
 
 var walName = regexp.MustCompile(`^([0-9A-F]{24}(\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$`)
 
-// walQuiet is how old a file must be to ship: cp writes the final name, so a
-// younger one may still be growing.
 const walQuiet = 10 * time.Second
 
 func walList(out string, now time.Time) (files []string, pending, ready int64) {
@@ -80,7 +78,7 @@ func (d *Dispatcher) shipWAL(ctx context.Context, a proto.ShipWALArgs) proto.Res
 		return proto.Result{Cause: fmt.Sprintf("listing the WAL of %s: exit %d %s %v", a.Name, exit, stderr, err)}
 	}
 	files, pending, ready := walList(out.String(), time.Now())
-	data := proto.ShipWALData{Pending: pending}
+	data := proto.ShipWALData{PendingBytes: pending}
 	segments := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return len(f) != 24 })
 	if len(files) == 0 {
 		return ok(data)
@@ -96,7 +94,7 @@ func (d *Dispatcher) shipWAL(ctx context.Context, a proto.ShipWALArgs) proto.Res
 		b, _ := json.Marshal(data)
 		return proto.Result{Cause: err.Error(), Data: b}
 	}
-	data.Pending = pending - ready
+	data.PendingBytes = pending - ready
 	data.Batch = &proto.WALBatch{Key: key, First: first, Last: last, Size: size, SHA256: sum, Files: files}
 	return ok(data)
 }

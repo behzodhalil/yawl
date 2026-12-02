@@ -18,14 +18,11 @@ import (
 	"github.com/behzodhalil/yawl/internal/proto"
 )
 
-// sourceClient follows no redirect: a token header must not go somewhere else.
-var sourceClient = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DialContext: guarded.DialContext},
+// net/http carries custom headers, a token among them, across a redirect
+var sourceClient = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DialContext: dialPublicOnly.DialContext},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-// guarded dials a link a member typed (a secret manager, a dump to import).
-// The check runs on the address really dialed, so a redirect or a name that
-// answers otherwise later cannot get past what the panel checked.
-var guarded = &net.Dialer{Timeout: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+var dialPublicOnly = &net.Dialer{Timeout: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
@@ -36,8 +33,7 @@ var guarded = &net.Dialer{Timeout: 30 * time.Second, Control: func(_, address st
 	return nil
 }}
 
-// awsIMDS6 is AWS's metadata service over IPv6: a private (ULA) address, so
-// the private-range allowance would let it through.
+// AWS's metadata service over IPv6 is a private (ULA) address
 var awsIMDS6 = netip.MustParseAddr("fd00:ec2::254")
 
 var loopbackOK bool
@@ -80,7 +76,7 @@ var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 func (d *Dispatcher) fetchFrom(s proto.SecretSource, token string) (map[string]string, error) {
 	out := map[string]string{}
 	switch s.Provider {
-	case "doppler":
+	case proto.ProviderDoppler:
 		base := d.DopplerURL
 		if base == "" {
 			base = "https://api.doppler.com"
@@ -88,7 +84,7 @@ func (d *Dispatcher) fetchFrom(s proto.SecretSource, token string) (map[string]s
 		req, _ := http.NewRequest("GET", base+"/v3/configs/config/secrets/download?format=json", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		return out, getJSON(req, &out)
-	case "vault":
+	case proto.ProviderVault:
 		req, err := http.NewRequest("GET", strings.TrimSuffix(s.URL, "/")+"/v1/"+strings.TrimPrefix(s.Path, "/"), nil)
 		if err != nil {
 			return nil, err
@@ -108,7 +104,7 @@ func (d *Dispatcher) fetchFrom(s proto.SecretSource, token string) (map[string]s
 			out[k] = str
 		}
 		return out, nil
-	case "infisical":
+	case proto.ProviderInfisical:
 		id, secret, ok := strings.Cut(token, ":")
 		if !ok {
 			return nil, errors.New("the token is clientId:clientSecret of a machine identity")

@@ -22,7 +22,7 @@ func TestWireGuardLinkLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ms, ok := d.Handshakes[peer.PublicKey().String()]; !ok || ms != 0 {
+		if ms, ok := d.HandshakesMs[peer.PublicKey().String()]; !ok || ms != 0 {
 			t.Fatalf("%+v", d)
 		}
 	}
@@ -40,7 +40,7 @@ func TestWireGuardLinkLive(t *testing.T) {
 		t.Fatalf("%v", addrs)
 	}
 	a.Peers = nil
-	if d, err := m.Apply(a); err != nil || len(d.Handshakes) != 0 {
+	if d, err := m.Apply(a); err != nil || len(d.HandshakesMs) != 0 {
 		t.Fatalf("peer not removed: %+v %v", d, err)
 	}
 }
@@ -78,7 +78,7 @@ func TestHandshakeSurvivesReapply(t *testing.T) {
 	}
 	time.Sleep(1100 * time.Millisecond)
 	d, err := a.Apply(argsA)
-	if err != nil || d.Handshakes[kb.PublicKey().String()] != seen.UnixMilli() {
-		t.Fatalf("the session was reset by a re-apply: handshake %d, was %d (%v)", d.Handshakes[kb.PublicKey().String()], seen.UnixMilli(), err)
+	if err != nil || d.HandshakesMs[kb.PublicKey().String()] != seen.UnixMilli() {
+		t.Fatalf("the session was reset by a re-apply: handshake %d, was %d (%v)", d.HandshakesMs[kb.PublicKey().String()], seen.UnixMilli(), err)
 	}
 }

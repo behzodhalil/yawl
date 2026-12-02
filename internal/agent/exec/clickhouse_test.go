@@ -47,8 +47,8 @@ func TestClickHouseDumpLoad(t *testing.T) {
 		}
 		return i
 	}
-	if !(at("tar -xf -") < at("DROP DATABASE IF EXISTS app") && at("DROP DATABASE") < at("create t*.sql") &&
-		at("create t*.sql") < at("INSERT INTO app.") && at("INSERT INTO app.") < at("create v*.sql")) {
+	if !(at("tar -xf -") < at("DROP DATABASE IF EXISTS app") && at("DROP DATABASE") < at("create_in_rounds t*.sql") &&
+		at("create_in_rounds t*.sql") < at("INSERT INTO app.") && at("INSERT INTO app.") < at("create_in_rounds v*.sql")) {
 		t.Fatal("the load must drop, make tables, load rows, then make views")
 	}
 }

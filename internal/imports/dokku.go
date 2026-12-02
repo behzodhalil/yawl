@@ -79,9 +79,6 @@ func dokkuDatabase(r *compose.Result, host string, dbs map[string]string, taken 
 	return "", false
 }
 
-// exportLines reads `export KEY='value'` lines as a shell would: quotes,
-// '\” for a quote inside, and values over several lines. Without
-// "export", the --format shell form reads the same.
 func exportLines(s string) (map[string]string, []string, error) {
 	env := map[string]string{}
 	var keys []string

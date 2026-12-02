@@ -131,7 +131,7 @@ func (f *front) latest(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]string{"tag_name": v}) // the shape GitHub's latest release has
+	json.NewEncoder(w).Encode(map[string]string{"tag_name": v})
 }
 
 func (f *front) installScript(w http.ResponseWriter, r *http.Request) {

@@ -146,7 +146,7 @@ func (Nft) Bans() ([]proto.FwBan, error) {
 		}
 		for _, e := range es {
 			if a, ok := netip.AddrFromSlice(e.Key); ok {
-				out = append(out, proto.FwBan{IP: a.String(), Until: now.Add(e.Expires).UnixMilli()})
+				out = append(out, proto.FwBan{IP: a.String(), UntilMs: now.Add(e.Expires).UnixMilli()})
 			}
 		}
 	}

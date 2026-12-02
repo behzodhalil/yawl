@@ -18,8 +18,7 @@ const (
 	restoreIn  = "/data/yawl_restore"
 )
 
-// notReached is what Postgres says when the WAL ends before the target time:
-// no commit came after it, so the end of the WAL is the state then.
+// Postgres says this when no commit came after the target time: the end of the WAL is the state then
 const notReached = "recovery ended before configured recovery target was reached"
 
 func (d *Dispatcher) recoverAt(ctx context.Context, a proto.RestoreArgs, id *age.X25519Identity, hide func(string) proto.Result, pw string) proto.Result {

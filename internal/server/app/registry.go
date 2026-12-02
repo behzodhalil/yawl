@@ -113,9 +113,6 @@ func CheckRegistry(ctx context.Context, c *http.Client, host, user, token string
 	return fmt.Errorf("%s asks for a sign-in Yawl does not know: %q.", api, scheme)
 }
 
-// realmAllowed says whether a token realm on realmHost may get apiHost's
-// login: the same host, its parent domain, or a sibling under that parent
-// (auth.docker.io for registry-1.docker.io). IPs and ports must match.
 func realmAllowed(apiHost, realmHost string) bool {
 	apiHost, realmHost = strings.ToLower(apiHost), strings.ToLower(realmHost)
 	if apiHost == realmHost {

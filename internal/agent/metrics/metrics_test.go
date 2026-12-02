@@ -86,10 +86,10 @@ func TestSamplerReadsAll(t *testing.T) {
 	os.WriteFile(dir+"/stat", []byte(read(t, "stat2")), 0o644)
 	text = read(t, "caddy2.txt")
 	got := s.Sample(context.Background(), time.Unix(120, 0))
-	if got.At != 120_000 || math.Abs(got.Machine.CPU-66.6667) > 0.01 || got.Machine.Mem != 3_072_000_000 || got.Machine.Load != 0.52 || got.Machine.DiskTotal == 0 {
+	if got.At != 120_000 || math.Abs(got.Machine.CPUPctAllCores-66.6667) > 0.01 || got.Machine.Mem != 3_072_000_000 || got.Machine.Load != 0.52 || got.Machine.DiskTotal == 0 {
 		t.Fatalf("machine %+v", got.Machine)
 	}
-	if len(got.Containers) != 1 || got.Containers[0] != (proto.ContainerSample{Project: "acme", Env: "production", Service: "api", CPU: 25, Mem: 300}) || !got.HostsOK {
+	if len(got.Containers) != 1 || got.Containers[0] != (proto.ContainerSample{Project: "acme", Env: "production", Service: "api", CPUPctOneCore: 25, Mem: 300}) || !got.HostsOK {
 		t.Fatalf("containers %+v", got.Containers)
 	}
 	if len(got.Hosts) != 2 || got.Hosts[0].Req != 100 {
@@ -116,7 +116,7 @@ func TestSamplerFirstCPU(t *testing.T) {
 	s := &Sampler{RT: &runtime.Fake{}, Proc: dir, Disk: dir}
 	s.primeCPU()
 	os.WriteFile(dir+"/stat", []byte(read(t, "stat2")), 0o644)
-	if got := s.Sample(context.Background(), time.Unix(60, 0)); math.Abs(got.Machine.CPU-66.6667) > 0.01 {
+	if got := s.Sample(context.Background(), time.Unix(60, 0)); math.Abs(got.Machine.CPUPctAllCores-66.6667) > 0.01 {
 		t.Fatalf("machine %+v", got.Machine)
 	}
 }

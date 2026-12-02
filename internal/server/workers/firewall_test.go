@@ -76,7 +76,7 @@ func TestWorkerResendsAndAudits(t *testing.T) {
 		t.Fatal("an agent on another version was not sent the kept rules")
 	}
 
-	gw.bans = []proto.FwBan{{IP: "192.0.2.9", Until: now.Add(time.Hour).UnixMilli()}}
+	gw.bans = []proto.FwBan{{IP: "192.0.2.9", UntilMs: now.Add(time.Hour).UnixMilli()}}
 	st.Q.SetSetting(ctx, db.SetSettingParams{Key: app.FirewallTelegramKey, Value: "on"})
 	w.Tick(ctx)
 	w.Tick(ctx)

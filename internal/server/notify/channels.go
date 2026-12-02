@@ -52,7 +52,6 @@ func Discord(url string) Notifier {
 	return &webhook{name: "discord", url: url, body: func(m Message) any { return discordBody(m, clock()) }, hc: &http.Client{Timeout: 15 * time.Second}}
 }
 
-// ntfyPriority is C5's: no Tags, which ntfy draws as emoji.
 var ntfyPriority = map[State]string{Fail: "4", Warn: "3", OK: "2"}
 
 func (w *webhook) Send(ctx context.Context, m Message) error {

@@ -34,7 +34,7 @@ func (c *cronSender) Send(_ context.Context, server string, cmd proto.Command) (
 	}
 	switch cmd.Name {
 	case proto.CmdCronRuns:
-		b, _ := json.Marshal(proto.CronRunsData{Runs: []proto.CronRun{{ID: "r1", ScheduledAt: 1, StartedAt: 2, FinishedAt: 3, Exit: 1, Output: "boom"}}})
+		b, _ := json.Marshal(proto.CronRunsData{Runs: []proto.CronRun{{ID: "r1", ScheduledAtMs: 1, StartedAtMs: 2, FinishedAtMs: 3, Exit: 1, Output: "boom"}}})
 		return proto.Result{OK: true, Data: b}, nil
 	case proto.CmdCronRunNow:
 		if c.none {

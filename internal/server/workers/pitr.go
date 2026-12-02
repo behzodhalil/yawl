@@ -94,7 +94,7 @@ func (w *PITR) ship(ctx context.Context, d db.ListPITRServicesRow, storage proto
 		}
 	}
 	if len(res.Data) > 0 {
-		if err := w.lag(ctx, d, data.Pending, now); err != nil {
+		if err := w.lag(ctx, d, data.PendingBytes, now); err != nil {
 			return err
 		}
 	}

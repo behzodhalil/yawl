@@ -187,7 +187,8 @@ func GitLabHook(a *app.App, v *vault.Vault) http.Handler {
 		switch r.Header.Get("X-Gitlab-Event") {
 		case "Push Hook":
 			branch, isBranch := strings.CutPrefix(p.Ref, "refs/heads/")
-			if !isBranch || p.CheckoutSha == "" { // a deleted branch has no checkout
+			deleted := p.CheckoutSha == ""
+			if !isBranch || deleted {
 				break
 			}
 			if err := a.RenewPreviews(ctx, key, branch, p.CheckoutSha, p.User); err != nil {
@@ -200,7 +201,8 @@ func GitLabHook(a *app.App, v *vault.Vault) http.Handler {
 			}
 		case "Merge Request Hook":
 			action := map[string]string{"open": "opened", "reopen": "reopened", "close": "closed", "merge": "closed", "update": "edited"}[p.MR.Action]
-			if p.MR.Action == "update" && p.MR.OldRev != "" { // new commits, not a new title
+			newCommits := p.MR.OldRev != ""
+			if p.MR.Action == "update" && newCommits {
 				action = "synchronize"
 			}
 			state := "closed"
@@ -223,8 +225,6 @@ func GitLabHook(a *app.App, v *vault.Vault) http.Handler {
 	return mux
 }
 
-// gitlabPushInfo is a Push Hook's head message and changed files;
-// GitLab sends at most 20 commits, total_commits_count says if it cut.
 func gitlabPushInfo(body []byte) app.PushInfo {
 	var p struct {
 		CheckoutSha string `json:"checkout_sha"`

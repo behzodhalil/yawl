@@ -13,10 +13,6 @@ import (
 	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
 
-// Panel routes the panel's own hosts through the agent on its machine, the
-// same DNS-then-certificate path as a service's domain (§12). Routes live in
-// Caddy, which an agent or Caddy restart can lose, so even a finished host is
-// re-ensured hourly.
 type Panel struct {
 	St        *store.Store
 	GW        Sender
@@ -58,9 +54,9 @@ func (w *Panel) Tick(ctx context.Context) error {
 		}
 		var d proto.EnsureDomainData
 		json.Unmarshal(res.Data, &d)
-		set("dns", d.DNS)
+		set("dns", string(d.DNS))
 		set("dns_detail", d.DNSDetail)
-		set("cert", d.Cert)
+		set("cert", string(d.Cert))
 	}
 	return nil
 }

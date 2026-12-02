@@ -90,7 +90,7 @@ func (a *App) applyIn(ctx context.Context, file func(*db.Queries) (spec.File, er
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		for _, h := range cur.Services { // a major upgrade needs dump and restore, not a new image tag
+		for _, h := range cur.Services {
 			for _, w := range f.Services {
 				if h.Name == w.Name && h.Kind != w.Kind {
 					return fmt.Errorf("%s is a %s service; changing a service's kind is not in version 1.", w.Name, h.Kind)
