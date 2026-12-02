@@ -128,3 +128,15 @@ func TestLogsStderrOnly(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestLogsKeepPlainEnvValues(t *testing.T) {
+	rt := logsRuntime()
+	rt.LogLines["c2"] = append(rt.LogLines["c2"], runtime.LogLine{Time: t0.Add(4 * time.Second), Text: "mode=production key=fresh-secret-value-42"})
+	kr, sealTo := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	vars := []proto.SealedVar{{Key: "NODE_ENV", Box: sealTo("production")}, {Key: "API_KEY", Box: sealTo("fresh-secret-value-42")}}
+	if got := texts(logs(t, d, proto.LogsArgs{Vars: vars})); !strings.Contains(got, "mode=production key=••••") {
+		t.Fatalf("got %s", got)
+	}
+}

@@ -115,6 +115,7 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 			var user, token string
 			if a.Push.Auth != nil {
 				user, token = a.Push.Auth.Username, a.Push.Auth.Token
+				d.maskToken(token)
 			}
 			if err := d.rt.PushAndUntag(ctx, a.Image, a.Push.Ref, user, token); err != nil {
 				return proto.Result{Cause: pushCause(a.Push.Ref, err)}
@@ -131,6 +132,7 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 		var user, token string
 		if a.Auth != nil {
 			user, token = a.Auth.Username, a.Auth.Token
+			d.maskToken(token)
 		}
 		digest, err := d.rt.Pull(ctx, a.Ref, a.Tag, user, token)
 		if err != nil {
@@ -545,11 +547,21 @@ func (d *Dispatcher) open(v proto.SealedVar) ([]byte, string) {
 	if d.Keys == nil {
 		return nil, "Cannot open " + v.Key + ": this agent has no secrets key; re-join it"
 	}
-	val, err := d.Keys.Open(v.Box)
+	open := d.Keys.Open
+	if plainEnv(v.Key) {
+		open = d.Keys.OpenOnceUnmasked
+	}
+	val, err := open(v.Box)
 	if err != nil {
 		return nil, "Cannot open " + v.Key + ": it was sealed for another server key; set it again"
 	}
 	return val, ""
+}
+
+func (d *Dispatcher) maskToken(token string) {
+	if d.Keys != nil {
+		d.Keys.Masker().Add(token)
+	}
 }
 
 func ok(data any) proto.Result {

@@ -216,13 +216,20 @@ func Bars(r Row, now time.Time) ([]Bar, string) {
 
 func Lasted(ms int64) string {
 	m := ms / minute
-	switch {
+	plural := func(n int64, w string) string {
+		if n == 1 {
+			return "1 " + w
+		}
+		return fmt.Sprintf("%d %ss", n, w)
+	}
+	switch h := m / 60; {
 	case m < 1:
 		return "less than a minute"
-	case m == 1:
-		return "1 minute"
-	case m < 60:
-		return fmt.Sprintf("%d minutes", m)
+	case h == 0:
+		return plural(m, "minute")
+	case m%60 == 0:
+		return plural(h, "hour")
+	default:
+		return plural(h, "hour") + " " + plural(m%60, "minute")
 	}
-	return fmt.Sprintf("%d h %d min", m/60, m%60)
 }

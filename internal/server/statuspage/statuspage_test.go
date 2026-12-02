@@ -327,3 +327,12 @@ func TestLoadAndBuild(t *testing.T) {
 		t.Fatalf("%s", cfg)
 	}
 }
+
+func TestLastedMatchesTheWatcher(t *testing.T) {
+	for ms, want := range map[int64]string{30_000: "less than a minute", minute: "1 minute", 59 * minute: "59 minutes",
+		60 * minute: "1 hour", 65 * minute: "1 hour 5 minutes", 121 * minute: "2 hours 1 minute"} {
+		if got := Lasted(ms); got != want {
+			t.Errorf("Lasted(%d) = %q, want %q", ms, got, want)
+		}
+	}
+}
