@@ -176,3 +176,16 @@ func TestGuardRefusesCloudMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardIgnoresProxyEnv(t *testing.T) {
+	var proxied int
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { proxied++ }))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	req, _ := http.NewRequest(http.MethodGet, "http://169.254.169.254/latest/meta-data/", nil)
+	err := getJSON(req, &struct{}{})
+	if err == nil || !strings.Contains(err.Error(), "cloud metadata address") || proxied != 0 {
+		t.Fatalf("err %v, proxied %d", err, proxied)
+	}
+}

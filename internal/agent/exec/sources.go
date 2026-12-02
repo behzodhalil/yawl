@@ -19,7 +19,7 @@ import (
 )
 
 // sourceClient follows no redirect: a token header must not go somewhere else.
-var sourceClient = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: guarded.DialContext},
+var sourceClient = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DialContext: guarded.DialContext},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // guarded dials a link a member typed (a secret manager, a dump to import).

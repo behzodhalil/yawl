@@ -20,7 +20,7 @@ import (
 
 var importName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-var importClient = &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: guarded.DialContext, ResponseHeaderTimeout: time.Minute}}
+var importClient = &http.Client{Transport: &http.Transport{DialContext: guarded.DialContext, ResponseHeaderTimeout: time.Minute}}
 
 func (d *Dispatcher) importDump(ctx context.Context, a proto.ImportArgs) proto.Result {
 	if a.Kind == "valkey" {
