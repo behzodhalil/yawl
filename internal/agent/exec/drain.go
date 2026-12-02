@@ -178,10 +178,12 @@ func (d *Dispatcher) RunDrain(ctx context.Context) {
 var keepEnv = map[string]bool{"PATH": true, "HOME": true, "HOSTNAME": true, "LANG": true, "LC_ALL": true, "TERM": true, "PWD": true, "TZ": true,
 	"PORT": true, "NODE_ENV": true, "RAILS_ENV": true, "RACK_ENV": true, "APP_ENV": true}
 
+func plainEnv(key string) bool { return keepEnv[key] || strings.HasSuffix(key, "_VERSION") }
+
 func envMasker(st runtime.State) *secrets.Masker {
 	m := &secrets.Masker{}
 	for _, kv := range st.Env {
-		if k, v, ok := strings.Cut(kv, "="); ok && !keepEnv[k] && !strings.HasSuffix(k, "_VERSION") {
+		if k, v, ok := strings.Cut(kv, "="); ok && !plainEnv(k) {
 			m.Add(v)
 		}
 	}

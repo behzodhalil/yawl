@@ -26,7 +26,7 @@ func (d *Dispatcher) logs(ctx context.Context, a proto.LogsArgs) proto.Result {
 	mask := func(s string) string { return s }
 	if d.Keys != nil {
 		for _, v := range a.Vars {
-			d.Keys.Open(v.Box)
+			d.open(v)
 		}
 		mask = d.Keys.Masker().Mask
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/cron"
 	"github.com/behzodhalil/yawl/internal/proto"
 	"github.com/behzodhalil/yawl/internal/server/app"
+	"github.com/behzodhalil/yawl/internal/server/statuspage"
 	"github.com/behzodhalil/yawl/internal/server/store"
 	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
@@ -98,25 +99,7 @@ func setting(ctx context.Context, q *db.Queries, k string) string {
 	return v
 }
 
-func Lasted(d time.Duration) string {
-	m := int(d / time.Minute)
-	plural := func(n int, w string) string {
-		if n == 1 {
-			return "1 " + w
-		}
-		return fmt.Sprintf("%d %ss", n, w)
-	}
-	switch h := m / 60; {
-	case m < 1:
-		return "less than a minute"
-	case h == 0:
-		return plural(m, "minute")
-	case m%60 == 0:
-		return plural(h, "hour")
-	default:
-		return plural(h, "hour") + " " + plural(m%60, "minute")
-	}
-}
+func Lasted(d time.Duration) string { return statuspage.Lasted(d.Milliseconds()) }
 
 func Took(d time.Duration) string {
 	if d < time.Minute {
