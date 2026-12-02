@@ -14,7 +14,7 @@ import (
 )
 
 type DNS interface {
-	SetA(ctx context.Context, host, ip string) error
+	SetDirectA(ctx context.Context, host, ip string) error
 	Remove(ctx context.Context, host, ip string) error
 }
 
@@ -77,8 +77,7 @@ func (r record) ours(ip string) bool {
 	return r.Type == "A" && (r.Comment == cellMark || r.Content == ip)
 }
 
-// Not proxied: Caddy on the cell server answers TLS itself.
-func (c Cloudflare) SetA(ctx context.Context, host, ip string) error {
+func (c Cloudflare) SetDirectA(ctx context.Context, host, ip string) error {
 	recs, err := c.records(ctx, host)
 	if err != nil {
 		return err

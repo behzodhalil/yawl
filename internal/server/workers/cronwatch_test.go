@@ -37,12 +37,12 @@ func TestCronWatchAlerts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gw.runs = []proto.CronRun{{ID: "r1", ScheduledAt: at(3, 0), StartedAt: at(3, 0), FinishedAt: at(3, 0) + 41_000, Exit: 1}}
+	gw.runs = []proto.CronRun{{ID: "r1", ScheduledAtMs: at(3, 0), StartedAtMs: at(3, 0), FinishedAtMs: at(3, 0) + 41_000, Exit: 1}}
 	tick()
 	tick()
-	gw.runs = append([]proto.CronRun{{ID: "r2", ScheduledAt: at(3, 0) + 86_400_000, StartedAt: at(3, 0) + 86_400_000, FinishedAt: at(3, 0) + 86_400_000 + 5000}}, gw.runs...)
+	gw.runs = append([]proto.CronRun{{ID: "r2", ScheduledAtMs: at(3, 0) + 86_400_000, StartedAtMs: at(3, 0) + 86_400_000, FinishedAtMs: at(3, 0) + 86_400_000 + 5000}}, gw.runs...)
 	tick()
-	gw.runs = append([]proto.CronRun{{ID: "r3", ScheduledAt: at(3, 0) + 2*86_400_000, StartedAt: at(3, 0) + 2*86_400_000, FinishedAt: at(4, 0) + 2*86_400_000, Exit: -1, TimedOut: true}}, gw.runs...)
+	gw.runs = append([]proto.CronRun{{ID: "r3", ScheduledAtMs: at(3, 0) + 2*86_400_000, StartedAtMs: at(3, 0) + 2*86_400_000, FinishedAtMs: at(4, 0) + 2*86_400_000, Exit: -1, TimedOut: true}}, gw.runs...)
 	tick()
 	want := []string{
 		"cron:svc_1|open|0|acme/production/api|acme/production/api failed at 03:00 (UTC): exit 1 after 41 s.",
@@ -59,7 +59,7 @@ func TestCronWatchIgnoresRunsBeforeTheDeploy(t *testing.T) {
 	st.DB.Exec(`UPDATE services SET schedule = '0 3 * * *', timezone = 'UTC', command_json = '["x"]', timeout_ms = 3600000 WHERE id = ?`, svc)
 	deployOnce(t, st, svc, &fakeSender{})
 	st.DB.Exec(`UPDATE deploys SET finished_at = 5000`)
-	gw := &cronRuns{runs: []proto.CronRun{{ID: "old", StartedAt: 4000, FinishedAt: 4500, Exit: 1}}}
+	gw := &cronRuns{runs: []proto.CronRun{{ID: "old", StartedAtMs: 4000, FinishedAtMs: 4500, Exit: 1}}}
 	(&CronWatch{St: st, GW: gw, Now: time.Now}).Tick(context.Background())
 	if got := keyed(t, st); len(got) != 0 {
 		t.Fatalf("%v", got)
@@ -74,7 +74,7 @@ func TestCronWatchOneMessagePerIncident(t *testing.T) {
 	gw := &cronRuns{}
 	w := &CronWatch{St: st, GW: gw, Now: time.Now}
 	for i := int64(1); i <= 3; i++ {
-		gw.runs = append([]proto.CronRun{{ID: "r", ScheduledAt: i * 60_000, StartedAt: i * 60_000, FinishedAt: i*60_000 + 1000, Exit: 1}}, gw.runs...)
+		gw.runs = append([]proto.CronRun{{ID: "r", ScheduledAtMs: i * 60_000, StartedAtMs: i * 60_000, FinishedAtMs: i*60_000 + 1000, Exit: 1}}, gw.runs...)
 		w.Tick(context.Background())
 	}
 	if got := keyed(t, st); len(got) != 1 {

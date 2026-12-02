@@ -17,8 +17,12 @@ import (
 func Listening(proc string) ([]proto.FwPort, error) {
 	owners := socketOwners(proc)
 	var out []proto.FwPort
-	for _, f := range []struct{ file, proto, state string }{
-		{"tcp", "tcp", "0A"}, {"tcp6", "tcp", "0A"}, {"udp", "udp", "07"}, {"udp6", "udp", "07"},
+	for _, f := range []struct {
+		file  string
+		proto proto.FwProto
+		state string
+	}{
+		{"tcp", proto.FwTCP, "0A"}, {"tcp6", proto.FwTCP, "0A"}, {"udp", proto.FwUDP, "07"}, {"udp6", proto.FwUDP, "07"},
 	} {
 		file, err := os.Open(filepath.Join(proc, "net", f.file))
 		if err != nil {
@@ -83,12 +87,12 @@ func socketOwners(proc string) map[string]string {
 }
 
 func Classify(ports []proto.FwPort, a proto.FirewallArgs, sshPorts []int) []proto.FwPort {
-	open := []proto.FwRule{{Proto: "tcp", Port: 80}, {Proto: "tcp", Port: 443}, {Proto: "udp", Port: 443}}
+	open := []proto.FwRule{{Proto: proto.FwTCP, Port: 80}, {Proto: proto.FwTCP, Port: 443}, {Proto: proto.FwUDP, Port: 443}}
 	for _, p := range sshPorts {
-		open = append(open, proto.FwRule{Proto: "tcp", Port: p, From: a.SSHFrom})
+		open = append(open, proto.FwRule{Proto: proto.FwTCP, Port: p, From: a.SSHFrom})
 	}
 	if len(a.Peers) > 0 {
-		open = append(open, proto.FwRule{Proto: "udp", Port: 51820, From: a.Peers})
+		open = append(open, proto.FwRule{Proto: proto.FwUDP, Port: 51820, From: a.Peers})
 	}
 	open = append(append(open, a.Kept...), a.Allow...)
 	out := []proto.FwPort{}
@@ -96,18 +100,18 @@ func Classify(ports []proto.FwPort, a proto.FirewallArgs, sshPorts []int) []prot
 		if ip, err := netip.ParseAddr(p.Address); err == nil && ip.IsLoopback() {
 			continue
 		}
-		p.Exposure = "everyone"
+		p.Exposure = proto.ExposureEveryone
 		if a.On {
-			p.Exposure = "closed"
+			p.Exposure = proto.ExposureClosed
 			for _, r := range open {
-				if r.Port != p.Port || (r.Proto != p.Proto && r.Proto != "both") {
+				if r.Port != p.Port || (r.Proto != p.Proto && r.Proto != proto.FwBoth) {
 					continue
 				}
 				if len(r.From) == 0 {
-					p.Exposure = "everyone"
+					p.Exposure = proto.ExposureEveryone
 					break
 				}
-				p.Exposure = "some"
+				p.Exposure = proto.ExposureSome
 			}
 		}
 		out = append(out, p)

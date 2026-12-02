@@ -991,8 +991,8 @@ func TestRollbackStartKeepsOldLimits(t *testing.T) {
 		if strings.HasSuffix(c.Key, ":rollback-start") {
 			var a proto.StartArgs
 			json.Unmarshal(c.Args, &a)
-			if a.CPU != 0 || a.Memory != 512e6 {
-				t.Fatalf("rollback-start with %v CPUs and %d bytes", a.CPU, a.Memory)
+			if a.CPUCores != 0 || a.MemoryBytes != 512e6 {
+				t.Fatalf("rollback-start with %v CPUs and %d bytes", a.CPUCores, a.MemoryBytes)
 			}
 			return
 		}

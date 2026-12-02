@@ -23,9 +23,9 @@ func (n *netSender) Send(_ context.Context, server string, c proto.Command) (pro
 	var a proto.NetworkArgs
 	json.Unmarshal(c.Args, &a)
 	n.sent[server] = a
-	d := proto.NetworkData{Handshakes: map[string]int64{}}
+	d := proto.NetworkData{HandshakesMs: map[string]int64{}}
 	for _, p := range a.Peers {
-		d.Handshakes[p.PublicKey] = n.seen[server][p.PublicKey]
+		d.HandshakesMs[p.PublicKey] = n.seen[server][p.PublicKey]
 	}
 	b, _ := json.Marshal(d)
 	return proto.Result{Key: c.Key, OK: true, Data: b}, nil

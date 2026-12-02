@@ -83,13 +83,13 @@ func (m *Mesh) Apply(a proto.NetworkArgs) (proto.NetworkData, error) {
 	if err != nil {
 		return proto.NetworkData{}, err
 	}
-	d := proto.NetworkData{Handshakes: map[string]int64{}}
+	d := proto.NetworkData{HandshakesMs: map[string]int64{}}
 	for _, p := range peers {
 		var ms int64
 		if t, ok := seen[p.PublicKey]; ok && !t.IsZero() {
 			ms = t.UnixMilli()
 		}
-		d.Handshakes[p.PublicKey.String()] = ms
+		d.HandshakesMs[p.PublicKey.String()] = ms
 	}
 	return d, nil
 }

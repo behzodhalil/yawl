@@ -21,6 +21,10 @@ const AnswerAfter = 5 * time.Minute
 
 var sharedHC = &http.Client{Timeout: 20 * time.Second}
 
+const maxErrorTextBytes = 200
+
+func isHTMLPage(s string) bool { return strings.HasPrefix(s, "<") }
+
 type Client struct {
 	URL  string
 	Key  []byte
@@ -56,14 +60,12 @@ func (c Client) do(ctx context.Context, method, path string, in, out any) error 
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode/100 != 2 {
-		// The cause goes to Settings and to Telegram: keep a short plain
-		// answer, never a page (a deleted Worker answers with HTML).
 		msg := strings.TrimSpace(string(b))
-		if strings.HasPrefix(msg, "<") || msg == "" {
+		if isHTMLPage(msg) || msg == "" {
 			return fmt.Errorf("the watcher answered %d", res.StatusCode)
 		}
-		if len(msg) > 200 {
-			msg = msg[:200] + "…"
+		if len(msg) > maxErrorTextBytes {
+			msg = msg[:maxErrorTextBytes] + "…"
 		}
 		return fmt.Errorf("the watcher answered %d: %s", res.StatusCode, msg)
 	}

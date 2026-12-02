@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -91,7 +92,9 @@ func defaultGateway(route string) netip.Addr {
 		if err != nil || len(b) != 4 {
 			continue
 		}
-		return netip.AddrFrom4([4]byte{b[3], b[2], b[1], b[0]}) // little endian
+		var gw [4]byte
+		binary.NativeEndian.PutUint32(gw[:], binary.BigEndian.Uint32(b))
+		return netip.AddrFrom4(gw)
 	}
 	return netip.Addr{}
 }
@@ -230,7 +233,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 			return err
 		}
 		egress.Host = hosts
-		egress.Control = egress.Public // every http.Client without its own Transport dials through this one
+		egress.Control = egress.Public
 		http.DefaultTransport.(*http.Transport).DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: egress.Public}).DialContext
 		if b, err := os.ReadFile("/proc/net/route"); err == nil {
 			cellGateway = defaultGateway(string(b))

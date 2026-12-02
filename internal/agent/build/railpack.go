@@ -21,10 +21,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/spec"
 )
 
-// Railpack builds what Yawl's generator does not know.
-// Its plan step downloads and runs mise, which an agent may not: it runs as a BuildKit step, on a release BuildKit fetches and checks.
-// Its images are named by digest as well as tag: a tag moved on the registry
-// builds nothing new.
+// railpack prepare downloads and runs mise
 const (
 	railpackVersion  = "v0.43.0"
 	railpackBuilder  = "ghcr.io/railwayapp/railpack-builder:mise-2026.10.14@sha256:03df9e9aa1e786c2e0dd12c5409acad3bbd5a0fa8a75c1117c7ddab5c0c3fde4"
@@ -47,11 +44,7 @@ func prepareArch(arch string) (url string, sum digest.Digest, err error) {
 		digest.Digest("sha256:" + sha), nil
 }
 
-// prepareState runs railpack prepare on the repository (the local "context")
-// and leaves only the plan in /out. Each build variable reaches it as a
-// BuildKit secret in its environment: its value is read by the plan (PHP
-// picks its drivers from DB_CONNECTION) and is never in the
-// definition, whose hash of the values plans again when one changes.
+// Railpack's plan reads variable values (PHP picks its drivers from DB_CONNECTION); a BuildKit secret stays out of the LLB definition
 func prepareState(env map[string][]byte, arch string) llb.State {
 	tgz := releaseState(arch)
 	// not /tmp/railpack: Railpack makes its own cache directory at that path
@@ -93,8 +86,6 @@ func secretsHash(env map[string][]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// railpackAttrs builds the plan with Railpack's frontend, the version that
-// wrote it. It reads no label: options, so the image has no yawl.commit.
 func railpackAttrs(hash string) map[string]string {
 	return map[string]string{"source": railpackFrontend, "filename": railpackPlan, "build-arg:secrets-hash": hash}
 }
@@ -147,8 +138,7 @@ func railpackSolve(ctx context.Context, c *client.Client, dir string, r Request)
 	}, r)
 }
 
-// railpackNoCache gives a build without cache a cache key of its own (the
-// image, one per deploy): Railpack's frontend reads no no-cache attribute.
+// Railpack's frontend reads no no-cache attribute
 func railpackNoCache(attrs map[string]string, noCache bool, key string) map[string]string {
 	if noCache {
 		attrs["build-arg:cache-key"] = key

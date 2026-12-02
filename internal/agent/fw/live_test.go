@@ -158,7 +158,7 @@ func TestLiveMeterAndBan(t *testing.T) {
 		}
 	}
 	bans, err := Nft{}.Bans()
-	if err != nil || refused == 0 || len(bans) != 1 || bans[0].IP != "10.99.0.2" || bans[0].Until < time.Now().Add(50*time.Minute).UnixMilli() {
+	if err != nil || refused == 0 || len(bans) != 1 || bans[0].IP != "10.99.0.2" || bans[0].UntilMs < time.Now().Add(50*time.Minute).UnixMilli() {
 		t.Fatalf("refused %d, bans %+v, %v", refused, bans, err)
 	}
 	if err := f.Unban("10.99.0.2"); err != nil {

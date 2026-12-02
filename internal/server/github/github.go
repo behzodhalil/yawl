@@ -191,7 +191,6 @@ func (c *Client) call(ctx context.Context, method, path, jwt string, body []byte
 		return ErrNotInstalled
 	}
 	if res.StatusCode/100 != 2 {
-		// a rate limit (403 or 429 with no calls left, or a Retry-After) is a wait, not a no
 		limited := res.StatusCode == http.StatusTooManyRequests || res.Header.Get("X-RateLimit-Remaining") == "0" || res.Header.Get("Retry-After") != ""
 		return &APIError{Status: res.StatusCode, limited: limited, msg: fmt.Sprintf("github: %s %s: %d %s", method, path, res.StatusCode, strings.TrimSpace(string(b[:min(len(b), 200)])))}
 	}
@@ -212,8 +211,6 @@ func (e *APIError) Error() string { return e.msg }
 
 func (e *APIError) Unconnected() bool { return e.unconnected }
 
-// Refused is GitHub saying no rather than failing: no permission, no such
-// repository, or a permission the installation was not granted (422).
 func (e *APIError) Refused() bool {
 	return !e.limited && (e.Status == 401 || e.Status == 403 || e.Status == 404 || e.Status == 422)
 }

@@ -110,10 +110,29 @@ func (r Rule) String() string {
 	return string(r.Chain) + ": " + strings.Join(append(p, string(r.Verdict)), " ")
 }
 
-// icmpv6 are the types IPv6 needs to work (neighbour and router discovery,
-// path MTU) and ping: unreachable, too big, time exceeded, parameter problem,
-// echo request, router solicit and advert, neighbour solicit and advert.
-var icmpv6 = []int{1, 2, 3, 4, 128, 130, 131, 132, 133, 134, 135, 136, 143} // with MLD (130 to 132, 143)
+const (
+	icmpv6DestUnreachable       = 1
+	icmpv6PacketTooBig          = 2
+	icmpv6TimeExceeded          = 3
+	icmpv6ParameterProblem      = 4
+	icmpv6EchoRequest           = 128
+	icmpv6MLDQuery              = 130
+	icmpv6MLDReport             = 131
+	icmpv6MLDDone               = 132
+	icmpv6RouterSolicitation    = 133
+	icmpv6RouterAdvertisement   = 134
+	icmpv6NeighborSolicitation  = 135
+	icmpv6NeighborAdvertisement = 136
+	icmpv6MLDv2Report           = 143
+)
+
+// IPv6 stops working without neighbour and router discovery, path MTU and MLD
+var icmpv6 = []int{
+	icmpv6DestUnreachable, icmpv6PacketTooBig, icmpv6TimeExceeded, icmpv6ParameterProblem,
+	icmpv6EchoRequest, icmpv6MLDQuery, icmpv6MLDReport, icmpv6MLDDone,
+	icmpv6RouterSolicitation, icmpv6RouterAdvertisement, icmpv6NeighborSolicitation, icmpv6NeighborAdvertisement,
+	icmpv6MLDv2Report,
+}
 
 var bridges = []string{"docker0", "br-*"}
 
@@ -145,7 +164,7 @@ func Plan(a proto.FirewallArgs, sshPorts []int, meter bool) ([]Rule, error) {
 		for _, fam := range []int{4, 6} {
 			in = append(in, Rule{Chain: ChainInput, Fam: fam, SrcSet: fmt.Sprintf("ssh_ban%d", fam), Proto: ProtoTCP, Port: port, Verdict: VerdictDrop})
 		}
-		ssh = append(ssh, proto.FwRule{Proto: "tcp", Port: port, From: a.SSHFrom})
+		ssh = append(ssh, proto.FwRule{Proto: proto.FwTCP, Port: port, From: a.SSHFrom})
 	}
 	if len(a.SSHFrom) > 0 {
 		r, err := accepts(ChainInput, false, ssh...)
@@ -161,12 +180,12 @@ func Plan(a proto.FirewallArgs, sshPorts []int, meter bool) ([]Rule, error) {
 			}
 		}
 	}
-	open := []proto.FwRule{{Proto: "tcp", Port: 80}, {Proto: "tcp", Port: 443}, {Proto: "udp", Port: 443}}
+	open := []proto.FwRule{{Proto: proto.FwTCP, Port: 80}, {Proto: proto.FwTCP, Port: 443}, {Proto: proto.FwUDP, Port: 443}}
 	if len(a.SSHFrom) == 0 {
 		open = append(ssh, open...)
 	}
 	if len(a.Peers) > 0 {
-		open = append(open, proto.FwRule{Proto: "udp", Port: 51820, From: a.Peers})
+		open = append(open, proto.FwRule{Proto: proto.FwUDP, Port: 51820, From: a.Peers})
 	}
 	r, err := accepts(ChainInput, false, append(append(open, a.Kept...), a.Allow...)...)
 	if err != nil {
@@ -194,7 +213,7 @@ func accepts(chain Chain, dnat bool, rules ...proto.FwRule) ([]Rule, error) {
 		if r.Port < 1 || r.Port > 65535 {
 			return nil, fmt.Errorf("port %d is not between 1 and 65535", r.Port)
 		}
-		protos := map[string][]Proto{"tcp": {ProtoTCP}, "udp": {ProtoUDP}, "both": {ProtoTCP, ProtoUDP}}[r.Proto]
+		protos := map[proto.FwProto][]Proto{proto.FwTCP: {ProtoTCP}, proto.FwUDP: {ProtoUDP}, proto.FwBoth: {ProtoTCP, ProtoUDP}}[r.Proto]
 		if protos == nil {
 			return nil, fmt.Errorf("port %d: protocol %q is not tcp, udp or both", r.Port, r.Proto)
 		}

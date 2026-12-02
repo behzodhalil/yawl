@@ -43,8 +43,9 @@ func ensureDomain(t *testing.T, d *Dispatcher) proto.EnsureDomainData {
 
 func TestDomainDNS(t *testing.T) {
 	cases := []struct {
-		addrs       []string
-		dns, detail string
+		addrs  []string
+		dns    proto.DNSState
+		detail string
 	}{
 		{[]string{"5.6.7.8"}, "ok", ""},
 		{[]string{"1.2.3.4"}, "wrong", "shop.acme.uz points to 1.2.3.4. Set an A record: shop.acme.uz → 5.6.7.8."},

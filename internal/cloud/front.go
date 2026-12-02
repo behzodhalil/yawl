@@ -386,7 +386,7 @@ func (f *front) server(name string) (CellServer, bool) {
 
 func (f *front) pointAt(ctx context.Context, host, server string) error {
 	if s, ok := f.server(server); ok && s.Name != f.cfg.Servers[0].Name && f.cfg.DNS != nil {
-		return f.cfg.DNS.SetA(ctx, host, s.IP)
+		return f.cfg.DNS.SetDirectA(ctx, host, s.IP)
 	}
 	return nil
 }

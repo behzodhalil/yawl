@@ -57,9 +57,7 @@ func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	return tx.Commit()
 }
 
-// TakeLease takes or renews the named lease for holder until at+ttl. It reports
-// false when someone else holds an unexpired lease. Written by hand because
-// sqlc's SQLite engine drops parameters inside ON CONFLICT ... WHERE.
+// Written by hand because sqlc's SQLite engine drops parameters inside ON CONFLICT ... WHERE.
 func (s *Store) TakeLease(ctx context.Context, name, holder string, at time.Time, ttl time.Duration) (bool, error) {
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO leases (name, holder, expires_at) VALUES (?, ?, ?)
 ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at

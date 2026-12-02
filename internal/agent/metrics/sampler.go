@@ -45,7 +45,7 @@ func (s *Sampler) Sample(ctx context.Context, at time.Time) proto.Sample {
 	if b, err := os.ReadFile(filepath.Join(s.Proc, "stat")); err == nil {
 		c := ParseStat(string(b))
 		if s.cpu.Total > 0 {
-			out.Machine.CPU = CPUBusy(s.cpu, c)
+			out.Machine.CPUPctAllCores = CPUBusy(s.cpu, c)
 		}
 		s.cpu = c
 	}
@@ -89,7 +89,7 @@ func (s *Sampler) Sample(ctx context.Context, at time.Time) proto.Sample {
 			}
 			cpu := float64(st.CPU-p.CPU) / float64(st.System-p.System) * float64(max(st.CPUs, 1)) * 100
 			out.Containers = append(out.Containers, proto.ContainerSample{Project: c.Labels["yawl.project"], Env: c.Labels["yawl.env"],
-				Service: svc, CPU: cpu, Mem: st.Mem})
+				Service: svc, CPUPctOneCore: cpu, Mem: st.Mem})
 		}
 		s.prev = seen
 	}

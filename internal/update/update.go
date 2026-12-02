@@ -148,7 +148,7 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 	if err := f.Chmod(0o755); err != nil {
 		return "", err
 	}
-	if err := syncFile(f); err != nil { // on disk before Swap renames it over the running binary
+	if err := syncFile(f); err != nil {
 		return "", err
 	}
 	if err := f.Close(); err != nil {
@@ -158,6 +158,6 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 	return f.Name(), nil
 }
 
-// Swap renames path over exe. A rename keeps the running process's file
-// whole: it holds the old inode, and the next start reads the new one.
+// A rename keeps the running process's file whole: it holds the old inode,
+// and the next start reads the new one.
 func Swap(path, exe string) error { return os.Rename(path, exe) }

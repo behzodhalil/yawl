@@ -27,8 +27,7 @@ const walDir = "/var/lib/postgresql/data/yawl_wal"
 
 var dbReady = 60 * time.Second
 
-// dbStopGrace lets a database flush before Docker kills it: 10 s could cut
-// mysqld mid flush and leave it crash recovery at its next start.
+// Docker's 10 s default can cut mysqld mid flush and leave it crash recovery at its next start
 const dbStopGrace = time.Minute
 
 const notReady = " did not become ready in "
@@ -58,14 +57,13 @@ func mongoShell(script string) []string {
 	return []string{"mongosh", "--nodb", "--quiet", "--eval", "db = connect(process.env.MONGO_URL);\n" + script}
 }
 
-// mongoTool runs mongodump or mongorestore with $MONGO_URL in a --config file
-// that printf (a shell builtin, so no argv of its own) writes.
+// printf is a shell builtin, so the URL never shows in a process's argv
 func mongoTool(args string) []string {
 	return []string{"sh", "-c", `umask 077 && printf "uri: '%s'\n" "$MONGO_URL" >/tmp/yawl-mongo.yaml && exec ` + args + ` --config /tmp/yawl-mongo.yaml`}
 }
 
 var engines = map[string]engine{
-	"mongodb": { // 8 is 8.0; a replica set of one, rs0, for transactions and Prisma
+	"mongodb": { // MongoDB transactions, and so Prisma, need a replica set
 		image:   func(int) string { return "mongo:8.0" },
 		dataDir: "/data/db",
 		env: func(pw string) []string {
@@ -93,8 +91,7 @@ var engines = map[string]engine{
 		url: func(h, pw string) string {
 			return "mongodb://app:" + pw + "@" + h + ":27017/app?authSource=admin&replicaSet=rs0"
 		},
-		// every database the app made, whatever it named it; not --oplog: mongorestore refuses
-		// --oplogReplay with the excludes that keep the restored copy's own users and password
+		// mongorestore refuses --oplogReplay with --nsExclude
 		dump: func(string) []string { return mongoTool("mongodump --archive") },
 		load: func(string) []string {
 			return mongoTool("mongorestore --archive --drop --nsExclude 'admin.*' --nsExclude 'config.*'")
@@ -167,19 +164,12 @@ const chObjects = `SELECT engine IN ('View', 'MaterializedView', 'LiveView', 'Wi
 	`engine LIKE '%MergeTree' OR engine IN ('Log', 'TinyLog', 'StripeLog', 'Memory', 'EmbeddedRocksDB'), name ` +
 	`FROM system.tables WHERE database = 'app' AND NOT startsWith(name, '.inner') ORDER BY v, name FORMAT TSVRaw`
 
-// chShell is what both scripts share: a client that never reads the
-// script's stdin, its password from CLICKHOUSE_PASSWORD (clientEnv), and q,
-// which escapes a name for inside '...' or "..." in a query.
 const chShell = `set -eu
 h=$1
 c() { clickhouse-client --host "$h" --user app "$@" </dev/null; }
 q() { printf '%s' "$1" | sed "s/[\\\"']/\\\\&/g"; }
 `
 
-// chDump writes each object's CREATE statement and, for a table that keeps
-// rows, its rows in Native, zstd'd, into a folder, then packs it as one tar
-// on stdout: a tar must know each file's size first, so the folder takes
-// disk about the size of the compressed data.
 const chDump = chShell + `l=$(mktemp) d=$(mktemp -d)
 c --query "` + chObjects + `" >"$l"
 cd "$d"
@@ -195,14 +185,11 @@ done 3<"$l"
 tar -cf - .
 `
 
-// chLoad reads chDump's tar on stdin into an emptied app: tables, their
-// rows, then views. Rows go in before the views so a materialized view does
-// not count them a second time into its TO table. Each group
-// is made in rounds while one more goes in, for a view that reads a view.
+// a materialized view made before the rows would count them a second time into its TO table
 const chLoad = chShell + `d=$(mktemp -d)
 cd "$d"
 tar -xf -
-create() {
+create_in_rounds() {
 	[ -e "$1" ] || return 0
 	while [ $# -gt 0 ]; do
 		n=$# left=
@@ -213,20 +200,23 @@ create() {
 }
 c --query "DROP DATABASE IF EXISTS app SYNC"
 c --query "CREATE DATABASE app"
-create t*.sql
+create_in_rounds t*.sql
 for f in t*.native.zst; do
 	[ -e "$f" ] || continue
 	c --query "INSERT INTO app.\"$(q "$(cat "${f%.native.zst}.name")")\" FROM INFILE '$f' COMPRESSION 'zstd' FORMAT Native"
 done
-create v*.sql
+create_in_rounds v*.sql
 `
+
+func atomicArchiveCommand(dir string) string {
+	return "mkdir -p " + dir + " && test ! -f " + dir + "/%f && cp %p " + dir + "/%f.tmp && mv " + dir + "/%f.tmp " + dir + "/%f"
+}
 
 func isPostgres(kind string) bool { return kind == "" || kind == "postgres" }
 
 func dbNames(kind, project, env, name string, version int) (container, volume, network, image string) {
 	container = fmt.Sprintf("yawl-%s-%s-%s", project, env, name)
-	// Postgres with pgvector to CREATE EXTENSION, on the Debian of postgres:N
-	// today: another glibc could sort text differently and spoil its indexes
+	// another glibc could sort text differently and spoil the indexes: trixie is postgres:N's Debian today
 	image = "pgvector/pgvector:pg" + strconv.Itoa(version) + "-trixie"
 	if e, ok := engines[kind]; ok {
 		image = e.image(version)
@@ -399,11 +389,11 @@ func (d *Dispatcher) dbSpec(a proto.EnsureDatabaseArgs, container, volume, netwo
 	if err != nil {
 		return runtime.ContainerSpec{}, "cannot make the database's certificate: " + err.Error()
 	}
-	if cause := checkCPU(a.Name, a.CPU, goruntime.NumCPU()); cause != "" {
+	if cause := checkCPU(a.Name, a.CPUCores, goruntime.NumCPU()); cause != "" {
 		return runtime.ContainerSpec{}, cause
 	}
 	s := runtime.ContainerSpec{
-		Name: container, Image: image, Network: network, Aliases: []string{a.Name}, CPU: a.CPU, Memory: a.Memory,
+		Name: container, Image: image, Network: network, Aliases: []string{a.Name}, CPU: a.CPUCores, Memory: a.MemoryBytes,
 		// PGDATA as 16 and 17 have it: 18 moved it and refuses a volume at the old path
 		Env:    []string{"POSTGRES_USER=app", "POSTGRES_DB=app", "POSTGRES_PASSWORD=" + password, "PGDATA=/var/lib/postgresql/data"},
 		Mounts: []runtime.Mount{{Source: volume, Target: "/var/lib/postgresql/data", Volume: true}},
@@ -419,10 +409,10 @@ func (d *Dispatcher) dbSpec(a proto.EnsureDatabaseArgs, container, volume, netwo
 	if a.PITR {
 		s.Labels["yawl.pitr"] = "1"
 		s.Cmd = append(s.Cmd, "-c", "archive_mode=on", "-c", "archive_timeout=60",
-			"-c", "archive_command=mkdir -p "+walDir+" && test ! -f "+walDir+"/%f && cp %p "+walDir+"/%f.tmp && mv "+walDir+"/%f.tmp "+walDir+"/%f") // a cut copy never has the final name
+			"-c", "archive_command="+atomicArchiveCommand(walDir))
 	}
-	if a.CPU != 0 || a.Memory != 0 {
-		s.Labels["yawl.limits"] = fmt.Sprintf("%g/%d", a.CPU, a.Memory)
+	if a.CPUCores != 0 || a.MemoryBytes != 0 {
+		s.Labels["yawl.limits"] = fmt.Sprintf("%g/%d", a.CPUCores, a.MemoryBytes)
 	}
 	if a.OutsidePort != 0 {
 		s.Ports = map[int]int{a.OutsidePort: 5432}
@@ -441,16 +431,16 @@ func (d *Dispatcher) dbSpec(a proto.EnsureDatabaseArgs, container, volume, netwo
 }
 
 func engineSpec(e engine, a proto.EnsureDatabaseArgs, container, volume, network, image, password string) (runtime.ContainerSpec, string) {
-	if cause := checkCPU(a.Name, a.CPU, goruntime.NumCPU()); cause != "" {
+	if cause := checkCPU(a.Name, a.CPUCores, goruntime.NumCPU()); cause != "" {
 		return runtime.ContainerSpec{}, cause
 	}
 	s := runtime.ContainerSpec{
-		Name: container, Image: image, Network: network, Aliases: []string{a.Name}, CPU: a.CPU, Memory: a.Memory,
+		Name: container, Image: image, Network: network, Aliases: []string{a.Name}, CPU: a.CPUCores, Memory: a.MemoryBytes,
 		Mounts: []runtime.Mount{{Source: volume, Target: e.dataDir, Volume: true}},
 		Labels: map[string]string{"yawl.project": a.Project, "yawl.env": a.Env, "yawl.service": a.Name},
 	}
 	if e.cmd != nil {
-		s.Cmd = e.cmd(password, a.Memory)
+		s.Cmd = e.cmd(password, a.MemoryBytes)
 		sum := sha256.Sum256([]byte(strings.Join(s.Cmd, "\x00")))
 		s.Labels["yawl.cmd"] = hex.EncodeToString(sum[:8])
 	}
@@ -460,8 +450,8 @@ func engineSpec(e engine, a proto.EnsureDatabaseArgs, container, volume, network
 	if e.files != nil {
 		s.Files = e.files(password)
 	}
-	if a.CPU != 0 || a.Memory != 0 {
-		s.Labels["yawl.limits"] = fmt.Sprintf("%g/%d", a.CPU, a.Memory)
+	if a.CPUCores != 0 || a.MemoryBytes != 0 {
+		s.Labels["yawl.limits"] = fmt.Sprintf("%g/%d", a.CPUCores, a.MemoryBytes)
 	}
 	return s, ""
 }

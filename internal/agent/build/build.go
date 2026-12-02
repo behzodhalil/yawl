@@ -59,7 +59,7 @@ func build(ctx context.Context, c *client.Client, r Request, warnings *[]string)
 	if uses == "dockerfile" && r.Steps != (spec.Steps{}) {
 		*warnings = append(*warnings, "The repository has a Dockerfile, so the build uses it and not the service's steps.")
 	}
-	if uses == "railpack" {
+	if uses == spec.BuilderRailpack {
 		return head, railpackSolve(ctx, c, dir, r)
 	}
 	df, err := Generate(dir, keys, r.Steps)
@@ -163,7 +163,7 @@ func cloneOptions(r Request) *git.CloneOptions {
 	if r.Token != "" {
 		user := "x-access-token"
 		if _, ok := spec.GitHubRepo(r.Repo); !ok {
-			user = "oauth2" // a GitLab access token
+			user = "oauth2" // GitLab wants oauth2 as the user of an access token
 		}
 		o.Auth = &http.BasicAuth{Username: user, Password: r.Token}
 	}

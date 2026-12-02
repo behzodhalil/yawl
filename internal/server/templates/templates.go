@@ -14,8 +14,7 @@ import (
 //go:embed *.yaml
 var files embed.FS
 
-// Icons come from thesvg.org (CC0-1.0), named as there; they identify the
-// software and are drawn inline, so a test keeps them free of anything that runs.
+// Icons come from thesvg.org (CC0-1.0).
 //
 //go:embed icons/*.svg
 var icons embed.FS

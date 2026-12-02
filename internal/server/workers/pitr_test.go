@@ -95,14 +95,14 @@ type walSender struct {
 func (s *walSender) Send(_ context.Context, _ string, c proto.Command) (proto.Result, error) {
 	s.sent = append(s.sent, c)
 	if s.fail {
-		b, _ := json.Marshal(proto.ShipWALData{Pending: s.pending})
+		b, _ := json.Marshal(proto.ShipWALData{PendingBytes: s.pending})
 		return proto.Result{Cause: "upload to backups: 503", Data: b}, nil
 	}
 	files := s.files
 	if files == nil {
 		files = []string{"000000010000000000000003"}
 	}
-	b, _ := json.Marshal(proto.ShipWALData{Pending: s.pending, Batch: &proto.WALBatch{Key: "k", First: files[0], Last: files[len(files)-1], Size: 9, SHA256: "sum-k", Files: files}})
+	b, _ := json.Marshal(proto.ShipWALData{PendingBytes: s.pending, Batch: &proto.WALBatch{Key: "k", First: files[0], Last: files[len(files)-1], Size: 9, SHA256: "sum-k", Files: files}})
 	return proto.Result{OK: true, Data: b}, nil
 }
 

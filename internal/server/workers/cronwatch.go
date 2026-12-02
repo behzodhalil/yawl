@@ -60,10 +60,10 @@ func (w *CronWatch) job(ctx context.Context, j app.LiveCron) error {
 	timeout := time.Duration(j.Scheduled.TimeoutMs) * time.Millisecond
 	for i := len(data.Runs) - 1; i >= 0; i-- {
 		r := data.Runs[i]
-		if r.Skipped || r.FinishedAt == 0 || r.StartedAt <= seen {
+		if r.Skipped || r.FinishedAtMs == 0 || r.StartedAtMs <= seen {
 			continue
 		}
-		seen = r.StartedAt
+		seen = r.StartedAtMs
 		failing := setting(ctx, q, failKey) == "1"
 		text := CronFailure(label, tz, timeout, r)
 		now := w.Now().UnixMilli()
@@ -113,14 +113,14 @@ func CronFailure(label, tz string, timeout time.Duration, r proto.CronRun) strin
 	if err != nil {
 		loc = time.UTC
 	}
-	at := fmt.Sprintf("%s failed at %s (%s)", label, time.UnixMilli(r.ScheduledAt).In(loc).Format("15:04"), tz)
+	at := fmt.Sprintf("%s failed at %s (%s)", label, time.UnixMilli(r.ScheduledAtMs).In(loc).Format("15:04"), tz)
 	switch {
 	case r.TimedOut:
 		return fmt.Sprintf("%s: stopped at its %s limit.", at, Lasted(timeout))
 	case r.Cause != "":
 		return fmt.Sprintf("%s: %s.", at, trimDot(r.Cause))
 	case r.Exit != 0:
-		return fmt.Sprintf("%s: exit %d after %s.", at, r.Exit, Took(time.Duration(r.FinishedAt-r.StartedAt)*time.Millisecond))
+		return fmt.Sprintf("%s: exit %d after %s.", at, r.Exit, Took(time.Duration(r.FinishedAtMs-r.StartedAtMs)*time.Millisecond))
 	}
 	return ""
 }

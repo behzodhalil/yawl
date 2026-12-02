@@ -53,7 +53,7 @@ func TestMetricsCommand(t *testing.T) {
 	for _, at := range []int64{60_000, 120_000, 180_000} {
 		d.Ring.Add(proto.Sample{At: at})
 	}
-	c, _ := proto.NewCommand("m", proto.CmdMetrics, proto.MetricsArgs{Since: 60_000})
+	c, _ := proto.NewCommand("m", proto.CmdMetrics, proto.MetricsArgs{SinceMs: 60_000})
 	res := d.Handle(context.Background(), c)
 	var data proto.MetricsData
 	json.Unmarshal(res.Data, &data)

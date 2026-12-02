@@ -23,10 +23,7 @@ func Restore(ctx context.Context, rt runtime.Runtime, db DB, id *age.X25519Ident
 
 var SpoolDir string
 
-// verified copies r to an unlinked file and returns it rewound only when its
-// SHA-256 is sum, the one recorded at backup. Anyone who can write the bucket
-// can encrypt to the public recovery key, so an object swapped there must not
-// reach age, a loader or tar: a dump runs as the database's superuser.
+// age proves no sender: anyone who can write the bucket can encrypt to the public recovery key
 func verified(r io.Reader, sum string) (*os.File, error) {
 	if sum == "" {
 		return nil, errors.New("no SHA-256 was recorded for it, so it cannot be checked; nothing was restored")
@@ -117,7 +114,7 @@ func restoreVolumeStream(ctx context.Context, rt runtime.Runtime, volume string,
 	return run(ctx, rt, volumeSwapSpec(volume), nil)
 }
 
-// firstErr remembers the first read error, which a container reading stdin may swallow.
+// a container reading stdin may swallow a read error
 type firstErr struct {
 	r   io.Reader
 	err error
@@ -143,11 +140,7 @@ func RestoreSpec(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 	return restoreWith(ctx, rt, spec, id, t, key, sum)
 }
 
-// RestoreTarsMany restores several tar.gz objects, WAL batches, with one
-// helper, not one each, which took hours for a week of batches.
-// Each is decrypted and its entries copied into one plain tar on spec's stdin:
-// busybox tar, in the helper image, stops at the first archive's end and has
-// no --ignore-zeros. sums are the keys' SHA-256s, in order.
+// busybox tar stops at the first archive's end and has no --ignore-zeros
 func RestoreTarsMany(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, keys, sums []string) error {
 	if len(sums) != len(keys) {
 		return errors.New("the server sent no SHA-256 for some WAL batches; update the server")

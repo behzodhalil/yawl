@@ -86,19 +86,19 @@ func (w *Domains) Tick(ctx context.Context) error {
 		if json.Unmarshal(res.Data, &data) != nil {
 			continue
 		}
-		if data.DNS == d.DnsState && data.Cert == d.CertState {
+		if string(data.DNS) == d.DnsState && string(data.Cert) == d.CertState {
 			continue
 		}
 		ms := now.UnixMilli()
 		if err := w.St.Tx(ctx, func(q *db.Queries) error {
-			if err := q.SetDomainState(ctx, db.SetDomainStateParams{DnsState: data.DNS, DnsDetail: data.DNSDetail, CertState: data.Cert, UpdatedAt: ms, ID: d.ID}); err != nil {
+			if err := q.SetDomainState(ctx, db.SetDomainStateParams{DnsState: string(data.DNS), DnsDetail: data.DNSDetail, CertState: string(data.Cert), UpdatedAt: ms, ID: d.ID}); err != nil {
 				return err
 			}
-			return app.Event(ctx, q, ms, "domain.state", d.ID, "system", map[string]string{"host": d.Host, "dns": data.DNS, "cert": data.Cert, "detail": data.DNSDetail})
+			return app.Event(ctx, q, ms, "domain.state", d.ID, "system", map[string]string{"host": d.Host, "dns": string(data.DNS), "cert": string(data.Cert), "detail": data.DNSDetail})
 		}); err != nil {
 			return err
 		}
-		if data.DNS == "ok" && d.DnsState != "ok" {
+		if data.DNS == proto.DNSOK && d.DnsState != "ok" {
 			Reroute(ctx, w.St.Q, w.GW, d.ServiceID)
 		}
 	}

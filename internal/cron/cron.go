@@ -45,7 +45,7 @@ func Parse(expr string) (Schedule, error) {
 func field(item string, lo, hi int) (uint64, bool) {
 	rng, step := item, 1
 	if i := strings.IndexByte(item, '/'); i >= 0 {
-		s, err := num(item[i+1:])
+		s, err := digitsOnly(item[i+1:])
 		if err != nil || s < 1 {
 			return 0, false
 		}
@@ -57,13 +57,13 @@ func field(item string, lo, hi int) (uint64, bool) {
 	case strings.Contains(rng, "-"):
 		x, y, _ := strings.Cut(rng, "-")
 		var e1, e2 error
-		a, e1 = num(x)
-		b, e2 = num(y)
+		a, e1 = digitsOnly(x)
+		b, e2 = digitsOnly(y)
 		if e1 != nil || e2 != nil || a > b {
 			return 0, false
 		}
 	default:
-		n, err := num(rng)
+		n, err := digitsOnly(rng)
 		if err != nil {
 			return 0, false
 		}
@@ -82,9 +82,7 @@ func field(item string, lo, hi int) (uint64, bool) {
 	return bits, true
 }
 
-// num reads digits only: Atoi takes "+5", which the Worker's parser refuses
-// and so would never judge.
-func num(s string) (int, error) {
+func digitsOnly(s string) (int, error) {
 	if strings.TrimLeft(s, "0123456789") != "" {
 		return 0, strconv.ErrSyntax
 	}
@@ -120,8 +118,6 @@ func Zone(name string) (*time.Location, error) {
 	return time.LoadLocation(name)
 }
 
-// PanelZone is the zone a job without one runs in: the panel's own, or UTC
-// when Go knows it only as "Local".
 func PanelZone() string {
 	if n := time.Local.String(); n != "" && n != "Local" {
 		return n

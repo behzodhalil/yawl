@@ -159,7 +159,8 @@ func GiteaHook(a *app.App, v *vault.Vault) http.Handler {
 		switch event {
 		case "push":
 			branch, isBranch := strings.CutPrefix(p.Ref, "refs/heads/")
-			if !isBranch || p.After == "" || strings.Trim(p.After, "0") == "" { // a deleted branch
+			deleted := strings.Trim(p.After, "0") == ""
+			if !isBranch || p.After == "" || deleted {
 				break
 			}
 			who := p.Pusher.Login
@@ -192,8 +193,6 @@ func GiteaHook(a *app.App, v *vault.Vault) http.Handler {
 	return mux
 }
 
-// giteaPushInfo is the push's files from every commit listed; Gitea lists a
-// few of them (total_commits says how many), and then it is partial.
 func giteaPushInfo(body []byte) app.PushInfo {
 	var p struct {
 		Total      int `json:"total_commits"`

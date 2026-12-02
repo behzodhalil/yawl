@@ -100,7 +100,7 @@ func TestCronRunsOnSchedule(t *testing.T) {
 		t.Fatalf("spec %+v", s)
 	}
 	runs, _ := d.St.CronRuns("svc_1", 20)
-	if len(runs) != 3 || runs[0].ScheduledAt != t10.Add(4*time.Minute).UnixMilli() || runs[0].FinishedAt == 0 {
+	if len(runs) != 3 || runs[0].ScheduledAtMs != t10.Add(4*time.Minute).UnixMilli() || runs[0].FinishedAtMs == 0 {
 		t.Fatalf("runs %+v", runs)
 	}
 	if got := rep.list(); len(got) != 6 || got[0] != "start svc_1 0" || got[1] != "finish svc_1 0" {
@@ -188,7 +188,7 @@ func TestCronKeepsTwentyRuns(t *testing.T) {
 func TestCronRestartFinishesStale(t *testing.T) {
 	d, rt, _, sealTo := cronSetup(t)
 	schedule(t, d, job(sealTo, "* * * * *"))
-	if err := d.St.AddCronRun("svc_1", proto.CronRun{ID: "run_old", ScheduledAt: 1, StartedAt: 2}); err != nil {
+	if err := d.St.AddCronRun("svc_1", proto.CronRun{ID: "run_old", ScheduledAtMs: 1, StartedAtMs: 2}); err != nil {
 		t.Fatal(err)
 	}
 	id, _ := rt.Start(context.Background(), runtime.ContainerSpec{Name: "yawl-acme-production-report-cron-1", Labels: map[string]string{"yawl.cron": "1"}})
@@ -196,7 +196,7 @@ func TestCronRestartFinishesStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs, _ := d.St.CronRuns("svc_1", 20)
-	if len(runs) != 1 || runs[0].FinishedAt == 0 || runs[0].Exit != -1 || runs[0].Cause != "The agent restarted during this run." {
+	if len(runs) != 1 || runs[0].FinishedAtMs == 0 || runs[0].Exit != -1 || runs[0].Cause != "The agent restarted during this run." {
 		t.Fatalf("runs %+v", runs)
 	}
 	if _, err := rt.Inspect(context.Background(), id); err == nil {
@@ -214,7 +214,7 @@ func TestCronStartKeepsRunGoing(t *testing.T) {
 	release := make(chan struct{})
 	rt.OnRun = func(runtime.ContainerSpec, []byte) (string, int, string, error) { <-release; return "", 0, "", nil }
 	schedule(t, d, job(sealTo, "0 3 * * *"))
-	if err := d.St.AddCronRun("svc_1", proto.CronRun{ID: "run_old", ScheduledAt: 1, StartedAt: 2}); err != nil {
+	if err := d.St.AddCronRun("svc_1", proto.CronRun{ID: "run_old", ScheduledAtMs: 1, StartedAtMs: 2}); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := proto.NewCommand("n", proto.CmdCronRunNow, proto.CronRemoveArgs{ID: "svc_1"})
@@ -229,7 +229,7 @@ func TestCronStartKeepsRunGoing(t *testing.T) {
 	}
 	runs, _ := d.St.CronRuns("svc_1", 20)
 	for _, r := range runs {
-		if (r.ID == going) != (r.FinishedAt == 0) {
+		if (r.ID == going) != (r.FinishedAtMs == 0) {
 			t.Fatalf("runs %+v", runs)
 		}
 	}
@@ -282,7 +282,7 @@ func TestCronLongRunKeptPastSkips(t *testing.T) {
 	runs, _ := d.St.CronRuns("svc_1", 100)
 	found := false
 	for _, r := range runs {
-		if !r.Skipped && r.Exit == 7 && r.FinishedAt > 0 {
+		if !r.Skipped && r.Exit == 7 && r.FinishedAtMs > 0 {
 			found = true
 		}
 	}
@@ -347,7 +347,7 @@ func TestCronStopMidRun(t *testing.T) {
 	cancel()
 	d.CronWait()
 	runs, _ := d.St.CronRuns("svc_1", 20)
-	if runs[0].FinishedAt != 0 {
+	if runs[0].FinishedAtMs != 0 {
 		t.Fatalf("finished on stop: %+v", runs[0])
 	}
 	if err := d.CronStart(context.Background()); err != nil {

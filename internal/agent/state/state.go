@@ -58,7 +58,7 @@ func (s *State) SaveResult(r proto.Result) error {
 
 func (s *State) AddCronRun(job string, r proto.CronRun) error {
 	if _, err := s.db.Exec(`INSERT INTO cron_runs (id, job, scheduled_at, started_at, finished_at, exit, cause, output, skipped, timed_out)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, job, r.ScheduledAt, r.StartedAt, r.FinishedAt, r.Exit, r.Cause, r.Output, r.Skipped, r.TimedOut); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, job, r.ScheduledAtMs, r.StartedAtMs, r.FinishedAtMs, r.Exit, r.Cause, r.Output, r.Skipped, r.TimedOut); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM cron_runs WHERE job = ? AND finished_at <> 0 AND id NOT IN (SELECT id FROM cron_runs WHERE job = ? ORDER BY rowid DESC LIMIT 20)`, job, job)
@@ -67,7 +67,7 @@ func (s *State) AddCronRun(job string, r proto.CronRun) error {
 
 func (s *State) FinishCronRun(r proto.CronRun) error {
 	_, err := s.db.Exec(`UPDATE cron_runs SET finished_at = ?, exit = ?, cause = ?, output = ?, timed_out = ? WHERE id = ?`,
-		r.FinishedAt, r.Exit, r.Cause, r.Output, r.TimedOut, r.ID)
+		r.FinishedAtMs, r.Exit, r.Cause, r.Output, r.TimedOut, r.ID)
 	return err
 }
 
@@ -79,7 +79,7 @@ func scanRuns(rows *sql.Rows, err error) ([]proto.CronRun, error) {
 	var out []proto.CronRun
 	for rows.Next() {
 		var r proto.CronRun
-		if err := rows.Scan(&r.ID, &r.ScheduledAt, &r.StartedAt, &r.FinishedAt, &r.Exit, &r.Cause, &r.Output, &r.Skipped, &r.TimedOut); err != nil {
+		if err := rows.Scan(&r.ID, &r.ScheduledAtMs, &r.StartedAtMs, &r.FinishedAtMs, &r.Exit, &r.Cause, &r.Output, &r.Skipped, &r.TimedOut); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

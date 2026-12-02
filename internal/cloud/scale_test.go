@@ -71,7 +71,7 @@ type fakeDNS struct {
 	removed int
 }
 
-func (d *fakeDNS) SetA(_ context.Context, host, ip string) error {
+func (d *fakeDNS) SetDirectA(_ context.Context, host, ip string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.fail != nil {
@@ -249,10 +249,10 @@ func TestCloudflareRecords(t *testing.T) {
 	defer srv.Close()
 	cf := Cloudflare{API: srv.URL, Token: "cf-tok", Zone: "zone1"}
 	ctx := context.Background()
-	if err := cf.SetA(ctx, "beta.app.useyawl.com", "203.0.113.2"); err != nil {
+	if err := cf.SetDirectA(ctx, "beta.app.useyawl.com", "203.0.113.2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := cf.SetA(ctx, "beta.app.useyawl.com", "203.0.113.9"); err != nil {
+	if err := cf.SetDirectA(ctx, "beta.app.useyawl.com", "203.0.113.9"); err != nil {
 		t.Fatal(err)
 	}
 	if len(recs) != 1 || recs["r1"]["content"] != "203.0.113.9" || recs["r1"]["proxied"] != false || recs["r1"]["type"] != "A" || recs["r1"]["comment"] != cellMark {
@@ -265,7 +265,7 @@ func TestCloudflareRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := Cloudflare{API: srv.URL, Token: "wrong", Zone: "zone1"}
-	if err := bad.SetA(ctx, "x.app.useyawl.com", "203.0.113.2"); err == nil || !strings.Contains(err.Error(), "Authentication error") {
+	if err := bad.SetDirectA(ctx, "x.app.useyawl.com", "203.0.113.2"); err == nil || !strings.Contains(err.Error(), "Authentication error") {
 		t.Fatalf("%v", err)
 	}
 	if calls[0] != "GET /zones/zone1/dns_records" || calls[1] != "POST /zones/zone1/dns_records" {

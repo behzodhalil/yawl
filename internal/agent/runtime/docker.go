@@ -375,7 +375,10 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 	if err != nil {
 		return 0, "", err
 	}
-	defer d.C.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	forceRemove := func() {
+		d.C.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	}
+	defer forceRemove()
 	att, err := d.C.ContainerAttach(ctx, res.ID, client.ContainerAttachOptions{Stream: true, Stdin: true, Stdout: true, Stderr: true})
 	if err != nil {
 		return 0, "", err
@@ -389,10 +392,8 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 	go func() {
 		if stdin != nil {
 			if _, err := io.Copy(att.Conn, stdin); err != nil {
-				// Input that broke off is no end of input: the program is stopped
-				// before it reads an EOF and finishes half the data.
 				stdinErr <- err
-				d.C.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+				forceRemove()
 				return
 			}
 		}
@@ -421,9 +422,7 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 				copyErr = nil
 				continue
 			}
-			// Nobody reads stdout any more, so the container would block on a
-			// full pipe forever, holding whatever it holds (pg_dump: locks).
-			d.C.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			forceRemove()
 			return 0, errBuf.String(), err
 		case r := <-wait.Result:
 			if copyErr != nil {
@@ -503,9 +502,6 @@ func statsOf(st container.StatsResponse) Stats {
 	return Stats{CPU: st.CPUStats.CPUUsage.TotalUsage, System: st.CPUStats.SystemUsage, CPUs: n, Mem: mem}
 }
 
-// RemoveVolume removes a volume and the stopped containers that still name it
-// (an old version is stopped, not removed, and Docker refuses the volume while
-// any container references it). A running one is refused.
 func (d *Docker) RemoveVolume(ctx context.Context, name string) error {
 	res, err := d.C.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("volume", name)})
 	if err != nil {
@@ -528,15 +524,13 @@ func (d *Docker) RemoveVolume(ctx context.Context, name string) error {
 	return err
 }
 
-// resources are a container's limits. Memory is also the
-// swap limit: an app at its limit is killed and restarted, not slowed.
 func resources(s ContainerSpec) container.Resources {
 	r := container.Resources{NanoCPUs: int64(s.CPU * 1e9)}
 	for _, d := range s.Devices {
 		r.Devices = append(r.Devices, container.DeviceMapping{PathOnHost: d, PathInContainer: d, CgroupPermissions: "rwm"})
 	}
 	if s.Memory > 0 {
-		r.Memory, r.MemorySwap = s.Memory, s.Memory
+		r.Memory, r.MemorySwap = s.Memory, s.Memory // Docker's MemorySwap is memory plus swap: equal means no swap
 	}
 	return r
 }
@@ -615,9 +609,6 @@ func (d *Docker) Pull(ctx context.Context, ref, tag, user, token string) (string
 	return pullDigest(ref, pulled, img.RepoDigests), nil
 }
 
-// pullDigest is the digest to record for a pull of ref:
-// a pinned ref's own; else the one the pull reported; else the RepoDigest of
-// exactly ref's repository, as one image can carry several.
 func pullDigest(ref, pulled string, repoDigests []string) string {
 	if _, dg, ok := strings.Cut(ref, "@"); ok {
 		return dg
@@ -662,8 +653,7 @@ type dockerShell struct {
 func (s *dockerShell) Read(p []byte) (int, error)  { return s.h.Reader.Read(p) }
 func (s *dockerShell) Write(p []byte) (int, error) { return s.h.Conn.Write(p) }
 
-// Close ends the shell and everything it started: Docker has no call to stop
-// an exec, and closing the stream alone leaves the shell running.
+// Docker has no call to stop an exec, and closing the stream alone leaves the shell running
 func (s *dockerShell) Close() error {
 	s.h.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -677,8 +667,7 @@ func (s *dockerShell) Close() error {
 	return nil
 }
 
-// signalSession signals every process in the session sid leads; a TTY exec
-// is its own session's leader. It reads /proc, so it runs no program.
+// a TTY exec is its own session's leader
 func signalSession(sid int, sig syscall.Signal) {
 	ents, _ := os.ReadDir("/proc")
 	for _, e := range ents {
@@ -755,9 +744,7 @@ func (d *Docker) pruneNetworks(ctx context.Context, cutoff time.Time) error {
 	return nil
 }
 
-// pruneStopped removes stopped containers carrying yawl.project and created
-// longer ago than age (Docker's until counts from creation): Yawl's own,
-// never another's on the machine.
+// Docker's until counts from creation
 func (d *Docker) pruneStopped(ctx context.Context, age time.Duration) (CleanupResult, error) {
 	cs, err := d.C.ContainerPrune(ctx, client.ContainerPruneOptions{Filters: make(client.Filters).Add("label", "yawl.project").Add("until", age.String())})
 	if err != nil {

@@ -178,13 +178,12 @@ func (w *Previews) comment(ctx context.Context, p db.Preview) (string, bool, err
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Yawl** · %s / pr-%d\n\n| | |\n|---|---|\n", src.Project, p.Number)
 	for _, r := range rows {
-		fmt.Fprintf(&b, "| %s | %s |\n", r[0], cell(r[1]))
+		fmt.Fprintf(&b, "| %s | %s |\n", r[0], markdownTableCell(r[1]))
 	}
 	return strings.TrimSuffix(b.String(), "\n"), done, nil
 }
 
-// cell keeps a value on its table row: a pipe or a line break would end it.
-func cell(s string) string {
+func markdownTableCell(s string) string {
 	return strings.NewReplacer("|", "\\|", "\n", " ", "\r", "").Replace(s)
 }
 

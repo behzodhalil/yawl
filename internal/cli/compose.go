@@ -314,15 +314,11 @@ func addServices(file string, svcs []spec.Service, server, project, from string)
 	return b.Bytes(), &f, nil
 }
 
-// spliceEntries puts entries, a YAML list, after the last entry of list in
-// old, at its dash's column: the file's indents and comments stay as they
-// are, where encoding it again would redo them. next is the line of the key
-// after the list (0: it ends the file); comments before that key stay its.
-func spliceEntries(old, entries []byte, list *yaml.Node, next int) bytes.Buffer {
+func spliceEntries(old, entries []byte, list *yaml.Node, nextKeyLine int) bytes.Buffer {
 	lines := strings.SplitAfter(string(old), "\n")
 	end := len(lines)
-	if next > 0 {
-		end = next - 1
+	if nextKeyLine > 0 {
+		end = nextKeyLine - 1
 	}
 	for last := list.Content[len(list.Content)-1].Line; end > last; end-- {
 		if l := strings.TrimSpace(lines[end-1]); l != "" && !strings.HasPrefix(l, "#") {

@@ -12,7 +12,7 @@ import (
 func TestStartCarriesLimits(t *testing.T) {
 	rt := &runtime.Fake{}
 	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
-	res := d.Handle(context.Background(), cmd(t, proto.CmdStart, proto.StartArgs{Project: "a", Env: "p", Service: "api", Kind: "web", Port: 10000, CPU: 0.5, Memory: 512e6}))
+	res := d.Handle(context.Background(), cmd(t, proto.CmdStart, proto.StartArgs{Project: "a", Env: "p", Service: "api", Kind: "web", Port: 10000, CPUCores: 0.5, MemoryBytes: 512e6}))
 	if !res.OK || rt.Started[0].CPU != 0.5 || rt.Started[0].Memory != 512e6 {
 		t.Fatalf("%+v %+v", res, rt.Started)
 	}
@@ -24,7 +24,7 @@ func TestEnsureCarriesLimits(t *testing.T) {
 	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
 	d.Keys = kr
 	args, _, _ := ensureArgs(t, "")
-	args.CPU, args.Memory = 1, 1e9
+	args.CPUCores, args.MemoryBytes = 1, 1e9
 	if res := d.Handle(context.Background(), cmd(t, proto.CmdEnsureDatabase, args)); !res.OK {
 		t.Fatalf("%+v", res)
 	}
@@ -46,13 +46,13 @@ func TestReleaseAndCronCheckCPU(t *testing.T) {
 	rt := &runtime.Fake{}
 	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
 	a := releaseArgs()
-	a.CPU = 1e6
+	a.CPUCores = 1e6
 	if res := d.Handle(context.Background(), cmd(t, proto.CmdRelease, a)); res.OK || !strings.Contains(res.Cause, "api asks for 1e+06 CPUs; this server has") || len(rt.Ran) != 0 {
 		t.Fatalf("release: %+v", res)
 	}
 	d, rt, _, sealTo := cronSetup(t)
 	j := job(sealTo, "* * * * *")
-	j.CPU = 1e6
+	j.CPUCores = 1e6
 	schedule(t, d, j)
 	d.CronTick(context.Background(), t10)
 	d.CronWait()
@@ -70,7 +70,7 @@ func TestEnsureRecreatesForNewLimits(t *testing.T) {
 	args, _, _ := ensureArgs(t, "")
 	d.Handle(context.Background(), cmd(t, proto.CmdEnsureDatabase, args))
 	again := func(key string, mem int64) {
-		args.Password, args.Memory = sealTo("an-existing-password"), mem
+		args.Password, args.MemoryBytes = sealTo("an-existing-password"), mem
 		c := cmd(t, proto.CmdEnsureDatabase, args)
 		c.Key = key
 		if res := d.Handle(context.Background(), c); !res.OK {

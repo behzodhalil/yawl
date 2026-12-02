@@ -111,13 +111,13 @@ func TestShipWAL(t *testing.T) {
 			}
 		}
 		if fail {
-			if res.OK || data.Pending != 2*16777216 {
+			if res.OK || data.PendingBytes != 2*16777216 {
 				t.Fatalf("failed upload: %+v %+v", res, data)
 			}
 			continue
 		}
 		if !res.OK || data.Batch == nil || data.Batch.First != "000000010000000000000003" || data.Batch.Last != "000000010000000000000003" ||
-			!slices.Equal(data.Batch.Files, []string{"000000010000000000000003"}) || data.Pending != 16777216 ||
+			!slices.Equal(data.Batch.Files, []string{"000000010000000000000003"}) || data.PendingBytes != 16777216 ||
 			data.Batch.Key != "yawl/acme/production/acme-db/wal/000000010000000000000003.tar.gz.age" {
 			t.Fatalf("%+v %+v", res, data)
 		}

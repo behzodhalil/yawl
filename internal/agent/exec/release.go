@@ -43,10 +43,10 @@ func (d *Dispatcher) release(ctx context.Context, a proto.ReleaseArgs) proto.Res
 	if cause := yawlNetworks(a.Networks); cause != "" {
 		return proto.Result{Cause: cause}
 	}
-	if cause := checkCPU(a.Service, a.CPU, goruntime.NumCPU()); cause != "" {
+	if cause := checkCPU(a.Service, a.CPUCores, goruntime.NumCPU()); cause != "" {
 		return proto.Result{Cause: cause}
 	}
-	exit, stderr, err := d.rt.RunOnce(rctx, runtime.ContainerSpec{Name: name, Image: a.Image, Network: network, Env: env, Cmd: a.Cmd, Mounts: mounts, Networks: a.Networks, CPU: a.CPU, Memory: a.Memory,
+	exit, stderr, err := d.rt.RunOnce(rctx, runtime.ContainerSpec{Name: name, Image: a.Image, Network: network, Env: env, Cmd: a.Cmd, Mounts: mounts, Networks: a.Networks, CPU: a.CPUCores, Memory: a.MemoryBytes,
 		Labels: map[string]string{"yawl.project": a.Project, "yawl.env": a.Env, "yawl.service": a.Service, "yawl.release": "1"}}, nil, out)
 	output := strings.TrimRight(out.String(), "\n")
 	if stderr != "" {

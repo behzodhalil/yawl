@@ -176,7 +176,7 @@ func (w *StatusPages) routes(ctx context.Context, pages []statuspage.PageRec, no
 		if err == nil && res.Cause == "" {
 			var d proto.EnsureDomainData
 			json.Unmarshal(res.Data, &d)
-			r.DNS, r.DNSDetail, r.Cert = d.DNS, d.DNSDetail, d.Cert
+			r.DNS, r.DNSDetail, r.Cert = string(d.DNS), d.DNSDetail, string(d.Cert)
 		} else if err == nil {
 			slog.Warn("status page route", "host", k.host, "cause", res.Cause)
 		}

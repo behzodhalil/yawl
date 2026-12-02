@@ -72,8 +72,6 @@ func initialConfig(socket string) []byte {
 	return b
 }
 
-// Ensure starts the Caddy container unless it is already running. Its config
-// autosaves to the data volume, so routes survive a Caddy restart (--resume).
 func (c *Caddy) Ensure(ctx context.Context) error {
 	if st, err := c.rt.Inspect(ctx, ContainerName); err == nil && st.Running {
 		return nil
@@ -99,12 +97,10 @@ func (c *Caddy) Ensure(ctx context.Context) error {
 	return fmt.Errorf("caddy admin: socket %s never answered", c.socket)
 }
 
-// spec is Caddy's container. The DNS token goes in its environment, which
-// the policy names, so it is never in the config Caddy saves to disk.
 func (c *Caddy) spec(dir string) runtime.ContainerSpec {
 	s := runtime.ContainerSpec{
 		Name: ContainerName, Image: Image, HostNetwork: true,
-		Cmd: []string{"caddy", "run", "--config", filepath.Join(dir, "caddy.json"), "--resume"},
+		Cmd: []string{"caddy", "run", "--config", filepath.Join(dir, "caddy.json"), "--resume"}, // --resume starts from the config Caddy autosaved, not caddy.json
 		Mounts: []runtime.Mount{
 			{Source: dir, Target: dir},
 			{Source: "yawl-caddy-data", Target: "/data", Volume: true},
@@ -122,13 +118,6 @@ func (c *Caddy) spec(dir string) runtime.ContainerSpec {
 
 const wildcardID = "wildcard"
 
-// EnsureWildcard has Caddy get one certificate for Wildcard by ACME DNS-01
-// through Cloudflare and use it for every host under it, none of which then
-// gets one of its own. The tls app is Yawl's alone: it is
-// set whole. A route that matches the wildcard and does nothing shows
-// automatic HTTPS the name; it is not terminal, so every host's own route
-// still answers. Off (no Wildcard or DNSToken), a wildcard left in Caddy's
-// saved config is taken out, since its token is gone and it could not renew.
 func (c *Caddy) EnsureWildcard(ctx context.Context) error {
 	if c.Wildcard == "" || c.DNSToken == "" {
 		code, err := c.do(ctx, http.MethodDelete, "/id/"+wildcardID, nil)
@@ -141,9 +130,11 @@ func (c *Caddy) EnsureWildcard(ctx context.Context) error {
 		_, err = c.do(ctx, http.MethodPost, "/config/apps/http/servers/https/automatic_https/prefer_wildcard", false)
 		return err
 	}
+	// Caddy autosaves its config to disk: the token stays an {env.*} placeholder
 	issuer := map[string]any{"module": "acme", "challenges": map[string]any{"dns": map[string]any{
 		"provider": map[string]any{"name": "cloudflare", "api_token": "{env.CLOUDFLARE_API_TOKEN}"}}}}
 	tls := map[string]any{"automation": map[string]any{"policies": []any{map[string]any{"subjects": []string{c.Wildcard}, "issuers": []any{issuer}}}}}
+	// automatic HTTPS takes its names from host matchers; with no handle and not terminal, this route falls through
 	route := map[string]any{"@id": wildcardID, "match": []any{map[string]any{"host": []string{c.Wildcard}}}}
 	for _, step := range []struct {
 		method, path string
@@ -180,8 +171,7 @@ func (c *Caddy) send(ctx context.Context, method, path string, body any) (int, s
 	return res.StatusCode, strings.TrimSpace(string(text)), nil
 }
 
-// A "domains" entry is a host or a host and a path, acme.uz/api. An id keeps its path with ~ for /, which no host or path
-// has, so it stays one segment of the admin API's /id/ and unique per entry.
+// Caddy's admin API takes an id as one path segment of /id/
 func routeID(server, host string) string {
 	return "route-" + server + "-" + strings.ReplaceAll(host, "/", "~")
 }
@@ -195,12 +185,8 @@ func match(entry string) []any {
 	return []any{m}
 }
 
-// SetRoute points host at upstreams (a service's copies) on both
-// servers. Caddy applies a config change gracefully, so requests already in
-// flight finish on the old upstream. A new route with a path goes in at the
-// front, ahead of every host's own; one already there keeps
-// its place, and a host's own route is always added at the end.
 func (c *Caddy) SetRoute(ctx context.Context, host string, upstreams []string, o Options) error {
+	hasPath := strings.Contains(host, "/")
 	for _, srv := range servers {
 		route := map[string]any{
 			"@id":      routeID(srv, host),
@@ -214,7 +200,7 @@ func (c *Caddy) SetRoute(ctx context.Context, host string, upstreams []string, o
 		}
 		if code == http.StatusNotFound {
 			method, at := http.MethodPost, "/config/apps/http/servers/"+srv+"/routes"
-			if strings.Contains(host, "/") { // PUT on an index inserts there
+			if hasPath { // PUT on an index inserts there
 				method, at = http.MethodPut, at+"/0"
 			}
 			if code, err = c.do(ctx, method, at, route); err != nil {
@@ -270,9 +256,7 @@ func routeHandle(upstreams []string, o Options) []any {
 	}
 	rp := map[string]any{"handler": "reverse_proxy", "upstreams": ups}
 	if len(ups) > 1 {
-		// Round robin over the copies; one that refuses is marked down for 10 s
-		// and the request tried on another for up to 5 s. Not
-		// for one copy: marking the only upstream down would refuse everyone.
+		// Caddy refuses every request while its only upstream is marked down
 		rp["load_balancing"] = map[string]any{"selection_policy": map[string]any{"policy": "round_robin"}, "try_duration": "5s"}
 		rp["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": "10s"}}
 	}
@@ -292,9 +276,7 @@ func statusHandle(file string) []any {
 	}
 }
 
-// redirectHandle sends a host to another, path and query kept (www).
-// A 301 is kept by browsers with no end; an hour's max-age lets them follow
-// the choice when it flips.
+// browsers keep a 301 with no end unless a max-age says otherwise
 func redirectHandle(to string) []any {
 	return []any{map[string]any{"handler": "static_response", "status_code": 301,
 		"headers": map[string]any{"Location": []string{"https://" + to + "{http.request.uri}"}, "Cache-Control": []string{"max-age=3600"}}}}

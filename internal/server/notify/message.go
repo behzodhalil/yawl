@@ -79,8 +79,7 @@ func (m Message) JSON(now int64) string {
 	return string(b)
 }
 
-// Linked makes panel paths absolute under base. Only an https base gives
-// links: Telegram refuses a button to a bare address, and the whole message
+// Only an https base gives links: Telegram refuses a button to a bare address, and the whole message
 // with it.
 func (m Message) Linked(base string) Message {
 	base = strings.TrimSuffix(base, "/")
@@ -119,11 +118,14 @@ func cut(s string, n int) string {
 	return string([]rune(s)[:n-1]) + "…"
 }
 
-// title keeps a Discord title under its 256 runes after escaping, which can
-// double the line; a cut never leaves a lone escaping backslash.
-func title(s string) string {
-	if r := []rune(s); len(r) > 256 {
-		return strings.TrimRight(string(r[:255]), "\\") + "…"
+const (
+	discordMaxTitle   = 256
+	discordMaxContent = 2000
+)
+
+func discordTitle(s string) string {
+	if r := []rune(s); len(r) > discordMaxTitle {
+		return strings.TrimRight(string(r[:discordMaxTitle-1]), "\\") + "…"
 	}
 	return s
 }
@@ -180,9 +182,6 @@ func zone(t time.Time) string {
 
 var tgEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 
-// TelegramPayload is sendMessage's body but chat_id; the watcher gets
-// it as is. Telegram counts 4,096 characters after the HTML is read,
-// and 8 fields of 200 stay well inside.
 func TelegramPayload(m Message, now time.Time) map[string]any {
 	if m.State == "" {
 		return map[string]any{"text": m.Text}
@@ -275,16 +274,15 @@ func slackBody(m Message, now time.Time) any {
 var mdEscape = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, ">", `\>`, "<", `\<`,
 	"#", `\#`, "-", `\-`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`).Replace
 
-// discordBody is one embed coloured by state; a webhook Yawl does not own as
-// an application cannot send buttons, so links go in the description.
+// A webhook Yawl does not own as an application cannot send buttons, so links go in the description.
 func discordBody(m Message, now time.Time) any {
-	none := map[string]any{"parse": []string{}} // an error line never pings anyone
+	noMentions := map[string]any{"parse": []string{}}
 	if m.State == "" {
 		t := m.Text
-		if r := []rune(t); len(r) > 2000 { // Discord refuses more than 2,000 characters
-			t = string(r[:1999]) + "…"
+		if r := []rune(t); len(r) > discordMaxContent {
+			t = string(r[:discordMaxContent-1]) + "…"
 		}
-		return map[string]any{"content": t, "allowed_mentions": none}
+		return map[string]any{"content": t, "allowed_mentions": noMentions}
 	}
 	var fields []any
 	for _, f := range m.rows(now) {
@@ -295,7 +293,7 @@ func discordBody(m Message, now time.Time) any {
 		fields = append(fields, map[string]any{"name": f.Label, "value": v, "inline": true})
 	}
 	e := map[string]any{"color": hexInt(colors[m.State]), "author": map[string]string{"name": m.Head + " · " + m.Badge},
-		"title": title(mdEscape(m.line())), "fields": fields, "timestamp": m.At.UTC().Format(time.RFC3339)}
+		"title": discordTitle(mdEscape(m.line())), "fields": fields, "timestamp": m.At.UTC().Format(time.RFC3339)}
 	var ls []string
 	for _, l := range m.links() {
 		ls = append(ls, "["+mdEscape(l.Label)+"]("+l.URL+")")
@@ -308,7 +306,7 @@ func discordBody(m Message, now time.Time) any {
 		foot = "Next: " + m.next() + " · Yawl"
 	}
 	e["footer"] = map[string]string{"text": foot}
-	return map[string]any{"embeds": []any{e}, "allowed_mentions": none}
+	return map[string]any{"embeds": []any{e}, "allowed_mentions": noMentions}
 }
 
 func hexInt(c string) int {

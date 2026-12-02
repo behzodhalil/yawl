@@ -56,8 +56,7 @@ func BackupSigningKey(text string) ([]byte, error) {
 
 const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
-// bech32 encodes data under hrp (BIP 173), the encoding age uses for keys;
-// age's own encoder is internal to it.
+// BIP 173, the encoding age uses for keys; age's own encoder is internal to it.
 func bech32(hrp string, data []byte) string {
 	var five []byte
 	acc, bits := 0, 0

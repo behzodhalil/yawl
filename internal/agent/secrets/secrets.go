@@ -108,8 +108,6 @@ func (m *Masker) Add(values ...string) {
 	slices.SortFunc(m.values, func(a, b string) int { return len(b) - len(a) })
 }
 
-// jsonForms is v as a JSON string holds it, without the quotes: with and
-// without Go's escaping of <, > and &.
 func jsonForms(v string) []string {
 	var out []string
 	for _, html := range []bool{true, false} {

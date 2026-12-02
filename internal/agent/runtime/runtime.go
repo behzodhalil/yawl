@@ -110,14 +110,15 @@ type LogLine struct {
 	Stream string
 }
 
-// ParseProcNetTCP returns the LISTEN sockets (state 0A) in a /proc/net/tcp or tcp6 file.
+const tcpListen = "0A"
+
 func ParseProcNetTCP(r io.Reader) ([]Listen, error) {
 	var out []Listen
 	sc := bufio.NewScanner(r)
 	sc.Scan()
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) < 4 || f[3] != "0A" {
+		if len(f) < 4 || f[3] != tcpListen {
 			continue
 		}
 		host, port, ok := strings.Cut(f[1], ":")

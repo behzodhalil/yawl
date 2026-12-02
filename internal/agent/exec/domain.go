@@ -21,9 +21,6 @@ type Resolver interface {
 
 const certWait = 60 * time.Second
 
-// ensureDomain routes a custom domain only once its DNS points here, so the
-// certificate Caddy then asks for can be issued (and a wrong record never
-// burns Let's Encrypt's rate limit).
 func (d *Dispatcher) ensureDomain(ctx context.Context, a proto.EnsureDomainArgs) proto.Result {
 	want, err := netip.ParseAddr(a.ExpectIP)
 	if err != nil {
@@ -37,16 +34,16 @@ func (d *Dispatcher) ensureDomain(ctx context.Context, a proto.EnsureDomainArgs)
 	addrs, err := r.LookupNetIP(ctx, "ip", host)
 	var dnsErr *net.DNSError
 	if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
-		return ok(proto.EnsureDomainData{DNS: "wrong", Cert: "pending", DNSDetail: fmt.Sprintf("Yawl could not look up %s: %v.", host, err)})
+		return ok(proto.EnsureDomainData{DNS: proto.DNSWrong, Cert: proto.CertPending, DNSDetail: fmt.Sprintf("Yawl could not look up %s: %v.", host, err)})
 	}
 	own := d.OwnAddrs
 	if own == nil {
 		own = interfaceAddrs
 	}
 	if detail := dnsWrong(host, want, own(), addrs); detail != "" {
-		return ok(proto.EnsureDomainData{DNS: "wrong", Cert: "pending", DNSDetail: detail})
+		return ok(proto.EnsureDomainData{DNS: proto.DNSWrong, Cert: proto.CertPending, DNSDetail: detail})
 	}
-	data := proto.EnsureDomainData{DNS: "ok", Cert: "pending"}
+	data := proto.EnsureDomainData{DNS: proto.DNSOK, Cert: proto.CertPending}
 	opts := proxy.Options(a.Options)
 	ups := []string{a.Upstream}
 	if a.Options.Status != "" {
@@ -71,7 +68,7 @@ func (d *Dispatcher) ensureDomain(ctx context.Context, a proto.EnsureDomainArgs)
 		check = waitCert
 	}
 	if check(ctx, host) {
-		data.Cert = "issued"
+		data.Cert = proto.CertIssued
 		if err := d.px.SetRedirect(ctx, a.Host); err != nil {
 			return proto.Result{Cause: err.Error()}
 		}

@@ -343,7 +343,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		name, timeout = proto.CmdEnsureDatabase, pullStepTimeout+firstDatabaseStartTimeout
 		var allow []string
 		json.Unmarshal([]byte(j.svc.AllowJson), &allow)
-		ea := proto.EnsureDatabaseArgs{Kind: j.svc.Kind, PITR: j.svc.Pitr == 1, CPU: j.svc.Cpu, Memory: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Name: j.svc.Name, Version: int(j.svc.Version), Password: pw, RecoveryPubkey: rec,
+		ea := proto.EnsureDatabaseArgs{Kind: j.svc.Kind, PITR: j.svc.Pitr == 1, CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Name: j.svc.Name, Version: int(j.svc.Version), Password: pw, RecoveryPubkey: rec,
 			OutsidePort: int(j.svc.OutsidePort), Allow: allow, PublicIP: j.ip.String()}
 		if j.svc.Kind == string(spec.KindPostgres) {
 			var with map[string]string
@@ -402,7 +402,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		}
 		if j.svc.Kind != string(spec.KindPostgres) || ra.PITR != nil {
 			rec, _ := r.St.Q.GetSetting(ctx, "recovery.pubkey")
-			ra.Ensure = &proto.EnsureDatabaseArgs{Kind: j.svc.Kind, CPU: j.svc.Cpu, Memory: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env,
+			ra.Ensure = &proto.EnsureDatabaseArgs{Kind: j.svc.Kind, CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env,
 				Name: j.svc.Name, Version: int(j.svc.Version), Password: pw, RecoveryPubkey: rec}
 		}
 		args = ra
@@ -489,7 +489,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		if err != nil {
 			return proto.Result{}, err
 		}
-		args = proto.ReleaseArgs{CPU: j.svc.Cpu, Memory: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Image: j.d.Image, Kind: j.svc.Kind, Deploy: j.d.ID,
+		args = proto.ReleaseArgs{CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Image: j.d.Image, Kind: j.svc.Kind, Deploy: j.d.ID,
 			Port: int(j.svc.Port), Cmd: j.release, Vars: vars, Timeout: rt, Volumes: j.volumes(), Networks: nets}
 	case deploy.StepSchedule:
 		vars, err := r.vars(ctx, j)
@@ -509,7 +509,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		if err != nil {
 			return proto.Result{}, err
 		}
-		args = proto.CronJob{CPU: j.svc.Cpu, Memory: j.svc.Memory, ID: j.svc.ID, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Image: j.d.Image,
+		args = proto.CronJob{CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, ID: j.svc.ID, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Image: j.d.Image,
 			Schedule: j.svc.Schedule, Timezone: tz, Cmd: cmd, Vars: vars, Timeout: time.Duration(j.svc.TimeoutMs) * time.Millisecond,
 			Label: j.svc.Project + "/" + j.svc.Env + "/" + j.svc.Name, Networks: nets}
 	case deploy.StepStopOld:
@@ -529,7 +529,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		if err := r.St.Q.SetDeployLimits(ctx, db.SetDeployLimitsParams{Cpu: j.svc.Cpu, Memory: j.svc.Memory, UpdatedAt: r.Now().UnixMilli(), ID: j.d.ID}); err != nil {
 			return proto.Result{}, err
 		}
-		args = proto.StartArgs{CPU: j.svc.Cpu, Memory: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Deploy: j.d.ID, Image: j.d.Image, Kind: j.svc.Kind, Port: int(j.svc.Port), Vars: vars, Replicas: int(j.svc.Replicas),
+		args = proto.StartArgs{CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Deploy: j.d.ID, Image: j.d.Image, Kind: j.svc.Kind, Port: int(j.svc.Port), Vars: vars, Replicas: int(j.svc.Replicas),
 			Volumes: j.volumes(), Networks: nets, Cmd: j.command()}
 	case deploy.StepCheck:
 		ht := time.Duration(j.svc.HealthTimeoutMs) * time.Millisecond
@@ -837,7 +837,7 @@ func (r *Runner) rollback(ctx context.Context, j *job) error {
 				return fmt.Errorf("the new version did not stop: %w", err)
 			}
 		}
-		res, err := r.send(ctx, j, "rollback-start", proto.CmdStart, proto.StartArgs{CPU: j.prev.Cpu, Memory: j.prev.Memory, Project: j.svc.Project, Env: j.svc.Env,
+		res, err := r.send(ctx, j, "rollback-start", proto.CmdStart, proto.StartArgs{CPUCores: j.prev.Cpu, MemoryBytes: j.prev.Memory, Project: j.svc.Project, Env: j.svc.Env,
 			Service: j.svc.Name, Deploy: j.prev.ID + "-r-" + j.d.ID, Image: j.prev.Image, Kind: j.svc.Kind, Port: int(j.svc.Port), Vars: vars, Replicas: int(j.svc.Replicas),
 			Volumes: j.volumes(), Cmd: j.command()}, 2*time.Minute)
 		if err := failed(res, err); err != nil {
@@ -946,7 +946,7 @@ func ServiceVars(ctx context.Context, q *db.Queries, envID, serviceID string) ([
 	}
 	for _, src := range sources {
 		out = append(out, proto.SealedVar{Key: src.Provider, Box: src.AgentBox,
-			Source: &proto.SecretSource{Provider: src.Provider, URL: src.Url, Path: src.Path, Workspace: src.Workspace, Env: src.Env}})
+			Source: &proto.SecretSource{Provider: proto.SecretProvider(src.Provider), URL: src.Url, Path: src.Path, Workspace: src.Workspace, Env: src.Env}})
 	}
 	for _, v := range rows {
 		box := v.AgentBox

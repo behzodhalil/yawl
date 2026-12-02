@@ -24,8 +24,7 @@ const (
 	queryRows    = 1000
 	queryTimeout = 30 * time.Second
 	queryMemory  = 256 << 20
-	// pgNull is how psql prints NULL: unprintable, so empty text stays empty
-	pgNull = "\x1d"
+	pgNull       = "\x1d"
 )
 
 var queryBytes, queryJSON = 3 << 20, 3 << 20
@@ -47,33 +46,24 @@ func (c *capped) Write(p []byte) (int, error) {
 
 const pgRun = `exec psql -X -q --csv -P "null=$1" -v FETCH_COUNT=500 -v SHOW_ALL_RESULTS=off -v ON_ERROR_STOP=1 -h "$2" -U "$3" -d app -c "$sql" -c '\warn :ROW_COUNT'`
 
-// pgReader readies yawl_read, the role a read runs as: it reads everything
-// and is no superuser. app is one (POSTGRES_USER), and its read-only default
-// is one SET away from writes and COPY ... PROGRAM. It
-// runs as app in a client of its own; the password follows app's on every
-// read: a PITR restore changes app's.
+// the image makes POSTGRES_USER a superuser, and a read-only default is one SET away from writes and COPY ... PROGRAM
 const pgReader = `exec psql -X -q -v ON_ERROR_STOP=1 -v pass="$READ" -h "$1" -U app -d app >/dev/null <<'SQL'
 SELECT set_config('yawl.pass', :'pass', false);
 DO $$BEGIN
 	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'yawl_read') THEN CREATE ROLE yawl_read LOGIN IN ROLE pg_read_all_data; END IF;
 	EXECUTE format('ALTER ROLE yawl_read PASSWORD %L', current_setting('yawl.pass'));
-EXCEPTION WHEN duplicate_object OR unique_violation OR internal_error THEN NULL; -- a read in parallel got there first
+EXCEPTION WHEN duplicate_object OR unique_violation OR internal_error THEN NULL;
 END$$;
 SQL
 `
 
-// myReader readies yawl_read on MySQL and MariaDB, inside the database's
-// container: root is localhost only, and app may not make users. Its
-// password comes from the container's own environment; yawl_read's is the
-// line typed in, so neither rides in argv.
+// root is localhost only in the image, and argv shows in /proc: passwords come by env and stdin
 const myReader = `read -r p && printf "CREATE USER IF NOT EXISTS yawl_read IDENTIFIED BY '%s';
 ALTER USER yawl_read IDENTIFIED BY '%s';
 GRANT SELECT, SHOW VIEW ON app.* TO yawl_read;
 " "$p" "$p" | MYSQL_PWD=$(printenv "$2") "$1" -u root && echo yawl-read-ok`
 
-// readPassword is yawl_read's password, made from app's: the client that
-// runs a read's SQL holds only it, as psql's \! and mysql's system give
-// that SQL a shell there.
+// psql's \! and mysql's system give a read's SQL a shell in its client
 func readPassword(pw []byte) string {
 	m := hmac.New(sha256.New, pw)
 	m.Write([]byte("yawl_read"))

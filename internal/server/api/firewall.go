@@ -69,10 +69,10 @@ func (h *handler) fwSend(w http.ResponseWriter, r *http.Request, serverID, name 
 }
 
 type fwOpen struct {
-	Proto string   `json:"proto"`
-	Port  int      `json:"port"`
-	From  []string `json:"from,omitempty"`
-	Why   string   `json:"why"`
+	Proto proto.FwProto `json:"proto"`
+	Port  int           `json:"port"`
+	From  []string      `json:"from,omitempty"`
+	Why   string        `json:"why"`
 }
 
 func (h *handler) firewallView(w http.ResponseWriter, r *http.Request) {
@@ -91,10 +91,10 @@ func (h *handler) firewallView(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	yawl := []fwOpen{{Proto: "tcp", Port: 22, From: rules.SSHFrom, Why: "SSH (the port sshd listens on)"},
-		{Proto: "tcp", Port: 80, Why: "Web traffic"}, {Proto: "both", Port: 443, Why: "Web traffic"}}
+	yawl := []fwOpen{{Proto: proto.FwTCP, Port: 22, From: rules.SSHFrom, Why: "SSH (the port sshd listens on)"},
+		{Proto: proto.FwTCP, Port: 80, Why: "Web traffic"}, {Proto: proto.FwBoth, Port: 443, Why: "Web traffic"}}
 	if len(args.Peers) > 0 {
-		yawl = append(yawl, fwOpen{Proto: "udp", Port: 51820, From: args.Peers, Why: "The private network, from your other servers"})
+		yawl = append(yawl, fwOpen{Proto: proto.FwUDP, Port: 51820, From: args.Peers, Why: "The private network, from your other servers"})
 	}
 	for _, k := range args.Kept {
 		yawl = append(yawl, fwOpen{Proto: k.Proto, Port: k.Port, From: k.From, Why: "A Postgres outside port"})

@@ -362,8 +362,8 @@ func (d *Dispatcher) queryDrain(ctx context.Context, a proto.LogsArgs, limit int
 		return proto.Result{Cause: "this server sends its logs to no drain"}
 	}
 	q := fmt.Sprintf(`yawl_project=%s,yawl_env=%s,yawl_service=%s`, strconv.Quote(a.Project), strconv.Quote(a.Env), strconv.Quote(a.Service))
-	if a.Stream != "" {
-		q += ",yawl_stream=" + strconv.Quote(a.Stream)
+	if a.Stream != proto.StreamStdout {
+		q += ",yawl_stream=" + strconv.Quote(string(a.Stream))
 	}
 	q = "{" + q + "}"
 	if a.Query != "" {
@@ -396,9 +396,9 @@ func (d *Dispatcher) queryDrain(ctx context.Context, a proto.LogsArgs, limit int
 	}
 	var lines []proto.LogsLine
 	for _, s := range r.Data.Result {
-		std := s.Stream["yawl_stream"]
-		if std != "stderr" {
-			std = ""
+		std := proto.LogStream(s.Stream["yawl_stream"])
+		if std != proto.StreamStderr {
+			std = proto.StreamStdout
 		}
 		for _, x := range s.Values {
 			ns, _ := strconv.ParseInt(x[0], 10, 64)
