@@ -206,7 +206,7 @@ func TestRender(t *testing.T) {
 		"shop-db: the data is not moved; restore a dump into shop-db once it runs (yawl db import).",
 		"shop-db: databaseName is not carried; Yawl sets the database up itself.",
 		"old-db: Postgres 15 becomes 17; Yawl runs 16, 17 and 18.",
-		"cache: the data is not moved; restore a dump into cache once it runs (yawl db import).",
+		"cache: starts empty; Yawl does not import into Valkey, a cache.",
 	)
 	if strings.Contains(strings.Join(r.Warnings, "\n"), sess.Value) {
 		t.Fatal("a generated value is in the notes")

@@ -23,7 +23,7 @@ Yawl deploys apps and databases to the user's own servers. A panel holds the sta
 - `yawl env set|ls|rm|diff`: sealed variables. `--ref <db>.url` refers to a database's URL instead of a value.
 - `yawl db backup|backups|restore|import <database>`: database backups.
 - `yawl export <project>/<environment> > yawl.yaml`: write the file for what runs now.
-- `yawl compose import`, `yawl import render|fly|caprover|kamal|dokku`: turn another tool's file into Yawl services.
+- `yawl compose import`, `yawl import render|fly|caprover|kamal|dokku|heroku`: turn another tool's file into Yawl services; `yawl import coolify|dokploy <app id> --url <dashboard>` reads the app, its variables and databases from that platform's API.
 
 ## MCP tools
 
