@@ -33,9 +33,9 @@ func (t Target) client() (*minio.Client, error) {
 	return minio.New(t.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(t.AccessKey, t.SecretKey, ""), Secure: !t.Insecure, Region: t.Region})
 }
 
-func Dump(ctx context.Context, rt runtime.Runtime, db DB, to seal.PublicKey, t Target, key string) (int64, string, error) {
+func Dump(ctx context.Context, rt runtime.Runtime, db DB, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
 	return dumpWith(ctx, rt, runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
-		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key)
+		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key, extra...)
 }
 
 func VolumeDumpSpec(volume string) runtime.ContainerSpec {
@@ -43,20 +43,16 @@ func VolumeDumpSpec(volume string) runtime.ContainerSpec {
 		Cmd: []string{"tar", "-C", "/data", "-cf", "-", "."}, Labels: map[string]string{"yawl.backup": "1"}}
 }
 
-func DumpVolume(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string) (int64, string, error) {
-	return dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key)
+func DumpVolume(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
+	return dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, extra...)
 }
 
-func DumpSpec(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string) (int64, string, error) {
-	return dumpWith(ctx, rt, spec, to, t, key)
+func DumpSpec(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
+	return dumpWith(ctx, rt, spec, to, t, key, extra...)
 }
 
-func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string) (int64, string, error) {
+func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
 	c, err := t.client()
-	if err != nil {
-		return 0, "", err
-	}
-	r, err := Recipient(to)
 	if err != nil {
 		return 0, "", err
 	}
@@ -79,7 +75,7 @@ func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpe
 		return 0, "", err
 	}
 	h, n := sha256.New(), &counter{}
-	enc, err := age.Encrypt(io.MultiWriter(pw, h, n), r)
+	enc, err := encrypter(io.MultiWriter(pw, h, n), to, extra...)
 	if err != nil {
 		return fail(err, false)
 	}
