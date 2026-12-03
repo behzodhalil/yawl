@@ -57,6 +57,8 @@ type Backup struct {
 	UpdatedAt  int64
 	Volume     string
 	Kind       string
+	DrillKey   string
+	StatsJson  string
 }
 
 type BackupCopy struct {
@@ -127,6 +129,21 @@ type Domain struct {
 	CertState string
 	CreatedAt int64
 	UpdatedAt int64
+}
+
+type Drill struct {
+	ID         string
+	ServiceID  string
+	BackupID   string
+	ServerID   string
+	State      string
+	Cause      string
+	RestoreMs  int64
+	TablesJson string
+	StartedAt  sql.NullInt64
+	FinishedAt sql.NullInt64
+	CreatedAt  int64
+	UpdatedAt  int64
 }
 
 type EnvMove struct {
@@ -453,6 +470,7 @@ type Service struct {
 	NoPreview        int64
 	SettingsAt       int64
 	StepsJson        string
+	Drill            int64
 }
 
 type Session struct {

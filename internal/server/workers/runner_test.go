@@ -87,7 +87,13 @@ func (f *fakeSender) answer(c proto.Command) proto.Result {
 		}
 		data = e
 	case proto.CmdBackup:
-		data = proto.BackupData{Size: 1234, SHA256: "abc123"}
+		var a proto.BackupArgs
+		json.Unmarshal(c.Args, &a)
+		d := proto.BackupData{Size: 1234, SHA256: "abc123"}
+		if a.Drill {
+			d.DrillKey, d.Stats = "ab12cd34", &proto.DBStats{SizeBytes: 9, Tables: map[string]int64{"public.t": 3}}
+		}
+		data = d
 	case proto.CmdRestore:
 		data = struct{}{}
 	case proto.CmdSnapshot:

@@ -952,7 +952,7 @@ func (q *Queries) GetAPITokenOwner(ctx context.Context, hash string) (string, er
 }
 
 const getBackup = `-- name: GetBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE id = ?
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE id = ?
 `
 
 func (q *Queries) GetBackup(ctx context.Context, id string) (Backup, error) {
@@ -972,6 +972,8 @@ func (q *Queries) GetBackup(ctx context.Context, id string) (Backup, error) {
 		&i.UpdatedAt,
 		&i.Volume,
 		&i.Kind,
+		&i.DrillKey,
+		&i.StatsJson,
 	)
 	return i, err
 }
@@ -1100,7 +1102,7 @@ func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, err
 }
 
 const getService = `-- name: GetService :one
-SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, p.name AS project, e.name AS env, e.server_id, e.preview_of
+SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, s.drill, p.name AS project, e.name AS env, e.server_id, e.preview_of
 FROM services s JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id WHERE s.id = ?
 `
 
@@ -1157,6 +1159,7 @@ type GetServiceRow struct {
 	NoPreview        int64
 	SettingsAt       int64
 	StepsJson        string
+	Drill            int64
 	Project          string
 	Env              string
 	ServerID         string
@@ -1219,6 +1222,7 @@ func (q *Queries) GetService(ctx context.Context, id string) (GetServiceRow, err
 		&i.NoPreview,
 		&i.SettingsAt,
 		&i.StepsJson,
+		&i.Drill,
 		&i.Project,
 		&i.Env,
 		&i.ServerID,
@@ -1228,7 +1232,7 @@ func (q *Queries) GetService(ctx context.Context, id string) (GetServiceRow, err
 }
 
 const getServiceByName = `-- name: GetServiceByName :one
-SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, p.name AS project, e.name AS env, e.server_id
+SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, s.drill, p.name AS project, e.name AS env, e.server_id
 FROM services s JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id
 WHERE p.name = ?1 AND e.name = ?2 AND s.name = ?3 AND s.deleted_at IS NULL
 `
@@ -1292,6 +1296,7 @@ type GetServiceByNameRow struct {
 	NoPreview        int64
 	SettingsAt       int64
 	StepsJson        string
+	Drill            int64
 	Project          string
 	Env              string
 	ServerID         string
@@ -1353,6 +1358,7 @@ func (q *Queries) GetServiceByName(ctx context.Context, arg GetServiceByNamePara
 		&i.NoPreview,
 		&i.SettingsAt,
 		&i.StepsJson,
+		&i.Drill,
 		&i.Project,
 		&i.Env,
 		&i.ServerID,
@@ -1361,7 +1367,7 @@ func (q *Queries) GetServiceByName(ctx context.Context, arg GetServiceByNamePara
 }
 
 const getServiceInEnv = `-- name: GetServiceInEnv :one
-SELECT id, environment_id, name, kind, repo, branch, port, health_path, health_timeout_ms, drain_timeout_ms, current_deploy_id, auto_deploy, version, backup_at, release_json, release_timeout_ms, outside_port, allow_json, health, created_at, updated_at, public, schedule, timezone, command_json, timeout_ms, deleted_at, purge_at, deleted_by, stopped, volumes_json, volumes_kept, private_port, cpu, memory, image, backup, pitr, builder, user_stopped, noindex, www, maintenance, basic_auth, watch_json, replicas, tags_json, keep_json, root, no_preview, settings_at, steps_json FROM services WHERE environment_id = ? AND name = ?
+SELECT id, environment_id, name, kind, repo, branch, port, health_path, health_timeout_ms, drain_timeout_ms, current_deploy_id, auto_deploy, version, backup_at, release_json, release_timeout_ms, outside_port, allow_json, health, created_at, updated_at, public, schedule, timezone, command_json, timeout_ms, deleted_at, purge_at, deleted_by, stopped, volumes_json, volumes_kept, private_port, cpu, memory, image, backup, pitr, builder, user_stopped, noindex, www, maintenance, basic_auth, watch_json, replicas, tags_json, keep_json, root, no_preview, settings_at, steps_json, drill FROM services WHERE environment_id = ? AND name = ?
 `
 
 type GetServiceInEnvParams struct {
@@ -1425,6 +1431,7 @@ func (q *Queries) GetServiceInEnv(ctx context.Context, arg GetServiceInEnvParams
 		&i.NoPreview,
 		&i.SettingsAt,
 		&i.StepsJson,
+		&i.Drill,
 	)
 	return i, err
 }
@@ -1650,7 +1657,7 @@ func (q *Queries) LatestDeployCommit(ctx context.Context, serviceID string) (str
 }
 
 const latestOKBackup = `-- name: LatestOKBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 func (q *Queries) LatestOKBackup(ctx context.Context, serviceID string) (Backup, error) {
@@ -1670,12 +1677,14 @@ func (q *Queries) LatestOKBackup(ctx context.Context, serviceID string) (Backup,
 		&i.UpdatedAt,
 		&i.Volume,
 		&i.Kind,
+		&i.DrillKey,
+		&i.StatsJson,
 	)
 	return i, err
 }
 
 const latestOKVolumeBackup = `-- name: LatestOKVolumeBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 type LatestOKVolumeBackupParams struct {
@@ -1700,6 +1709,8 @@ func (q *Queries) LatestOKVolumeBackup(ctx context.Context, arg LatestOKVolumeBa
 		&i.UpdatedAt,
 		&i.Volume,
 		&i.Kind,
+		&i.DrillKey,
+		&i.StatsJson,
 	)
 	return i, err
 }
@@ -1801,7 +1812,7 @@ func (q *Queries) ListBackupCandidates(ctx context.Context) ([]ListBackupCandida
 }
 
 const listBackups = `-- name: ListBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE service_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListBackups(ctx context.Context, serviceID string) ([]Backup, error) {
@@ -1827,6 +1838,8 @@ func (q *Queries) ListBackups(ctx context.Context, serviceID string) ([]Backup, 
 			&i.UpdatedAt,
 			&i.Volume,
 			&i.Kind,
+			&i.DrillKey,
+			&i.StatsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -2016,7 +2029,7 @@ func (q *Queries) ListServers(ctx context.Context) ([]Server, error) {
 }
 
 const listServices = `-- name: ListServices :many
-SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, p.name AS project, e.name AS env, e.server_id
+SELECT s.id, s.environment_id, s.name, s.kind, s.repo, s.branch, s.port, s.health_path, s.health_timeout_ms, s.drain_timeout_ms, s.current_deploy_id, s.auto_deploy, s.version, s.backup_at, s.release_json, s.release_timeout_ms, s.outside_port, s.allow_json, s.health, s.created_at, s.updated_at, s.public, s.schedule, s.timezone, s.command_json, s.timeout_ms, s.deleted_at, s.purge_at, s.deleted_by, s.stopped, s.volumes_json, s.volumes_kept, s.private_port, s.cpu, s.memory, s.image, s.backup, s.pitr, s.builder, s.user_stopped, s.noindex, s.www, s.maintenance, s.basic_auth, s.watch_json, s.replicas, s.tags_json, s.keep_json, s.root, s.no_preview, s.settings_at, s.steps_json, s.drill, p.name AS project, e.name AS env, e.server_id
 FROM services s JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id
 WHERE s.deleted_at IS NULL
 ORDER BY p.name, e.name, s.name
@@ -2075,6 +2088,7 @@ type ListServicesRow struct {
 	NoPreview        int64
 	SettingsAt       int64
 	StepsJson        string
+	Drill            int64
 	Project          string
 	Env              string
 	ServerID         string
@@ -2142,6 +2156,7 @@ func (q *Queries) ListServices(ctx context.Context) ([]ListServicesRow, error) {
 			&i.NoPreview,
 			&i.SettingsAt,
 			&i.StepsJson,
+			&i.Drill,
 			&i.Project,
 			&i.Env,
 			&i.ServerID,
@@ -2160,7 +2175,7 @@ func (q *Queries) ListServices(ctx context.Context) ([]ListServicesRow, error) {
 }
 
 const listServicesInEnv = `-- name: ListServicesInEnv :many
-SELECT id, environment_id, name, kind, repo, branch, port, health_path, health_timeout_ms, drain_timeout_ms, current_deploy_id, auto_deploy, version, backup_at, release_json, release_timeout_ms, outside_port, allow_json, health, created_at, updated_at, public, schedule, timezone, command_json, timeout_ms, deleted_at, purge_at, deleted_by, stopped, volumes_json, volumes_kept, private_port, cpu, memory, image, backup, pitr, builder, user_stopped, noindex, www, maintenance, basic_auth, watch_json, replicas, tags_json, keep_json, root, no_preview, settings_at, steps_json FROM services WHERE environment_id = ? AND deleted_at IS NULL ORDER BY name
+SELECT id, environment_id, name, kind, repo, branch, port, health_path, health_timeout_ms, drain_timeout_ms, current_deploy_id, auto_deploy, version, backup_at, release_json, release_timeout_ms, outside_port, allow_json, health, created_at, updated_at, public, schedule, timezone, command_json, timeout_ms, deleted_at, purge_at, deleted_by, stopped, volumes_json, volumes_kept, private_port, cpu, memory, image, backup, pitr, builder, user_stopped, noindex, www, maintenance, basic_auth, watch_json, replicas, tags_json, keep_json, root, no_preview, settings_at, steps_json, drill FROM services WHERE environment_id = ? AND deleted_at IS NULL ORDER BY name
 `
 
 func (q *Queries) ListServicesInEnv(ctx context.Context, environmentID string) ([]Service, error) {
@@ -2225,6 +2240,7 @@ func (q *Queries) ListServicesInEnv(ctx context.Context, environmentID string) (
 			&i.NoPreview,
 			&i.SettingsAt,
 			&i.StepsJson,
+			&i.Drill,
 		); err != nil {
 			return nil, err
 		}
@@ -3029,7 +3045,7 @@ func (q *Queries) PushSkipped(ctx context.Context, arg PushSkippedParams) (int64
 }
 
 const queuedBackups = `-- name: QueuedBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE state = 'queued' ORDER BY created_at
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE state = 'queued' ORDER BY created_at
 `
 
 func (q *Queries) QueuedBackups(ctx context.Context) ([]Backup, error) {
@@ -3055,6 +3071,8 @@ func (q *Queries) QueuedBackups(ctx context.Context) ([]Backup, error) {
 			&i.UpdatedAt,
 			&i.Volume,
 			&i.Kind,
+			&i.DrillKey,
+			&i.StatsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -3208,7 +3226,7 @@ func (q *Queries) RetitlePreviews(ctx context.Context, arg RetitlePreviewsParams
 }
 
 const runningBackups = `-- name: RunningBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind FROM backups WHERE state = 'running'
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE state = 'running'
 `
 
 func (q *Queries) RunningBackups(ctx context.Context) ([]Backup, error) {
@@ -3234,6 +3252,8 @@ func (q *Queries) RunningBackups(ctx context.Context) ([]Backup, error) {
 			&i.UpdatedAt,
 			&i.Volume,
 			&i.Kind,
+			&i.DrillKey,
+			&i.StatsJson,
 		); err != nil {
 			return nil, err
 		}

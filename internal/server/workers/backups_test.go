@@ -408,3 +408,65 @@ func TestBackupUnreadableAnswerFails(t *testing.T) {
 		t.Fatalf("row %+v", r)
 	}
 }
+
+func sentBackupArgs(gw *fakeSender) proto.BackupArgs {
+	var a proto.BackupArgs
+	json.Unmarshal(gw.sent[0].Args, &a)
+	return a
+}
+
+func TestBackupAsksForDrill(t *testing.T) {
+	b, st, gw, c := backupWorld(t, true)
+	c.t = utc("2026-10-24 03:00")
+	b.Tick(context.Background())
+	if !sentBackupArgs(gw).Drill {
+		t.Fatal("Drill not asked")
+	}
+	r := backupRows(t, st)[0]
+	if r.DrillKey != "ab12cd34" || r.StatsJson != `{"size":9,"tables":{"public.t":3}}` {
+		t.Fatalf("row %+v", r)
+	}
+}
+
+func TestBackupNoDrillWhenOff(t *testing.T) {
+	cases := map[string]func(t *testing.T, st *store.Store, a *app.App){
+		"setting off": func(t *testing.T, st *store.Store, a *app.App) {
+			st.Q.SetSetting(context.Background(), db.SetSettingParams{Key: "drill.enabled", Value: "0"})
+		},
+		"service off": func(t *testing.T, st *store.Store, a *app.App) {
+			st.DB.Exec(`UPDATE services SET drill = 0 WHERE id = 'svc_db'`)
+		},
+		"mysql": func(t *testing.T, st *store.Store, a *app.App) {
+			st.DB.Exec(`UPDATE services SET kind = 'mysql' WHERE id = 'svc_db'`)
+		},
+		"base": func(t *testing.T, st *store.Store, a *app.App) {
+			st.DB.Exec(`UPDATE services SET backup_at = '23:59' WHERE id = 'svc_db'`)
+			if _, err := a.BaseBackup(context.Background(), "svc_db", "manual"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"volume": func(t *testing.T, st *store.Store, a *app.App) {
+			st.DB.Exec(`UPDATE services SET backup_at = '23:59' WHERE id = 'svc_db'`)
+			st.Q.InsertBackup(context.Background(), db.InsertBackupParams{ID: "bak_vol", ServiceID: "svc_db", ObjectKey: "k", Volume: "data", CreatedAt: 1, UpdatedAt: 1})
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			b, st, gw, c := backupWorld(t, true)
+			a := app.New(st)
+			a.Now = b.Now
+			setup(t, st, a)
+			c.t = utc("2026-10-24 03:00")
+			b.Tick(context.Background())
+			if len(gw.sent) == 0 {
+				t.Fatal("nothing sent")
+			}
+			if gw.sent[0].Name == proto.CmdBackup && sentBackupArgs(gw).Drill {
+				t.Fatal("Drill asked")
+			}
+			if rows := backupRows(t, st); len(rows) > 0 && rows[0].DrillKey != "" {
+				t.Fatalf("drill key stored: %+v", rows[0])
+			}
+		})
+	}
+}
