@@ -79,6 +79,7 @@ func addImport(ctx context.Context, res compose.Result, dir, from string, fl fla
 	}
 	repo, branch, err := origin(dir)
 	for i, s := range res.Services {
+		res.Services[i].Repo = withoutLogin(s.Repo)
 		if s.Image == "" && s.Repo == "" && !spec.IsDatabase(s.Kind) {
 			if err != nil {
 				return fmt.Errorf("%s builds here, and this folder has no git remote origin (%v); push it first", s.Name, err)
@@ -187,12 +188,15 @@ func origin(dir string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	repo := rem.Config().URLs[0]
+	return withoutLogin(rem.Config().URLs[0]), head.Name().Short(), nil
+}
+
+func withoutLogin(repo string) string {
 	if u, err := url.Parse(repo); err == nil && u.User != nil {
 		u.User = nil
-		repo = u.String()
+		return u.String()
 	}
-	return repo, head.Name().Short(), nil
+	return repo
 }
 
 func folder() string {

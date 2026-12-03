@@ -181,7 +181,7 @@ func TestImportDokploy(t *testing.T) {
 	composeServer(t)
 	dir := composeRepo(t, "")
 	routes := map[string]string{
-		"/api/application.one?applicationId=a1": `{"name": "api", "environmentId": "e1", "sourceType": "git", "customGitUrl": "git@git.acme.uz:acme/api.git",
+		"/api/application.one?applicationId=a1": `{"name": "api", "environmentId": "e1", "sourceType": "git", "customGitUrl": "https://bot:glpat-secret1@git.acme.uz/acme/api.git",
 			"customGitBranch": "main", "domains": [{"host": "api.acme.uz", "port": 8080}], "env": "DATABASE_URL=postgres://u:p@api-db-1:5432/api\nLOG=debug"}`,
 		"/api/project.all": `[{"projectId": "p1", "environments": [{"environmentId": "e0", "postgres": [{"postgresId": "other"}]},
 			{"environmentId": "e1", "postgres": [{"postgresId": "pg1", "name": "api-db"}], "redis": []}]}]`,
@@ -216,7 +216,10 @@ func TestImportDokploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "yawl.yaml"))
-	for _, want := range []string{"name: api\n", "repo: git@git.acme.uz:acme/api.git", "port: 8080", "domains: [api.acme.uz]", "name: api-db", "version: 16"} {
+	if strings.Contains(string(b), "glpat-secret1") || strings.Contains(out.String(), "glpat-secret1") {
+		t.Fatalf("the repository's login was written:\n%s", b)
+	}
+	for _, want := range []string{"name: api\n", "repo: https://git.acme.uz/acme/api.git", "port: 8080", "domains: [api.acme.uz]", "name: api-db", "version: 16"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("yawl.yaml lacks %q:\n%s", want, b)
 		}
