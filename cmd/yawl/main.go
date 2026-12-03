@@ -38,7 +38,8 @@ const usage = `usage: yawl <command>
   db          backup, backups or restore a database (restore --at: to a time)
   compose import      turn docker-compose.yml into Yawl services
   import      the same from render.yaml, fly.toml, captain-definition, Kamal's
-              config/deploy.yml or Dokku's config:export (render|fly|caprover|kamal|dokku)
+              config/deploy.yml, Dokku's config:export or a Procfile (render|fly|caprover|
+              kamal|dokku|heroku), or from a Coolify or Dokploy app by its API (coolify|dokploy)
   mcp         serve the Model Context Protocol on stdio, for an AI assistant
   skills add claude|cursor|codex  teach an AI agent Yawl, in this repository
   update      move the panel to a new release (agents follow; apps keep running)

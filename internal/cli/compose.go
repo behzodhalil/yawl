@@ -79,7 +79,7 @@ func addImport(ctx context.Context, res compose.Result, dir, from string, fl fla
 	}
 	repo, branch, err := origin(dir)
 	for i, s := range res.Services {
-		if s.Image == "" && !spec.IsDatabase(s.Kind) {
+		if s.Image == "" && s.Repo == "" && !spec.IsDatabase(s.Kind) {
 			if err != nil {
 				return fmt.Errorf("%s builds here, and this folder has no git remote origin (%v); push it first", s.Name, err)
 			}
@@ -206,6 +206,8 @@ type serviceYAML struct {
 	Repo       string        `yaml:"repo,omitempty"`
 	Branch     string        `yaml:"branch,omitempty"`
 	Image      string        `yaml:"image,omitempty"`
+	Root       string        `yaml:"root,omitempty"`
+	Watch      []string      `yaml:"watch,omitempty,flow"`
 	Port       int           `yaml:"port,omitempty"`
 	HealthPath string        `yaml:"health_path,omitempty"`
 	Version    int           `yaml:"version,omitempty"`
@@ -271,7 +273,7 @@ func addServices(file string, svcs []spec.Service, server, project, from string)
 	var adds []serviceYAML
 	for _, s := range svcs {
 		a := serviceYAML{Name: s.Name, Kind: string(s.Kind), Repo: s.Repo, Branch: s.Branch, Image: s.Image,
-			Port: s.Port, HealthPath: s.HealthPath, Version: s.Version, Backup: s.Backup, Replicas: s.Replicas, Release: s.Release,
+			Root: s.Root, Watch: s.Watch, Port: s.Port, HealthPath: s.HealthPath, Version: s.Version, Backup: s.Backup, Replicas: s.Replicas, Release: s.Release,
 			Domains: s.Domains, Volumes: s.Volumes, Schedule: s.Schedule, Timezone: s.Timezone, Command: s.Command}
 		if e := have[s.Name]; e != nil {
 			var cur serviceYAML
