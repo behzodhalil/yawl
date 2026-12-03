@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -78,7 +79,9 @@ func (h *handler) registryTest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No login is saved for "+host+".", http.StatusNotFound)
 		return
 	}
-	if err := app.CheckRegistry(r.Context(), &http.Client{Timeout: 15 * time.Second}, host, a.Username, a.Token); err != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := app.CheckRegistry(ctx, http.DefaultClient, host, a.Username, a.Token); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}

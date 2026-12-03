@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,8 +388,14 @@ func TestSaveStorageRefusesOneKey(t *testing.T) {
 }
 
 func TestTestEndpointsNeedSavedLogin(t *testing.T) {
-	hits := 0
-	far := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	var dials atomic.Int32
+	far := httptest.NewUnstartedServer(http.NotFoundHandler())
+	far.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			dials.Add(1)
+		}
+	}
+	far.Start()
 	defer far.Close()
 	oldGitea, oldGitLab := gitea.APIBase, gitlab.APIBase
 	gitea.APIBase = func(string) string { return far.URL }
@@ -404,8 +412,8 @@ func TestTestEndpointsNeedSavedLogin(t *testing.T) {
 			t.Errorf("%s: %d %s", path, res.StatusCode, b)
 		}
 	}
-	if hits != 0 {
-		t.Fatalf("%d requests went out", hits)
+	if n := dials.Load(); n != 0 {
+		t.Fatalf("%d connections went out", n)
 	}
 }
 
@@ -432,5 +440,16 @@ func TestStorageTest(t *testing.T) {
 	status = 403
 	if res, b := call(t, srv, tok, "POST", "/api/settings/storage/test", ""); res.StatusCode != 502 || len(b) == 0 {
 		t.Fatalf("refused: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestStorageTestUnreadableKeys(t *testing.T) {
+	srv, tok, a, _, _ := setupSettings(t)
+	ctx := context.Background()
+	for k, v := range map[string]string{"storage.endpoint": "https://s3.a.com", "storage.bucket": "acme", "storage.access_key": "not sealed", "storage.secret_key": "not sealed"} {
+		a.St.Q.SetSetting(ctx, db.SetSettingParams{Key: k, Value: v})
+	}
+	if res, b := call(t, srv, tok, "POST", "/api/settings/storage/test", ""); res.StatusCode != 500 || !strings.Contains(string(b), "cannot be read") {
+		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }

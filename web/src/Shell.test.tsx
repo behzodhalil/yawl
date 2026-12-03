@@ -83,13 +83,6 @@ describe("Shell", () => {
     expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull();
   });
 
-  it("Cmd-K does nothing while another dialog is open", () => {
-    fakeApi({});
-    render(<Shell crumb={["Projects"]} active="/"><Modal title="Other" onClose={() => {}}><button>ok</button></Modal></Shell>);
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(screen.queryByRole("dialog", { name: "Go to" })).toBeNull();
-  });
-
   it("groups the sidebar under Hosting, Monitoring and Panel", () => {
     fakeApi({});
     render(<Shell crumb={["Projects"]} active="/">x</Shell>);

@@ -37,6 +37,10 @@ func TestCheckRegistry(t *testing.T) {
 		switch r.URL.Path {
 		case "/v2/":
 			v2Hits++
+			if challenge == "moved" {
+				http.Redirect(w, r, "/v2/?moved", http.StatusFound)
+				return
+			}
 			if strings.HasPrefix(challenge, "Basic") && good {
 				return
 			}
@@ -79,6 +83,11 @@ func TestCheckRegistry(t *testing.T) {
 	}
 	if err := CheckRegistry(ctx, srv.Client(), host, "u", "wrong"); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("basic, wrong token: %v", err)
+	}
+
+	challenge, v2Hits = "moved", 0
+	if err := CheckRegistry(ctx, srv.Client(), host, "u", "t"); err == nil || !strings.Contains(err.Error(), "answered 302") || v2Hits != 1 {
+		t.Fatalf("redirect on /v2/: %v, /v2/ asked %d times", err, v2Hits)
 	}
 
 	// "ghcr.io@" makes the URL's host the part after it: never sign in there.

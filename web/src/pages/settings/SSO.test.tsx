@@ -68,6 +68,20 @@ describe("SSO callback, Only SSO and turning off", () => {
     expect(((await screen.findByLabelText(/^Only SSO/)) as HTMLInputElement).disabled).toBe(false);
   });
 
+  it("a new issuer locks Only SSO again until it signs someone in", async () => {
+    fakeApi({ "GET /api/settings/sso": data });
+    render(<Toasty toastManager={toasts}><SSO /></Toasty>);
+    fireEvent.change(await screen.findByLabelText("Issuer"), { target: { value: "https://other.test" } });
+    expect((screen.getByLabelText(/^Only SSO/) as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("no sign-in hint before any issuer is saved", async () => {
+    fakeApi({ "GET /api/settings/sso": { name: "", issuer: "", client_id: "", only: false } });
+    render(<Toasty toastManager={toasts}><SSO /></Toasty>);
+    expect(((await screen.findByLabelText(/^Only SSO/)) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText(/Sign in with SSO once/)).toBeNull();
+  });
+
   it("clearing the issuer asks before turning SSO off", async () => {
     const calls = fakeApi({ "GET /api/settings/sso": data, "PUT /api/settings/sso": null });
     render(<Toasty toastManager={toasts}><SSO /></Toasty>);

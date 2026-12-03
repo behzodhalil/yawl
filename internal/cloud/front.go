@@ -340,7 +340,8 @@ func (f *front) create(w http.ResponseWriter, r *http.Request, id int64) {
 		again(name + " was deleted less than 48 hours ago; pick another name, or try again later.")
 		return
 	case err != nil:
-		again(err.Error())
+		slog.Error("cloud: reserve a cell", "name", name, "err", err)
+		again("Your panel could not be made just now. Press the button again.")
 		return
 	}
 	f.make(w, r, name, token, srv, false, again)

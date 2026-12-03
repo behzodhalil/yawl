@@ -29,6 +29,7 @@ export function Drain({ name }: { name: string }) {
     }
   });
   const stop = () => once(async () => {
+    setErr("");
     try { await api("DELETE", path); st.reload(); } catch (e) { setErr(errText(e)); }
   });
   return (
