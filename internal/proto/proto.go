@@ -110,6 +110,7 @@ const (
 	CmdBackupVolume    = "BackupVolume"
 	CmdRestoreVolume   = "RestoreVolume"
 	CmdQuery           = "Query"
+	CmdDrill           = "Drill"
 )
 
 func Unrecorded(name string) bool {
@@ -462,6 +463,20 @@ type BackupData struct {
 	SHA256   string
 	DrillKey string   `json:",omitempty"`
 	Stats    *DBStats `json:",omitempty"`
+}
+
+type DrillArgs struct {
+	Project, Env, Name    string
+	Version               int
+	Storage               Storage
+	Key, SHA256, DrillKey string
+	DBSizeBytes           int64
+}
+
+type DrillData struct {
+	Skipped   string `json:",omitempty"`
+	RestoreMs int64
+	Rows      map[string]int64
 }
 
 type RestoreArgs struct {

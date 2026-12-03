@@ -226,6 +226,10 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
+	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil)
+}
+
+func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout io.Writer) error {
 	f, err := verified(r, sum)
 	if err != nil {
 		return err
@@ -236,7 +240,7 @@ func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.Contain
 		return fmt.Errorf("decrypt (is it the right recovery key?): %w", err)
 	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
-	exit, stderr, err := rt.RunOnce(ctx, spec, in, nil)
+	exit, stderr, err := rt.RunOnce(ctx, spec, in, stdout)
 	if err == nil && in.err != nil {
 		err = fmt.Errorf("reading the backup: %w", in.err)
 	}

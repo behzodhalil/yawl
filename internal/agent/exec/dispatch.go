@@ -169,6 +169,13 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 		}
 		return d.restore(ctx, a)
 
+	case proto.CmdDrill:
+		var a proto.DrillArgs
+		if err := json.Unmarshal(c.Args, &a); err != nil {
+			return bad(err)
+		}
+		return d.drill(ctx, a)
+
 	case proto.CmdTailscaleUp:
 		var a proto.TailscaleUpArgs
 		if err := json.Unmarshal(c.Args, &a); err != nil {

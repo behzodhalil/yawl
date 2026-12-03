@@ -1,0 +1,188 @@
+package exec
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"filippo.io/age"
+
+	"github.com/behzodhalil/yawl/internal/agent/backup"
+	"github.com/behzodhalil/yawl/internal/agent/runtime"
+	"github.com/behzodhalil/yawl/internal/proto"
+)
+
+const gb = uint64(1) << 30
+
+func stubHost(t *testing.T, disk func() (free, total uint64), mem uint64) {
+	t.Helper()
+	oldDisk, oldMem := freeDisk, memAvailable
+	freeDisk = func(string) (uint64, uint64) { return disk() }
+	memAvailable = func() uint64 { return mem }
+	t.Cleanup(func() { freeDisk, memAvailable = oldDisk, oldMem })
+}
+
+func roomyDisk() (uint64, uint64) { return 50 * gb, 100 * gb }
+
+func drillSetup(t *testing.T, onRun func(runtime.ContainerSpec, []byte) (string, int, string, error)) (*Dispatcher, *runtime.Fake, proto.DrillArgs) {
+	t.Helper()
+	rt := &runtime.Fake{OnRun: onRun}
+	kr, _ := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	id, err := backup.DrillKey(d.DrillDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enc bytes.Buffer
+	w, _ := age.Encrypt(&enc, id.Recipient())
+	io.WriteString(w, "PGDMP the dump")
+	w.Close()
+	stubHost(t, roomyDisk, 4*gb)
+	return d, rt, proto.DrillArgs{Project: "acme", Env: "production", Name: "acme-db", Version: 17,
+		Storage: proto.Storage{Endpoint: s3Serving(t, enc.Bytes()), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true},
+		Key:     "k", SHA256: sumOf(enc.Bytes()), DrillKey: backup.Fingerprint(id.Recipient()), DBSizeBytes: int64(gb)}
+}
+
+func counts(runtime.ContainerSpec, []byte) (string, int, string, error) {
+	return `{"public.users":42}`, 0, "", nil
+}
+
+func runDrill(t *testing.T, d *Dispatcher, a proto.DrillArgs) (proto.Result, proto.DrillData) {
+	t.Helper()
+	res := d.Handle(context.Background(), cmd(t, proto.CmdDrill, a))
+	var data proto.DrillData
+	if res.OK {
+		if err := json.Unmarshal(res.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return res, data
+}
+
+func TestDrillCountsRows(t *testing.T) {
+	var stdin []byte
+	d, rt, a := drillSetup(t, func(s runtime.ContainerSpec, in []byte) (string, int, string, error) {
+		stdin = in
+		return counts(s, in)
+	})
+	res, data := runDrill(t, d, a)
+	if !res.OK || data.Skipped != "" || data.Rows["public.users"] != 42 || data.RestoreMs < 0 {
+		t.Fatalf("%+v %+v", res, data)
+	}
+	if string(stdin) != "PGDMP the dump" || len(rt.Ran) != 1 {
+		t.Fatalf("stdin %q ran %d", stdin, len(rt.Ran))
+	}
+}
+
+func TestDrillWrongKeySkips(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	a.DrillKey = "0000000000000000"
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "key:") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v %+v", res, data)
+	}
+}
+
+func TestDrillLowDiskSkips(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	stubHost(t, func() (uint64, uint64) { return gb, 10 * gb }, 4*gb)
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "disk:") || !strings.Contains(data.Skipped, "1024 MB") || !strings.Contains(data.Skipped, "2764 MB") {
+		t.Fatalf("%+v %+v", res, data)
+	}
+	if len(rt.Ran) != 0 {
+		t.Fatalf("ran %+v", rt.Ran)
+	}
+}
+
+func TestDrillUnreadableDiskSkips(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	stubHost(t, func() (uint64, uint64) { return 0, 0 }, 4*gb)
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "disk:") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v %+v", res, data)
+	}
+}
+
+func TestDrillLowMemorySkips(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	stubHost(t, roomyDisk, 700<<20)
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "memory:") || !strings.Contains(data.Skipped, "700 MB") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v %+v", res, data)
+	}
+}
+
+func TestDrillDiskFallsAborts(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	d, _, a := drillSetup(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+		<-release
+		return "{}", 0, "", nil
+	})
+	var calls atomic.Int32
+	stubHost(t, func() (uint64, uint64) {
+		if calls.Add(1) == 1 {
+			return 50 * gb, 100 * gb
+		}
+		return 5 * gb, 100 * gb
+	}, 4*gb)
+	old := diskPoll
+	diskPoll = 10 * time.Millisecond
+	t.Cleanup(func() { diskPoll = old })
+	res, _ := runDrill(t, d, a)
+	if res.OK || res.Cause != "stopped: disk below 10 % free" {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestDrillSpec(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	runDrill(t, d, a)
+	if len(rt.Ran) != 1 {
+		t.Fatalf("ran %d", len(rt.Ran))
+	}
+	s := rt.Ran[0].Spec
+	if s.Network != "" || s.HostNetwork || len(s.Networks) != 0 || s.Labels["yawl.drill"] != "1" || s.Memory != 512<<20 || s.CPU != 1 ||
+		s.Image != "pgvector/pgvector:pg17-trixie" || s.Cmd[0] != "sh" || len(s.Mounts) != 0 {
+		t.Fatalf("%+v", s)
+	}
+	if !slices.Contains(s.Env, "POSTGRES_USER=app") || !slices.Contains(s.Env, "COUNT_SQL="+countSQL) {
+		t.Fatalf("env %v", s.Env)
+	}
+	if !strings.Contains(s.Cmd[2], "--no-owner --no-privileges --exit-on-error") || !strings.Contains(s.Cmd[2], "listen_addresses=''") {
+		t.Fatalf("script %q", s.Cmd[2])
+	}
+}
+
+func TestDrillMasksStorageSecret(t *testing.T) {
+	d, _, a := drillSetup(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+		return "", 1, "denied for sk-123456", nil
+	})
+	res, _ := runDrill(t, d, a)
+	if res.OK || strings.Contains(res.Cause, "sk-123456") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestSweepDrillsRemovesLeftovers(t *testing.T) {
+	rt := &runtime.Fake{}
+	ctx := context.Background()
+	leftover, _ := rt.Start(ctx, runtime.ContainerSpec{Image: "pgvector/pgvector:pg17-trixie", Labels: map[string]string{"yawl.drill": "1"}})
+	app, _ := rt.Start(ctx, runtime.ContainerSpec{Image: "app", Labels: map[string]string{"yawl.service": "api"}})
+	NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{}).SweepDrills(ctx)
+	if _, err := rt.Inspect(ctx, leftover); err == nil {
+		t.Fatal("drill leftover kept")
+	}
+	if _, err := rt.Inspect(ctx, app); err != nil {
+		t.Fatalf("app removed: %v", err)
+	}
+}
