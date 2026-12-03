@@ -36,7 +36,9 @@ describe("Incidents", () => {
     fakeApi({ "GET /api/incidents": [list[0], ...past] });
     render(<Incidents />);
     await screen.findAllByText(/^srv\d\d$/);
-    expect(screen.getAllByText("not answering").length + screen.getAllByText("disk full").length + screen.getAllByText("rebooted").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("not answering")).toHaveLength(19);
+    expect(screen.getByText("disk full")).toBeTruthy();
+    expect(screen.getByText("rebooted")).toBeTruthy();
     expect(screen.getAllByText(/^srv\d\d$/).length).toBe(20);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
     expect(screen.getAllByText(/^srv\d\d$/).length).toBe(5);

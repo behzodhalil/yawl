@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/big"
@@ -246,8 +247,12 @@ func (h *handler) storageTest(w http.ResponseWriter, r *http.Request) {
 	ep, bucket := h.setting(ctx, "storage.endpoint"), h.setting(ctx, "storage.bucket")
 	ak, err1 := vault.GetSecret(ctx, h.a.St.Q, h.d.Vault, "storage.access_key")
 	sk, err2 := vault.GetSecret(ctx, h.a.St.Q, h.d.Vault, "storage.secret_key")
-	if ep == "" || bucket == "" || errors.Join(err1, err2) != nil {
+	keysErr := errors.Join(err1, err2)
+	if ep == "" || bucket == "" || errors.Is(keysErr, sql.ErrNoRows) {
 		http.Error(w, "Backup storage is not set.", http.StatusConflict)
+		return
+	} else if keysErr != nil {
+		http.Error(w, "The saved storage keys cannot be read: "+keysErr.Error(), http.StatusInternalServerError)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)

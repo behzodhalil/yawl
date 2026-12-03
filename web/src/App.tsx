@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { fragment, navigate, useRoute } from "./router";
 import { PAGES } from "./registry";
@@ -19,7 +19,7 @@ export function App() {
   useEffect(() => {
     api<Session>("GET", "/api/session").then(setS, () => setS({ claimed: true }));
   }, [r.page === "sign-in"]);
-  const reload = () => void api<Session>("GET", "/api/session").then(setS, () => {});
+  const session = useMemo(() => s && { ...s, reload: () => void api<Session>("GET", "/api/session").then(setS, () => {}) }, [s]);
 
   if (!s) return null;
   if (r.page === "invite" && fragment()) {
@@ -37,7 +37,7 @@ export function App() {
   if (r.page === "claim") return <Redirect to="/" />;
   const page = PAGES[r.page];
   return (
-    <SessionContext.Provider value={{ ...s, reload }}>
+    <SessionContext.Provider value={session!}>
       {page ? page(r) : <Shell crumb={["Not found"]} active=""><NotFound path={location.pathname} /></Shell>}
     </SessionContext.Provider>
   );

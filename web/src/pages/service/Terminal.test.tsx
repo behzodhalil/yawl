@@ -76,6 +76,8 @@ describe("Terminal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     expect(FakeWS.last).not.toBe(first);
     expect(FakeWS.last.url).toBe(first.url);
+    act(() => FakeWS.last.onopen?.());
+    act(() => first.onclose?.());
     expect(screen.queryByText(/Session ended/)).toBeNull();
   });
 

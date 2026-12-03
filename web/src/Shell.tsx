@@ -115,7 +115,8 @@ export function Shell({ crumb, active, children }: { crumb: ReactNode[]; active:
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setFinding((f) => f ? false : !document.querySelector("[role=dialog]"));
+        const free = !document.querySelector("[role=dialog]");
+        setFinding((f) => f ? false : free);
       }
     };
     const open = () => setFinding(true);

@@ -193,9 +193,15 @@ export function VolumeBackups({ project, env, service, volumes }: { project: str
     if (going.current.has(volume)) return;
     going.current.add(volume);
     setBacking([...going.current]);
-    try { await api("POST", path + "/backups", { volume }); list.reload(); } catch (e) { setErr(errText(e)); }
-    going.current.delete(volume);
-    setBacking([...going.current]);
+    try {
+      await api("POST", path + "/backups", { volume });
+      list.reload();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      going.current.delete(volume);
+      setBacking([...going.current]);
+    }
   }
 
   return (

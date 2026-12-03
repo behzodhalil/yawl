@@ -36,7 +36,7 @@ function SSOForm({ data, reload }: { data: S; reload: () => void }) {
     });
   }
   const callback = data.callback && !data.callback.startsWith("/") ? data.callback : "";
-  const locked = !data.works && !f.only;
+  const locked = !(data.works && f.issuer.trim() === data.issuer) && !f.only;
   return (
     <Card title="Sign-in with SSO" className="max-w-[var(--w-form)]">
       <form className="flex flex-col gap-4" onSubmit={save}>
@@ -62,7 +62,7 @@ function SSOForm({ data, reload }: { data: S; reload: () => void }) {
           </Field>
         </div>
         <Switch label="Only SSO: password sign-in is refused, except for the oldest Admin" checked={f.only} disabled={locked} onClick={() => setF({ ...f, only: !f.only })} />
-        {locked && <span className="text-sm text-kumo-subtle">Sign in with SSO once, in a private window, to turn this on.</span>}
+        {locked && data.issuer && <span className="text-sm text-kumo-subtle">Sign in with SSO once, in a private window, to turn this on.</span>}
         {msg && <Callout tone={msg[0] as "ok" | "bad"}>{msg[1]}</Callout>}
         <div className="flex flex-wrap items-center gap-3 border-t border-kumo-hairline pt-4"><Button type="submit" variant="primary" loading={busy}>Save</Button></div>
         {off && (
