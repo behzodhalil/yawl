@@ -242,6 +242,26 @@ func BackupCopyFailed(label, volume, copy, cause, text string) notify.Message {
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 
+func DrillFailed(label, cause, text string) notify.Message {
+	m := svc(label, fail, "Restore drill failed", "Failed", envWord(label)+" restore drill failed", text).
+		AddCode("Service", label).AddCode("Error", firstLine(cause)).
+		Then("Check the error: the latest backup did not restore as it should.")
+	return open(m, "Backups", SvcPath(label, "backups"))
+}
+
+func DrillOK(label, text string) notify.Message {
+	m := svc(label, ok, "Restore drill passed", "Completed", envWord(label)+" restore drill passed again", text).
+		AddCode("Service", label)
+	return open(m, "Backups", SvcPath(label, "backups"))
+}
+
+func DrillMissed(label, lastGood, text string) notify.Message {
+	m := svc(label, fail, "Restore drill missed", "Failed", envWord(label)+" restore drill missed", text).
+		AddCode("Service", label).Add("Value", "no restore drill passed in 8 days (limit 8 days)").Add("Last good", lastGood).
+		Then("Check the drill history on the Backups tab and run one by hand.")
+	return open(m, "Backups", SvcPath(label, "backups"))
+}
+
 func PanelBackupFailed(cause, lastGood, text string) notify.Message {
 	return notify.New(fail, "Backup failed", "Failed", "Panel backup failed", text).
 		Add("Panel", "this panel").AddCode("Error", firstLine(cause)).Add("Last good", lastGood).

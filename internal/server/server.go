@@ -383,6 +383,12 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 			log.Error("backups", "err", err)
 		}
 	})
+	drills := &workers.Drills{St: st, GW: gw, V: v, Now: time.Now}
+	go every(ctx, 30*time.Second, func() {
+		if err := drills.Tick(ctx); err != nil && ctx.Err() == nil {
+			log.Error("drills", "err", err)
+		}
+	})
 
 	if o.claimHash != "" {
 		if err := a.ClaimFromHash(ctx, o.claimHash); err != nil {
