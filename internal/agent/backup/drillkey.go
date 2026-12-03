@@ -22,24 +22,45 @@ const (
 
 func DrillKey(dir string) (*age.X25519Identity, error) {
 	path := filepath.Join(dir, drillKeyFile)
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		return age.ParseX25519Identity(strings.TrimSpace(string(raw)))
-	}
+	id, err := readDrillKey(path)
 	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return id, err
 	}
-	id, err := age.GenerateX25519Identity()
+	fresh, err := age.GenerateX25519Identity()
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(id.String()+"\n"), 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, drillKeyFile+".tmp-*")
+	if err != nil {
 		return nil, err
 	}
-	return id, nil
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(fresh.String() + "\n"); err != nil {
+		tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	err = os.Link(tmp.Name(), path)
+	if errors.Is(err, fs.ErrExist) {
+		return readDrillKey(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return fresh, nil
+}
+
+func readDrillKey(path string) (*age.X25519Identity, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return age.ParseX25519Identity(strings.TrimSpace(string(raw)))
 }
 
 func Fingerprint(r *age.X25519Recipient) string {

@@ -42,6 +42,7 @@ type Dispatcher struct {
 	Get         Getter
 	Clock       Clock
 	DBDir       string
+	DrillDir    string
 	WatchFile   string
 	CronFile    string
 	St          *state.State

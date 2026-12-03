@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"filippo.io/age"
@@ -76,6 +77,31 @@ func TestEncrypterOpensWithEitherKey(t *testing.T) {
 		}
 		if got, _ := io.ReadAll(r); string(got) != "dump" {
 			t.Fatalf("%q", got)
+		}
+	}
+}
+
+func TestDrillKeyConcurrentFirstCallsAgree(t *testing.T) {
+	dir := t.TempDir()
+	const callers = 8
+	got := make([]string, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, err := DrillKey(dir)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			got[i] = id.Recipient().String()
+		}()
+	}
+	wg.Wait()
+	for _, g := range got {
+		if g != got[0] {
+			t.Fatalf("recipients differ: %v", got)
 		}
 	}
 }
