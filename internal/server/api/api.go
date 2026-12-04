@@ -97,6 +97,7 @@ type Deps struct {
 	Updater              func() (update.Updater, error)
 	Listen               string
 	GuardAvailable       func() bool
+	ProbeGuard           func(prev string) bool
 	StartGuard           func(args []string) error
 	Floor                func(ctx context.Context, current string) (string, error)
 	CloudflareBase       string

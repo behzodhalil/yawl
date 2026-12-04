@@ -185,8 +185,13 @@ func Main(ctx context.Context, args []string) error {
 	fs.StringVar(&g.Listen, "listen", "", "address the panel serves on")
 	fs.StringVar(&g.From, "from", "", "version before the update")
 	fs.StringVar(&g.To, "to", "", "version the update installed")
+	probe := fs.Bool("probe", false, "print ok and exit: this binary can guard an update")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *probe {
+		fmt.Println("ok")
+		return nil
 	}
 	if g.Exe == "" || g.Data == "" || g.Listen == "" || g.From == "" || g.To == "" {
 		return errors.New("usage: yawl server update-guard --exe E --data D --listen L --from V --to V")

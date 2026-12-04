@@ -106,6 +106,8 @@ func flagSet(fs *flag.FlagSet, name string) (set bool) {
 	return set
 }
 
+const guardProbeTimeout = 5 * time.Second
+
 func ExitCode(err error) int {
 	if errors.Is(err, app.ErrClaimed) {
 		return 3
@@ -265,6 +267,12 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 		GuardAvailable: func() bool {
 			_, err := exec.LookPath("systemd-run")
 			return err == nil && !o.managed
+		},
+		ProbeGuard: func(prev string) bool {
+			ctx, cancel := context.WithTimeout(ctx, guardProbeTimeout)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, prev, "server", "update-guard", "--probe").Output()
+			return err == nil && strings.TrimSpace(string(out)) == "ok"
 		},
 		StartGuard: func(args []string) error {
 			out, err := exec.Command("systemd-run", args...).CombinedOutput()

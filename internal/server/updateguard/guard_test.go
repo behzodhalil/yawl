@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -331,5 +332,18 @@ func TestParseUnit(t *testing.T) {
 func TestMainRefusesMissingFlags(t *testing.T) {
 	if err := Main(context.Background(), []string{"--exe", "/usr/local/bin/yawl", "--data", t.TempDir()}); err == nil {
 		t.Fatal("want a usage error")
+	}
+}
+
+func TestMainProbe(t *testing.T) {
+	r, w, _ := os.Pipe()
+	stdout := os.Stdout
+	os.Stdout = w
+	err := Main(context.Background(), []string{"--probe"})
+	os.Stdout = stdout
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if err != nil || string(out) != "ok\n" {
+		t.Fatalf("%q %v", out, err)
 	}
 }

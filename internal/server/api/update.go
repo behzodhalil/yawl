@@ -91,6 +91,9 @@ func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if res, err := updateguard.ReadResult(filepath.Join(h.d.Data, updateguard.SeenFile)); err == nil {
+		if m, _ := member(r); m.Role != "admin" {
+			res.Journal = ""
+		}
 		out["result"] = res
 	}
 	u, err := h.updater()
@@ -126,7 +129,12 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, refuseChecking, http.StatusConflict)
 		return
 	}
-	defer h.swapping.Unlock()
+	swapped := false
+	defer func() {
+		if !swapped {
+			h.swapping.Unlock()
+		}
+	}()
 	if updateguard.Checking(h.d.Data, time.Now()) {
 		http.Error(w, refuseChecking, http.StatusConflict)
 		return
@@ -167,6 +175,7 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	swapped = true
 	h.acceptAndRestart(w, map[string]any{"version": v, "backup": backup, "guard": h.startGuard(h.d.Version, v)})
 }
 
@@ -187,7 +196,12 @@ func (h *handler) updateRollback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, refuseChecking, http.StatusConflict)
 		return
 	}
-	defer h.swapping.Unlock()
+	swapped := false
+	defer func() {
+		if !swapped {
+			h.swapping.Unlock()
+		}
+	}()
 	if updateguard.Checking(h.d.Data, time.Now()) {
 		http.Error(w, refuseChecking, http.StatusConflict)
 		return
@@ -222,6 +236,7 @@ func (h *handler) updateRollback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	swapped = true
 	h.acceptAndRestart(w, map[string]any{"version": prev, "backup": backup, "guard": h.startGuard(h.d.Version, prev)})
 }
 
@@ -248,7 +263,7 @@ func (h *handler) backupFirst(ctx context.Context, skip bool) (string, error) {
 }
 
 func (h *handler) startGuard(from, to string) bool {
-	if !h.guardAvailable() || h.d.StartGuard == nil {
+	if !h.guardAvailable() || h.d.StartGuard == nil || h.d.ProbeGuard == nil || !h.d.ProbeGuard(h.d.Exe+".prev") {
 		return false
 	}
 	if err := updateguard.WriteLock(h.d.Data, time.Now()); err != nil {

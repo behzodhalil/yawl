@@ -209,12 +209,14 @@ type guarded struct {
 	available bool
 	backup    error
 	during    func()
+	probe     bool
+	probed    []string
 }
 
 func guardedAPI(t *testing.T, version string, rel *httptest.Server, key ed25519.PublicKey, managed bool) *guarded {
 	t.Helper()
 	_, _, a := setupApp(t)
-	g := &guarded{exe: filepath.Join(t.TempDir(), "yawl"), data: t.TempDir(), available: true}
+	g := &guarded{exe: filepath.Join(t.TempDir(), "yawl"), data: t.TempDir(), available: true, probe: true}
 	os.WriteFile(g.exe, []byte("server "+version), 0o755)
 	g.srv = httptest.NewServer(New(Deps{App: a, Version: version, Exe: g.exe, Data: g.data, Listen: "127.0.0.1:7000", Managed: managed,
 		Restart: func() { g.restarts++ },
@@ -225,6 +227,10 @@ func guardedAPI(t *testing.T, version string, rel *httptest.Server, key ed25519.
 			return g.backup
 		},
 		GuardAvailable: func() bool { return g.available },
+		ProbeGuard: func(prev string) bool {
+			g.probed = append(g.probed, prev)
+			return g.probe
+		},
 		StartGuard: func(args []string) error {
 			g.starts = append(g.starts, args)
 			return g.startErr
@@ -511,5 +517,68 @@ func TestOneSwapAtATime(t *testing.T) {
 	}
 	if contents(t, g.exe) != "server 1.2.0" || contents(t, g.exe+".prev") != "server 1.1.0" || len(g.starts) != 1 {
 		t.Fatalf("exe %q prev %q starts %d", contents(t, g.exe), contents(t, g.exe+".prev"), len(g.starts))
+	}
+}
+
+func TestUpdateWithoutGuardInOldBinary(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.1.0", rel, key, false)
+	g.probe = false
+	res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.2.0"}`)
+	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if !slices.Equal(g.probed, []string{g.exe + ".prev"}) || g.locked(t) || len(g.starts) != 0 || contents(t, g.exe) != "server 1.2.0" {
+		t.Fatalf("probed %q starts %d exe %q", g.probed, len(g.starts), contents(t, g.exe))
+	}
+}
+
+func TestRollbackWithoutGuardInLeftBinary(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.2.0", rel, key, false)
+	g.withPrev(t, "1.1.0")
+	g.probe = false
+	res, b := call(t, g.srv, g.tok, "POST", "/api/update/rollback", `{}`)
+	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if !slices.Equal(g.probed, []string{g.exe + ".prev"}) || g.locked(t) || len(g.starts) != 0 || contents(t, g.exe) != "server 1.1.0" {
+		t.Fatalf("probed %q starts %d exe %q", g.probed, len(g.starts), contents(t, g.exe))
+	}
+}
+
+func TestNoSecondSwapBeforeRestart(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.1.0", rel, key, false)
+	g.available = false
+	if res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.2.0"}`); res.StatusCode != 202 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	for _, path := range []string{"/api/update", "/api/update/rollback"} {
+		if res, b := call(t, g.srv, g.tok, "POST", path, `{"version":"1.2.0"}`); res.StatusCode != 409 {
+			t.Fatalf("%s after a swap: %d %s", path, res.StatusCode, b)
+		}
+	}
+	if contents(t, g.exe+".prev") != "server 1.1.0" || g.restarts != 1 {
+		t.Fatalf("prev %q restarts %d", contents(t, g.exe+".prev"), g.restarts)
+	}
+}
+
+func TestUpdateJournalForAdminsOnly(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.2.0", rel, key, false)
+	seen := updateguard.Result{From: "1.1.0", To: "1.2.0", Outcome: "rolled_back", Reason: "stopped answering", Journal: "panic: db password wrong", At: 1700000000}
+	b, _ := json.Marshal(seen)
+	os.WriteFile(filepath.Join(g.data, updateguard.SeenFile), b, 0o600)
+	viewer := memberToken(t, g.srv, g.tok, "view@acme.uz", "viewer")
+	for tok, journal := range map[string]string{g.tok: seen.Journal, viewer: ""} {
+		res, b := call(t, g.srv, tok, "GET", "/api/update", "")
+		var out struct{ Result updateguard.Result }
+		json.Unmarshal(b, &out)
+		want := seen
+		want.Journal = journal
+		if res.StatusCode != 200 || out.Result != want {
+			t.Fatalf("%d %s, want journal %q", res.StatusCode, b, journal)
+		}
 	}
 }

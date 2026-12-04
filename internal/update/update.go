@@ -225,6 +225,8 @@ func SwapBack(exe string) error {
 	return nil
 }
 
+var rename = os.Rename
+
 func SwapWithPrev(exe string) error {
 	prev, next := exe+".prev", exe+".next"
 	if _, err := os.Stat(prev); err != nil {
@@ -235,15 +237,18 @@ func SwapWithPrev(exe string) error {
 		if !linkUnsupported(err) {
 			return err
 		}
-		if err := os.Rename(exe, next); err != nil {
+		if err := rename(exe, next); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(prev, exe); err != nil {
-		return errors.Join(err, os.Rename(next, exe))
+	if err := rename(prev, exe); err != nil {
+		return errors.Join(err, rename(next, exe))
 	}
-	if err := os.Rename(next, prev); err != nil {
-		return errors.Join(err, os.Rename(exe, prev), os.Rename(next, exe))
+	if err := rename(next, prev); err != nil {
+		if back := os.Link(exe, prev); back != nil {
+			return errors.Join(err, back)
+		}
+		return errors.Join(err, rename(next, exe))
 	}
 	return nil
 }

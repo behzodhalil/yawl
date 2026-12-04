@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -335,5 +336,53 @@ func TestSwapByRenamesRestoresExe(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "A" {
 		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapWithPrev(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("Z"), 0o755)
+	if err := SwapWithPrev(exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "Z" {
+		t.Fatalf("exe %q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("prev %q", b)
+	}
+	if _, err := os.Stat(exe + ".next"); !os.IsNotExist(err) {
+		t.Fatalf("next left: %v", err)
+	}
+}
+
+func TestSwapWithPrevUndoKeepsExe(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("Z"), 0o755)
+	errDisk := errors.New("input/output error")
+	var gaps []string
+	old := rename
+	rename = func(from, to string) error {
+		if from == exe+".next" && to == exe+".prev" {
+			return errDisk
+		}
+		err := os.Rename(from, to)
+		if _, serr := os.Stat(exe); serr != nil {
+			gaps = append(gaps, from+" -> "+to)
+		}
+		return err
+	}
+	t.Cleanup(func() { rename = old })
+	if err := SwapWithPrev(exe); !errors.Is(err, errDisk) {
+		t.Fatalf("%v", err)
+	}
+	if len(gaps) != 0 {
+		t.Fatalf("exe missing after %q", gaps)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("exe %q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "Z" {
+		t.Fatalf("prev %q", b)
 	}
 }
