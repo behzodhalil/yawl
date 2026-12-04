@@ -6,9 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
+	"github.com/moby/moby/client"
 
 	"github.com/behzodhalil/yawl/internal/agent/backup"
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
@@ -60,4 +65,146 @@ func TestDrillRestoresRealDump(t *testing.T) {
 	if err != nil || len(left) != 0 {
 		t.Fatalf("left %+v %v", left, err)
 	}
+}
+
+type liveDB struct {
+	t                          *testing.T
+	rt                         *runtime.Docker
+	d                          *Dispatcher
+	kind, host, network, image string
+	pw                         string
+}
+
+func ensureLive(t *testing.T, kind string, version int) liveDB {
+	t.Helper()
+	ctx := context.Background()
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kr, _ := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	project := fmt.Sprintf("t%d", time.Now().UnixNano()%1_000_000)
+	a, _, _ := ensureArgs(t, "")
+	a.Kind, a.Project, a.Name, a.Version = kind, project, "live-db", version
+	container, volume, network, image := dbNames(kind, project, "production", a.Name, version)
+	t.Cleanup(func() {
+		rt.Remove(ctx, container)
+		rt.C.VolumeRemove(ctx, volume, client.VolumeRemoveOptions{Force: true})
+		rt.C.NetworkRemove(ctx, network, client.NetworkRemoveOptions{})
+	})
+	res := d.Handle(ctx, cmd(t, proto.CmdEnsureDatabase, a))
+	if !res.OK {
+		t.Fatalf("ensure %s: %+v", kind, res)
+	}
+	var data proto.EnsureDatabaseData
+	json.Unmarshal(res.Data, &data)
+	pw, _ := kr.Open(data.PasswordBox)
+	return liveDB{t: t, rt: rt, d: d, kind: kind, host: a.Name, network: network, image: image, pw: string(pw)}
+}
+
+func (l liveDB) run(stdin []byte, args ...string) []byte {
+	l.t.Helper()
+	var out bytes.Buffer
+	exit, stderr, err := l.rt.RunOnce(context.Background(), clientSpec(engines[l.kind], l.image, l.network, l.host, l.pw, args), bytes.NewReader(stdin), &out)
+	if err != nil || exit != 0 {
+		l.t.Fatalf("%.120v: exit %d %s %v", args, exit, stderr, err)
+	}
+	return out.Bytes()
+}
+
+func (l liveDB) baselineAndDump() (*proto.DBStats, []byte) {
+	l.t.Helper()
+	e := engines[l.kind]
+	base := l.d.baseline(context.Background(), clientSpec(e, l.image, l.network, l.host, l.pw, drillRecipes[l.kind].baseline(l.host)), l.host)
+	if base == nil {
+		l.t.Fatalf("%s: no baseline", l.kind)
+	}
+	return base, l.run(nil, e.dump(l.host)...)
+}
+
+func drillPlain(t *testing.T, d *Dispatcher, a proto.DrillArgs, plain []byte) (proto.Result, proto.DrillData) {
+	t.Helper()
+	ctx := context.Background()
+	id, err := backup.DrillKey(d.DrillDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enc bytes.Buffer
+	w, _ := age.Encrypt(&enc, id.Recipient())
+	w.Write(plain)
+	w.Close()
+	stubHost(t, roomyDisk, 8*gb)
+	a.Project, a.Env, a.Name = "drill", "production", "copy"
+	a.Storage = proto.Storage{Endpoint: s3Serving(t, enc.Bytes()), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk", Insecure: true}
+	a.Key, a.SHA256, a.DrillKey = "k", sumOf(enc.Bytes()), backup.Fingerprint(id.Recipient())
+	res := d.Handle(ctx, cmd(t, proto.CmdDrill, a))
+	var data proto.DrillData
+	json.Unmarshal(res.Data, &data)
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := rt.List(ctx, map[string]string{drillLabel: "1"}); err != nil || len(left) != 0 {
+		t.Fatalf("left %+v %v", left, err)
+	}
+	return res, data
+}
+
+func wantRows(t *testing.T, kind string, res proto.Result, data proto.DrillData, base *proto.DBStats, want map[string]int64) {
+	t.Helper()
+	if !res.OK || data.Skipped != "" || !maps.Equal(data.Rows, want) {
+		t.Fatalf("%s: %+v %+v, want rows %v", kind, res, data, want)
+	}
+	for name := range base.Tables {
+		if _, ok := data.Rows[name]; !ok {
+			t.Fatalf("%s: baseline %s not in the restored rows %v", kind, name, data.Rows)
+		}
+	}
+	if len(base.Tables) != len(want) {
+		t.Fatalf("%s: baseline tables %v, want %v", kind, base.Tables, want)
+	}
+}
+
+func TestDrillRestoresRealMySQL(t *testing.T) {
+	for _, kind := range []string{"mysql", "mariadb"} {
+		l := ensureLive(t, kind, 8)
+		client := engines[kind].load(l.host)[0]
+		l.run(nil, client, "-h", l.host, "-u", "app", "app", "-e",
+			"CREATE TABLE notes (id INT PRIMARY KEY, body TEXT); INSERT INTO notes VALUES (1, 'a'), (2, 'b'), (3, 'c'); "+
+				"CREATE TABLE `Order` (id INT); CREATE VIEW recent AS SELECT * FROM notes")
+		if kind == "mariadb" {
+			l.run(nil, client, "-h", l.host, "-u", "app", "app", "-e", "CREATE TRIGGER notes_stamp BEFORE INSERT ON notes FOR EACH ROW SET NEW.body = CONCAT(NEW.body, '!')")
+		}
+		base, dump := l.baselineAndDump()
+		if base.Tables["app.notes"] <= 0 || base.SizeBytes <= 0 {
+			t.Fatalf("%s: baseline %+v", kind, base)
+		}
+		res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: kind, Version: 8, DBSizeBytes: base.SizeBytes}, dump)
+		wantRows(t, kind, res, data, base, map[string]int64{"app.notes": 3, "app.Order": 0})
+	}
+}
+
+func TestDrillRevealsMySQLRestoreThatFails(t *testing.T) {
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys, _ = keyring(t)
+	d.DrillDir = t.TempDir()
+	dump := []byte("CREATE TABLE t (id INT);\nCREATE TRIGGER t_stamp BEFORE INSERT ON t FOR EACH ROW SET NEW.id = NEW.id + 1;\n")
+	res, _ := drillPlain(t, d, proto.DrillArgs{Kind: "mysql", Version: 8}, dump)
+	if res.OK || !strings.Contains(res.Cause, "1419") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestDrillRestoresEmptyMySQL(t *testing.T) {
+	l := ensureLive(t, "mysql", 8)
+	base, dump := l.baselineAndDump()
+	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "mysql", Version: 8, DBSizeBytes: base.SizeBytes}, dump)
+	wantRows(t, "mysql", res, data, base, map[string]int64{})
 }

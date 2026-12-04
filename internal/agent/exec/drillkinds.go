@@ -102,19 +102,32 @@ valkey-cli -s /tmp/yawl-drill.sock info keyspace | awk -F'[:=,]' '/^db[0-9]+:/ {
 const volumeDrillScript = "mkdir -p /drill && tar -C /drill -xf -"
 
 type drillRecipe struct {
-	memory int64
-	env    []string
-	script string
+	memory   int64
+	env      []string
+	script   string
+	baseline func(host string) []string
+}
+
+func mysqlBaseline(client, preface string) func(string) []string {
+	return func(h string) []string {
+		return []string{client, "-h", h, "-u", "app", "-N", "-B", "-r", "-e", preface + mysqlBaselineSQL, "app"}
+	}
 }
 
 var drillRecipes = map[string]drillRecipe{
 	"mysql": {memory: drillMemory, script: mysqlDrillScript,
-		env: []string{"INIT=mysqld --initialize-insecure --user=mysql", "SERVER=mysqld", "ADMIN=mysqladmin", "CLIENT=mysql", "COUNT_SQL=" + mysqlCountSQL}},
+		env:      []string{"INIT=mysqld --initialize-insecure --user=mysql", "SERVER=mysqld", "ADMIN=mysqladmin", "CLIENT=mysql", "COUNT_SQL=" + mysqlCountSQL},
+		baseline: mysqlBaseline("mysql", "SET SESSION information_schema_stats_expiry = 0; ")},
 	"mariadb": {memory: drillMemory, script: mysqlDrillScript,
-		env: []string{"INIT=mariadb-install-db --user=mysql --skip-test-db", "SERVER=mariadbd", "ADMIN=mariadb-admin", "CLIENT=mariadb", "COUNT_SQL=" + mysqlCountSQL}},
-	"mongodb":    {memory: 768 << 20, script: mongoDrillScript, env: []string{"MONGO_URL=mongodb://127.0.0.1:27017/?directConnection=true", "COUNT_JS=" + mongoCountJS}},
-	"clickhouse": {memory: 1536 << 20, script: chDrillScript},
-	"valkey":     {memory: drillMemory, script: valkeyDrillScript},
+		env:      []string{"INIT=mariadb-install-db --user=mysql --skip-test-db", "SERVER=mariadbd", "ADMIN=mariadb-admin", "CLIENT=mariadb", "COUNT_SQL=" + mysqlCountSQL},
+		baseline: mysqlBaseline("mariadb", "")},
+	"mongodb": {memory: 768 << 20, script: mongoDrillScript, env: []string{"MONGO_URL=mongodb://127.0.0.1:27017/?directConnection=true", "COUNT_JS=" + mongoCountJS},
+		baseline: func(string) []string { return mongoShell(mongoBaselineJS) }},
+	"clickhouse": {memory: 1536 << 20, script: chDrillScript,
+		baseline: func(h string) []string {
+			return []string{"clickhouse-client", "--host", h, "--user", "app", "--query", chBaselineSQL}
+		}},
+	"valkey": {memory: drillMemory, script: valkeyDrillScript},
 }
 
 func scratch(image string, memory int64, env, cmd []string) runtime.ContainerSpec {

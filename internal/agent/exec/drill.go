@@ -67,29 +67,32 @@ var (
 	errDiskUnread   = errors.New("stopped: disk space could not be read")
 )
 
-func (d *Dispatcher) drillExtras(ctx context.Context, db backup.DB) ([]age.Recipient, string, *proto.DBStats) {
+func (d *Dispatcher) drillExtras(ctx context.Context, baseline runtime.ContainerSpec, host string) ([]age.Recipient, string, *proto.DBStats) {
 	id, err := backup.DrillKey(d.DrillDir)
 	if err != nil {
 		slog.Warn("drill key", "dir", d.DrillDir, "err", err)
 		return nil, "", nil
 	}
-	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient()), d.baseline(ctx, db)
+	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient()), d.baseline(ctx, baseline, host)
 }
 
-func (d *Dispatcher) baseline(ctx context.Context, db backup.DB) *proto.DBStats {
-	spec := runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
+func postgresBaseline(db backup.DB) runtime.ContainerSpec {
+	return runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
 		Cmd: []string{"psql", "-h", db.Host, "-U", "app", "-d", "app", "-AtX", "-c", baselineSQL}}
+}
+
+func (d *Dispatcher) baseline(ctx context.Context, spec runtime.ContainerSpec, host string) *proto.DBStats {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), baselineTimeout)
 	defer cancel()
 	var out bytes.Buffer
 	exit, stderr, err := d.rt.RunOnce(ctx, spec, nil, &out)
 	if err != nil || exit != 0 {
-		slog.Warn("drill baseline not read", "db", db.Host, "exit", exit, "err", err, "stderr", strings.TrimSpace(stderr))
+		slog.Warn("drill baseline not read", "db", host, "exit", exit, "err", err, "stderr", strings.TrimSpace(stderr))
 		return nil
 	}
 	var stats proto.DBStats
 	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &stats); err != nil {
-		slog.Warn("drill baseline not read", "db", db.Host, "err", err)
+		slog.Warn("drill baseline not read", "db", host, "err", err)
 		return nil
 	}
 	return &stats
