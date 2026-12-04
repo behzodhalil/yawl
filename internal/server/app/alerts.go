@@ -245,7 +245,7 @@ func BackupCopyFailed(label, volume, copy, cause, text string) notify.Message {
 func DrillFailed(label, cause, text string) notify.Message {
 	m := svc(label, fail, "Restore drill failed", "Failed", envWord(label)+" restore drill failed", text).
 		AddCode("Service", label).AddCode("Error", firstLine(cause)).
-		Then("Check the error: the latest backup did not restore as it should.")
+		Then("Check the error: a restore drill of a backup failed.")
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 

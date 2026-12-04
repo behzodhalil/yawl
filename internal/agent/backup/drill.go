@@ -32,7 +32,7 @@ func Drill(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, 
 
 func drillStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) (map[string]int64, error) {
 	var out bytes.Buffer
-	if err := restoreStreamTo(ctx, rt, spec, r, id, sum, &out); err != nil {
+	if err := restoreStreamTo(ctx, rt, spec, r, id, sum, &out, drillWording); err != nil {
 		return nil, err
 	}
 	var rows map[string]int64

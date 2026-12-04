@@ -130,3 +130,10 @@ func TestDatabaseLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestDrillFailedNamesAnyDrilledBackup(t *testing.T) {
+	m := DrillFailed("acme/production/postgres", "dump is corrupt", "x")
+	if m.Next != "Check the error: a restore drill of a backup failed." {
+		t.Fatalf("next %q", m.Next)
+	}
+}
