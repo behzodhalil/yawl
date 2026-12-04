@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/behzodhalil/yawl/internal/proto"
@@ -28,14 +29,19 @@ type Drills struct {
 }
 
 const (
-	drillTimeout = 2*time.Hour + 5*time.Minute
-	drillStale   = 3 * time.Hour
+	drillTimeout     = 2*time.Hour + 5*time.Minute
+	drillStale       = 3 * time.Hour
+	drillAfterBackup = 60 * time.Minute
+	drillMissedAfter = 8 * 24 * time.Hour
+	drillKeep        = 90 * 24 * time.Hour
 )
 
 func (d *Drills) Tick(ctx context.Context) error {
 	if app.Adopting(ctx, d.St.Q) {
 		return nil
 	}
+	now, last := d.Now(), d.last
+	d.last = now
 	running, err := d.St.Q.RunningDrills(ctx)
 	if err != nil {
 		return err
@@ -54,6 +60,13 @@ func (d *Drills) Tick(ctx context.Context) error {
 			return err
 		}
 	}
+	dbs, err := d.drilled(ctx)
+	if err != nil {
+		return err
+	}
+	if err := d.schedule(ctx, dbs, now, last); err != nil {
+		return err
+	}
 	queued, err := d.St.Q.QueuedDrills(ctx)
 	if err != nil {
 		return err
@@ -63,7 +76,120 @@ func (d *Drills) Tick(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, s := range dbs {
+		if err := d.checkMissed(ctx, s, d.Now()); err != nil {
+			return err
+		}
+	}
+	return d.St.Q.DeleteDrillsBefore(ctx, d.Now().Add(-drillKeep).UnixMilli())
+}
+
+func (d *Drills) drilled(ctx context.Context) ([]db.GetServiceRow, error) {
+	if !app.DrillsOn(ctx, d.St.Q) {
+		return nil, nil
+	}
+	dbs, err := d.St.Q.ListDatabaseServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []db.GetServiceRow
+	for _, s := range dbs {
+		if s.Kind != "postgres" {
+			continue
+		}
+		svc, err := d.St.Q.GetService(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		if svc.Drill == 1 {
+			out = append(out, svc)
+		}
+	}
+	return out, nil
+}
+
+func drillDueAt(now, last time.Time, backupAt string) (time.Time, bool) {
+	if !last.IsZero() {
+		last = last.Add(-drillAfterBackup)
+	}
+	due, ok := dueAt(now.Add(-drillAfterBackup), last, backupAt)
+	return due.Add(drillAfterBackup), ok
+}
+
+func (d *Drills) schedule(ctx context.Context, dbs []db.GetServiceRow, now, last time.Time) error {
+	a := app.New(d.St)
+	a.Now = d.Now
+	for _, svc := range dbs {
+		due, ok := drillDueAt(now, last, svc.BackupAt)
+		if !ok {
+			continue
+		}
+		if n, err := d.St.Q.DrillsSince(ctx, db.DrillsSinceParams{ServiceID: svc.ID, CreatedAt: due.UnixMilli()}); err != nil || n > 0 {
+			continue
+		}
+		_, err := d.St.Q.LatestDrillableBackup(ctx, svc.ID)
+		if err == nil {
+			if _, err := a.QueueDrill(ctx, svc.ID, "schedule"); err != nil {
+				return err
+			}
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		ms := now.UnixMilli()
+		r := db.Drill{ID: store.NewID("drl_"), ServiceID: svc.ID, ServerID: svc.ServerID}
+		if err := d.St.Q.InsertDrill(ctx, db.InsertDrillParams{ID: r.ID, ServiceID: svc.ID, ServerID: svc.ServerID, CreatedAt: ms, UpdatedAt: ms}); err != nil {
+			return err
+		}
+		if err := d.finish(ctx, r, svc, "skipped", "no backup has a drill key yet; it comes with the next backup (update the agent on "+d.serverName(ctx, svc)+" if this lasts)", 0, nil); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (d *Drills) serverName(ctx context.Context, svc db.GetServiceRow) string {
+	if s, err := d.St.Q.GetServer(ctx, svc.ServerID); err == nil {
+		return s.Name
+	}
+	return svc.ServerID
+}
+
+func (d *Drills) checkMissed(ctx context.Context, svc db.GetServiceRow, now time.Time) error {
+	since, last, okAt := svc.CreatedAt, "never", int64(0)
+	for _, k := range []string{"drill.on_at", "drill.on_at." + svc.ID} {
+		if v, err := d.St.Q.GetSetting(ctx, k); err == nil {
+			if t, _ := strconv.ParseInt(v, 10, 64); t > since {
+				since = t
+			}
+		}
+	}
+	if now.Sub(time.UnixMilli(since)) < drillMissedAfter {
+		return nil
+	}
+	if ok, err := d.St.Q.LatestOKDrill(ctx, svc.ID); err == nil {
+		t := ok.CreatedAt
+		if ok.FinishedAt.Valid {
+			t = ok.FinishedAt.Int64
+		}
+		if now.Sub(time.UnixMilli(t)) < drillMissedAfter {
+			return nil
+		}
+		since, last, okAt = max(since, t), time.UnixMilli(t).UTC().Format("2006-01-02 15:04")+" UTC", t
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if n, err := d.St.Q.CountEventsFor(ctx, db.CountEventsForParams{Kind: "drill.missed", SubjectID: svc.ID, CreatedAt: since}); err != nil || n > 0 {
+		return err
+	}
+	limit := fmt.Sprintf("%d days", drillMissedAfter/(24*time.Hour))
+	text := fmt.Sprintf("%s: no restore drill has passed in %s (last: %s).", svc.Name, limit, last)
+	label := svc.Project + "/" + svc.Env + "/" + svc.Name
+	return d.St.Tx(ctx, func(q *db.Queries) error {
+		return announceIncident(ctx, q, now.UnixMilli(), "drill.missed", svc.ID, map[string]string{"last": last},
+			app.DrillMissed(label, limit, app.LastGood(okAt), text), "drill:"+svc.ID, "open", label, false)
+	})
 }
 
 func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) error {
@@ -78,12 +204,14 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 	if err != nil {
 		return err
 	}
+	switch bak.State {
+	case "queued", "running":
+		return nil
+	case "failed":
+		return d.finish(ctx, r, svc, "failed", "the backup it waited for failed: "+bak.Cause, 0, nil)
+	}
 	if bak.DrillKey == "" {
-		server := svc.ServerID
-		if s, err := d.St.Q.GetServer(ctx, svc.ServerID); err == nil {
-			server = s.Name
-		}
-		return d.finish(ctx, r, svc, "skipped", "this backup has no drill key (made before restore drills, or by an older agent on "+server+")", 0, nil)
+		return d.finish(ctx, r, svc, "skipped", "this backup has no drill key (made before restore drills, or by an older agent on "+d.serverName(ctx, svc)+")", 0, nil)
 	}
 	if c, ok := d.GW.(interface{ Connected(string) bool }); ok && !c.Connected(svc.ServerID) {
 		return nil

@@ -255,9 +255,9 @@ func DrillOK(label, text string) notify.Message {
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 
-func DrillMissed(label, lastGood, text string) notify.Message {
+func DrillMissed(label, limit, lastGood, text string) notify.Message {
 	m := svc(label, fail, "Restore drill missed", "Failed", envWord(label)+" restore drill missed", text).
-		AddCode("Service", label).Add("Value", "no restore drill passed in 8 days (limit 8 days)").Add("Last good", lastGood).
+		AddCode("Service", label).Add("Value", "no restore drill passed in "+limit+" (limit "+limit+")").Add("Last good", lastGood).
 		Then("Check the drill history on the Backups tab and run one by hand.")
 	return open(m, "Backups", SvcPath(label, "backups"))
 }

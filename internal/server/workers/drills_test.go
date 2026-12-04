@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func (a *drillAgent) Send(ctx context.Context, id string, c proto.Command) (prot
 
 func drillWorld(t *testing.T) (*Drills, *store.Store, *drillAgent, *clock) {
 	b, st, _, c := backupWorld(t, true)
-	c.t = utc("2026-10-24 04:00")
+	c.t = utc("2026-10-24 03:30")
 	gw := &drillAgent{data: proto.DrillData{RestoreMs: 4200, Rows: map[string]int64{"public.t": 3}}}
 	return &Drills{St: st, GW: gw, V: b.V, Now: c.now}, st, gw, c
 }
@@ -50,7 +51,7 @@ func drillableBackup(t *testing.T, st *store.Store, service, id string, at int64
 
 func queueDrill(t *testing.T, st *store.Store, id, service, backup, server string) {
 	t.Helper()
-	if err := st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: id, ServiceID: service, BackupID: backup, ServerID: server, CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	if err := st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: id, ServiceID: service, BackupID: backup, ServerID: server, CreatedAt: utc("2026-10-24 03:00").UnixMilli(), UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -285,5 +286,173 @@ func TestLatestDrillableBackup(t *testing.T) {
 	b, err := st.Q.LatestDrillableBackup(ctx, "svc_db")
 	if err != nil || b.ID != "bak_good" {
 		t.Fatalf("%+v %v", b, err)
+	}
+}
+
+func drills(t *testing.T, st *store.Store) []db.Drill {
+	t.Helper()
+	rows, err := st.Q.ListDrills(context.Background(), db.ListDrillsParams{ServiceID: "svc_db", Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func TestDrillDueAfterBackup(t *testing.T) {
+	d, st, gw, c := drillWorld(t)
+	ctx := context.Background()
+	gw.down = map[string]bool{"srv_1": true}
+	st.DB.Exec(`UPDATE services SET backup_at = '02:00' WHERE id = 'svc_db'`)
+	drillableBackup(t, st, "svc_db", "bak_1", utc("2026-10-24 02:10").UnixMilli())
+	c.t = utc("2026-10-24 02:59")
+	d.Tick(ctx)
+	if rows := drills(t, st); len(rows) != 0 {
+		t.Fatalf("drill before its time: %+v", rows)
+	}
+	c.t = utc("2026-10-24 03:00")
+	d.Tick(ctx)
+	rows := drills(t, st)
+	if len(rows) != 1 || rows[0].State != "queued" || rows[0].BackupID != "bak_1" || rows[0].ServerID != "srv_1" {
+		t.Fatalf("rows %+v", rows)
+	}
+	c.t = utc("2026-10-24 09:00")
+	d.Tick(ctx)
+	if rows := drills(t, st); len(rows) != 1 {
+		t.Fatalf("a second drill the same day: %+v", rows)
+	}
+}
+
+func TestNoDrillWhenOffOrNotPostgres(t *testing.T) {
+	for name, setup := range map[string]func(*store.Store){
+		"global off":  func(st *store.Store) { st.DB.Exec(`INSERT INTO settings (key, value) VALUES ('drill.enabled', '0')`) },
+		"service off": func(st *store.Store) { st.DB.Exec(`UPDATE services SET drill = 0 WHERE id = 'svc_db'`) },
+		"mysql":       func(st *store.Store) { st.DB.Exec(`UPDATE services SET kind = 'mysql' WHERE id = 'svc_db'`) },
+	} {
+		d, st, _, c := drillWorld(t)
+		st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, utc("2026-09-01 00:00").UnixMilli())
+		setup(st)
+		drillableBackup(t, st, "svc_db", "bak_1", 1)
+		c.t = utc("2026-10-24 04:00")
+		d.Tick(context.Background())
+		if rows := drills(t, st); len(rows) != 0 {
+			t.Fatalf("%s: rows %+v", name, rows)
+		}
+		if rows, _ := st.Q.ListOutbox(context.Background()); len(rows) != 0 {
+			t.Fatalf("%s: outbox %+v", name, rows)
+		}
+	}
+}
+
+func TestNoDrillableBackupSkips(t *testing.T) {
+	d, st, gw, c := drillWorld(t)
+	c.t = utc("2026-10-24 04:00")
+	d.Tick(context.Background())
+	rows := drills(t, st)
+	if len(rows) != 1 || rows[0].State != "skipped" ||
+		rows[0].Cause != "no backup has a drill key yet; it comes with the next backup (update the agent on hel1 if this lasts)" {
+		t.Fatalf("rows %+v", rows)
+	}
+	if len(gw.sent) != 0 {
+		t.Fatalf("sent %v", gw.names())
+	}
+}
+
+func missedRows(t *testing.T, st *store.Store) []db.Outbox {
+	t.Helper()
+	rows, _ := st.Q.ListOutbox(context.Background())
+	var out []db.Outbox
+	for _, r := range rows {
+		if r.Incident == "drill:svc_db" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestDrillMissedAfter8Days(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	ctx := context.Background()
+	st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-8*24*time.Hour-time.Hour).UnixMilli())
+	d.Tick(ctx)
+	rows := missedRows(t, st)
+	if len(rows) != 1 || rows[0].Action != "open" || rows[0].Body != "acme-db: no restore drill has passed in 8 days (last: never)." {
+		t.Fatalf("outbox %+v", rows)
+	}
+	var kind string
+	st.DB.QueryRow(`SELECT kind FROM events WHERE id = ?`, rows[0].EventID).Scan(&kind)
+	if kind != "drill.missed" {
+		t.Fatalf("event kind %q", kind)
+	}
+	c.t = c.t.Add(time.Minute)
+	d.Tick(ctx)
+	if rows := missedRows(t, st); len(rows) != 1 {
+		t.Fatalf("missed twice: %+v", rows)
+	}
+
+	d, st, _, c = drillWorld(t)
+	st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-7*24*time.Hour).UnixMilli())
+	d.Tick(ctx)
+	if rows := missedRows(t, st); len(rows) != 0 {
+		t.Fatalf("a 7-day-old service missed: %+v", rows)
+	}
+}
+
+func TestDrillMissedCountsFromSwitchOn(t *testing.T) {
+	for _, key := range []string{"drill.on_at", "drill.on_at.svc_db"} {
+		d, st, _, c := drillWorld(t)
+		ctx := context.Background()
+		st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-30*24*time.Hour).UnixMilli())
+		st.Q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: strconv.FormatInt(c.t.Add(-time.Hour).UnixMilli(), 10)})
+		d.Tick(ctx)
+		if rows := missedRows(t, st); len(rows) != 0 {
+			t.Fatalf("%s: missed right after drills came back on: %+v", key, rows)
+		}
+	}
+}
+
+func TestDrillRetention(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	ctx := context.Background()
+	for id, age := range map[string]time.Duration{"drl_old": 91 * 24 * time.Hour, "drl_kept": 89 * 24 * time.Hour} {
+		at := c.t.Add(-age).UnixMilli()
+		st.Q.InsertDrill(ctx, db.InsertDrillParams{ID: id, ServiceID: "svc_db", BackupID: "bak_x", ServerID: "srv_1", CreatedAt: at, UpdatedAt: at})
+		st.Q.FinishDrill(ctx, db.FinishDrillParams{State: "ok", FinishedAt: sqlNull(at), UpdatedAt: at, ID: id})
+	}
+	d.Tick(ctx)
+	if _, err := st.Q.GetDrill(ctx, "drl_old"); err == nil {
+		t.Fatal("a 91-day-old drill was kept")
+	}
+	if _, err := st.Q.GetDrill(ctx, "drl_kept"); err != nil {
+		t.Fatalf("an 89-day-old drill was deleted: %v", err)
+	}
+}
+
+func TestRunWaitsForItsBackup(t *testing.T) {
+	d, st, gw, _ := drillWorld(t)
+	ctx := context.Background()
+	drillableBackup(t, st, "svc_db", "bak_1", 1)
+	st.DB.Exec(`UPDATE backups SET state = 'queued', drill_key = '' WHERE id = 'bak_1'`)
+	queueDrill(t, st, "drl_1", "svc_db", "bak_1", "srv_1")
+	d.Tick(ctx)
+	if r := drillRow(t, st, "drl_1"); r.State != "queued" || len(gw.sent) != 0 {
+		t.Fatalf("row %+v sent %v", r, gw.names())
+	}
+	st.DB.Exec(`UPDATE backups SET state = 'running' WHERE id = 'bak_1'`)
+	d.Tick(ctx)
+	if r := drillRow(t, st, "drl_1"); r.State != "queued" || len(gw.sent) != 0 {
+		t.Fatalf("row %+v sent %v", r, gw.names())
+	}
+	st.DB.Exec(`UPDATE backups SET state = 'ok', drill_key = 'ab12cd34' WHERE id = 'bak_1'`)
+	d.Tick(ctx)
+	if r := drillRow(t, st, "drl_1"); r.State != "ok" || len(gw.sent) != 1 {
+		t.Fatalf("row %+v sent %v", r, gw.names())
+	}
+
+	drillableBackup(t, st, "svc_db", "bak_2", 2)
+	st.DB.Exec(`UPDATE backups SET state = 'failed', cause = 'pg_dump: connection refused', drill_key = '' WHERE id = 'bak_2'`)
+	queueDrill(t, st, "drl_2", "svc_db", "bak_2", "srv_1")
+	d.Tick(ctx)
+	if r := drillRow(t, st, "drl_2"); r.State != "failed" || r.Cause != "the backup it waited for failed: pg_dump: connection refused" {
+		t.Fatalf("row %+v", r)
 	}
 }

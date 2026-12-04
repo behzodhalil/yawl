@@ -1,0 +1,87 @@
+package app
+
+import (
+	"context"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/behzodhalil/yawl/internal/server/store"
+	"github.com/behzodhalil/yawl/internal/server/store/db"
+)
+
+func drillApp(t *testing.T) (*store.Store, *App, *time.Time) {
+	t.Helper()
+	st, _ := seed(t)
+	ctx := context.Background()
+	st.Q.UpsertService(ctx, db.UpsertServiceParams{ID: "svc_db", EnvironmentID: "env_1", Name: "acme-db", Kind: "postgres", Version: 17, BackupAt: "03:00", CreatedAt: 1, UpdatedAt: 1})
+	st.Q.UpsertEnvVar(ctx, db.UpsertEnvVarParams{ID: "v", EnvironmentID: "env_1", ServiceID: "svc_db", Key: "URL", AgentBox: "u", RecoveryBox: "r"})
+	now := time.UnixMilli(at("2026-10-24 03:00"))
+	a := New(st)
+	a.Now = func() time.Time { return now }
+	return st, a, &now
+}
+
+func TestQueueDrill(t *testing.T) {
+	st, a, _ := drillApp(t)
+	ctx := context.Background()
+	id, err := a.QueueDrill(ctx, "svc_db", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups, _ := st.Q.ListBackups(ctx, "svc_db")
+	d, _ := st.Q.GetDrill(ctx, id)
+	if len(backups) != 1 || backups[0].State != "queued" || d.BackupID != backups[0].ID || d.State != "queued" || d.ServerID != "srv_1" {
+		t.Fatalf("backups %+v drill %+v", backups, d)
+	}
+
+	st.Q.InsertBackup(ctx, db.InsertBackupParams{ID: "bak_keyed", ServiceID: "svc_db", ObjectKey: "k", CreatedAt: 1, UpdatedAt: 1})
+	st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", UpdatedAt: 1, ID: "bak_keyed"})
+	st.Q.SetBackupDrill(ctx, db.SetBackupDrillParams{DrillKey: "ab12", ID: "bak_keyed"})
+	id, err = a.QueueDrill(ctx, "svc_db", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups, _ = st.Q.ListBackups(ctx, "svc_db")
+	if d, _ := st.Q.GetDrill(ctx, id); d.BackupID != "bak_keyed" || len(backups) != 2 {
+		t.Fatalf("drill %+v backups %d", d, len(backups))
+	}
+
+	if _, err := a.QueueDrill(ctx, "svc_1", "owner"); err == nil || err.Error() != "restore drills are for Postgres only; api is web" {
+		t.Fatalf("web service: %v", err)
+	}
+}
+
+func TestDrillSwitchesStampOnAt(t *testing.T) {
+	st, a, now := drillApp(t)
+	ctx := context.Background()
+	setting := func(k string) string { v, _ := st.Q.GetSetting(ctx, k); return v }
+	stamp := strconv.FormatInt(now.UnixMilli(), 10)
+
+	if err := a.SetDrills(ctx, true); err != nil || setting("drill.on_at") != "" || !DrillsOn(ctx, st.Q) {
+		t.Fatalf("on while on: %v %q", err, setting("drill.on_at"))
+	}
+	a.SetDrills(ctx, false)
+	if DrillsOn(ctx, st.Q) {
+		t.Fatal("still on")
+	}
+	a.SetDrills(ctx, true)
+	if !DrillsOn(ctx, st.Q) || setting("drill.on_at") != stamp {
+		t.Fatalf("on_at %q, want %s", setting("drill.on_at"), stamp)
+	}
+
+	if err := a.SetServiceDrill(ctx, "svc_db", false); err != nil {
+		t.Fatal(err)
+	}
+	if svc, _ := st.Q.GetService(ctx, "svc_db"); svc.Drill != 0 || setting("drill.on_at.svc_db") != "" {
+		t.Fatalf("drill %d on_at %q", svc.Drill, setting("drill.on_at.svc_db"))
+	}
+	*now = now.Add(time.Hour)
+	a.SetServiceDrill(ctx, "svc_db", true)
+	if svc, _ := st.Q.GetService(ctx, "svc_db"); svc.Drill != 1 || setting("drill.on_at.svc_db") != strconv.FormatInt(now.UnixMilli(), 10) {
+		t.Fatalf("drill %d on_at %q", svc.Drill, setting("drill.on_at.svc_db"))
+	}
+	if err := a.SetServiceDrill(ctx, "svc_1", true); err == nil {
+		t.Fatal("a web service took a drill switch")
+	}
+}
