@@ -22,6 +22,45 @@ describe("Updates", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(screen.getByText("The panel runs v1.2.0.")).toBeTruthy();
   });
+  it("waits while the new version is checked", async () => {
+    let n = 0;
+    fakeApi({
+      "GET /api/update": () => (n++ < 1 ? { current: "1.1.0", latest: "1.2.0" } : n < 4 ? { current: "1.2.0", latest: "1.2.0", checking: true } : { current: "1.2.0", latest: "1.2.0", checking: false }),
+      "POST /api/update": { version: "1.2.0" },
+    });
+    render(<Updates />);
+    await screen.findByText("v1.1.0");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Update to v1.2.0" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText("The panel is restarting…")).toBeTruthy();
+    expect(screen.queryByText("The panel runs v1.2.0.")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByText("The panel runs v1.2.0.")).toBeTruthy();
+  });
+
+  it("shows the result when the update goes back, not an older one", async () => {
+    const old = { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "an earlier try", journal: "", at: 1 };
+    const now = { ...old, reason: "no answer in 2 minutes", at: 2 };
+    let n = 0;
+    fakeApi({
+      ...admin,
+      "GET /api/update": () => (n++ < 2 ? { current: "1.1.0", latest: "1.2.0", result: old } : { current: "1.1.0", latest: "1.2.0", result: now }),
+      "POST /api/update": { version: "1.2.0" },
+    });
+    render(<Updates />);
+    await screen.findByText("The panel went back to v1.1.0: an earlier try.");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Update to v1.2.0" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByText("The panel is restarting…")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.queryByText("The panel is restarting…")).toBeNull();
+    expect(screen.getByText("The panel went back to v1.1.0: no answer in 2 minutes.")).toBeTruthy();
+  });
+
   it("shows why a build cannot update", async () => {
     fakeApi({ "GET /api/update": { current: "dev", error: "This is a development build; it does not update itself." } });
     render(<Updates />);
@@ -62,7 +101,7 @@ describe("Updates", () => {
 });
 
 describe("Updates timeout", () => {
-  it("gives up after three minutes of restarting", async () => {
+  it("gives up after four minutes of restarting", async () => {
     fakeApi({ "GET /api/update": { current: "1.1.0", latest: "1.2.0" }, "POST /api/update": { version: "1.2.0" } });
     render(<Updates />);
     await screen.findByText("v1.1.0");
@@ -71,6 +110,8 @@ describe("Updates timeout", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByText("The panel is restarting…")).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+    expect(screen.getByText("The panel is restarting…")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(screen.getByText("The panel did not come back on 1.2.0. Check the server with yawl status.")).toBeTruthy();
     expect(screen.queryByText("The panel is restarting…")).toBeNull();
   });
@@ -83,7 +124,7 @@ describe("Updates rollback", () => {
     let dismissed = false;
     const calls = fakeApi({
       ...admin,
-      "GET /api/update": () => ({ current: "1.1.0", guard: true, result: dismissed ? undefined : { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "no answer in 2 minutes", journal: "line one", at: "x" } }),
+      "GET /api/update": () => ({ current: "1.1.0", guard: true, result: dismissed ? undefined : { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "no answer in 2 minutes", journal: "line one", at: 1 } }),
       "DELETE /api/update/result": () => { dismissed = true; return null; },
     });
     render(<Updates />);
@@ -96,21 +137,21 @@ describe("Updates rollback", () => {
   });
 
   it("says what a blocked result cannot do, and shows nothing for ok", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "the data needs v1.1.0 or newer", journal: "", at: "x" } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "the data needs v1.1.0 or newer", journal: "", at: 1 } } });
     render(<Updates />);
     expect(await screen.findByText("It could not go back: the data needs v1.1.0 or newer.")).toBeTruthy();
     expect(document.querySelector("details")).toBeNull();
   });
 
   it("shows nothing for an ok result", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "ok", reason: "", journal: "", at: "x" } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "ok", reason: "", journal: "", at: 1 } } });
     render(<Updates />);
     await screen.findByText("This is the latest release.");
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
 
   it("calls a stopped check not confirmed", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "blocked", reason: "check stopped before it finished", journal: "", at: "x" } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "blocked", reason: "check stopped before it finished", journal: "", at: 1 } } });
     render(<Updates />);
     expect(await screen.findByText("The update to v1.2.0 was not confirmed")).toBeTruthy();
     expect(screen.getByText("The check stopped before it finished. Check that the panel is working.")).toBeTruthy();

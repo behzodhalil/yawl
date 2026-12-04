@@ -3,11 +3,12 @@ import { Button, Loader } from "@cloudflare/kumo";
 import { api } from "../../api";
 import { Callout, Loading, Modal, errText, useBusy, useLoad, Card } from "../../ui";
 
-type Result = { from: string; to: string; outcome: "ok" | "rolled_back" | "blocked"; reason: string; journal: string; at: string };
-type State = { current: string; guard?: boolean; prev?: string; prev_blocked?: string; result?: Result; latest?: string; error?: string };
+type Result = { from: string; to: string; outcome: "ok" | "rolled_back" | "blocked"; reason: string; journal: string; at: number };
+type State = { current: string; guard?: boolean; checking?: boolean; prev?: string; prev_blocked?: string; result?: Result; latest?: string; error?: string };
 type Kind = "update" | "rollback";
 
 const CHECK_STOPPED = "check stopped before it finished";
+const GIVE_UP_MS = 240_000;
 
 const numericParts = (v: string) => v.split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
 
@@ -33,17 +34,23 @@ export function Updates() {
   const [confirmingBack, setConfirmingBack] = useState(false);
   const [lastKind, setLastKind] = useState<Kind>("update");
   const [noBackup, setNoBackup] = useState("");
+  const [staleAt, setStaleAt] = useState<number | undefined>();
+  const reload = cur.reload;
   useEffect(() => {
     if (phase !== "restarting") return;
     const t = setInterval(async () => {
       try {
         const s = await api<State>("GET", "/api/update");
-        if (s.current === target) setPhase("done");
+        const r = s.result;
+        if (r && r.to === target && r.outcome !== "ok" && r.at !== staleAt) {
+          setPhase("");
+          reload();
+        } else if (s.current === target && !s.checking) setPhase("done");
       } catch {}
     }, 2000);
-    const giveUp = setTimeout(() => setPhase("lost"), 180_000);
+    const giveUp = setTimeout(() => setPhase("lost"), GIVE_UP_MS);
     return () => (clearInterval(t), clearTimeout(giveUp));
-  }, [phase, target]);
+  }, [phase, target, staleAt, reload]);
   if (!cur.data) return <Loading what={cur} />;
   const s = cur.data;
   const newer = s.latest && s.latest !== s.current;
@@ -57,6 +64,7 @@ export function Updates() {
     setAsking("");
     setConfirmingBack(false);
     setLastKind(kind);
+    setStaleAt(s.result?.at);
     setBusy(true);
     try {
       const r = kind === "update"
