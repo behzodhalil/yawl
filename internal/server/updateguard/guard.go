@@ -20,12 +20,13 @@ import (
 )
 
 const (
-	pollEvery     = 2 * time.Second
-	answerWithin  = 120 * time.Second
-	steadyFor     = 30 * time.Second
-	healthTimeout = 5 * time.Second
-	journalLines  = "50"
-	panelUnit     = "yawl-server"
+	pollEvery      = 2 * time.Second
+	answerWithin   = 120 * time.Second
+	steadyFor      = 30 * time.Second
+	finalPollTries = 3
+	healthTimeout  = 5 * time.Second
+	journalLines   = "50"
+	panelUnit      = "yawl-server"
 )
 
 const (
@@ -38,6 +39,7 @@ const (
 	reasonNoAnswer  = "no answer in 2 minutes"
 	reasonRestarted = "restarted while being checked"
 	reasonStopped   = "stopped answering"
+	reasonCancelled = "check stopped before it finished"
 )
 
 type Guard struct {
@@ -69,8 +71,8 @@ func (g *Guard) Run(ctx context.Context) Result {
 
 func (g *Guard) verdict(ctx context.Context) Result {
 	reason, err := g.check(ctx)
-	if err != nil {
-		return Result{Outcome: outcomeBlocked, Reason: "check stopped before it finished: " + err.Error()}
+	if err != nil || ctx.Err() != nil {
+		return Result{Outcome: outcomeBlocked, Reason: reasonCancelled}
 	}
 	if reason == "" {
 		return Result{Outcome: outcomeOK}
@@ -150,14 +152,25 @@ func (g *Guard) holdSteady(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	v, err := g.Health(ctx)
-	if err != nil {
-		return reasonStopped, nil
+	return g.finalAnswer(ctx)
+}
+
+func (g *Guard) finalAnswer(ctx context.Context) (string, error) {
+	for try := 1; ; try++ {
+		v, err := g.Health(ctx)
+		if err == nil && v == g.To {
+			return "", nil
+		}
+		if err == nil {
+			return wrongVersion(v, g.To), nil
+		}
+		if try == finalPollTries {
+			return reasonStopped, nil
+		}
+		if err := g.Sleep(ctx, pollEvery); err != nil {
+			return "", err
+		}
 	}
-	if v != g.To {
-		return wrongVersion(v, g.To), nil
-	}
-	return "", nil
 }
 
 func wrongVersion(answered, to string) string {

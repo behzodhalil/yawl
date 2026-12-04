@@ -169,7 +169,48 @@ func TestGuardStopsAnswering(t *testing.T) {
 		}
 		return toVersion, nil
 	}, steadyUnit)
-	rolledBack(t, g, h, g.Run(context.Background()), "stopped answering", steadyFor)
+	rolledBack(t, g, h, g.Run(context.Background()), "stopped answering", steadyFor+(finalPollTries-1)*pollEvery)
+}
+
+func TestGuardRetriesOneSlowFinalAnswer(t *testing.T) {
+	g, h := newGuard(t, func(e time.Duration) (string, error) {
+		if e >= steadyFor && e < steadyFor+(finalPollTries-1)*pollEvery {
+			return "", context.DeadlineExceeded
+		}
+		return toVersion, nil
+	}, steadyUnit)
+	finished(t, g, h, g.Run(context.Background()), "ok", steadyFor+(finalPollTries-1)*pollEvery)
+	kept(t, h)
+}
+
+func TestGuardWrongVersionOnFinalPollIsNotRetried(t *testing.T) {
+	g, h := newGuard(t, func(e time.Duration) (string, error) {
+		if e >= steadyFor {
+			return fromVersion, nil
+		}
+		return toVersion, nil
+	}, steadyUnit)
+	rolledBack(t, g, h, g.Run(context.Background()), "answered v0.1.26, not v0.1.27", steadyFor)
+}
+
+func TestGuardStoppedDuringFinalPollLeavesBinaries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	g, h := newGuard(t, func(e time.Duration) (string, error) {
+		if e >= steadyFor {
+			cancel()
+			return "", context.Canceled
+		}
+		return toVersion, nil
+	}, steadyUnit)
+	g.Sleep = func(ctx context.Context, d time.Duration) error {
+		h.now = h.now.Add(d)
+		return nil
+	}
+	r := g.Run(ctx)
+	if r.Outcome != "blocked" || r.Reason != "check stopped before it finished" {
+		t.Fatalf("%+v", r)
+	}
+	kept(t, h)
 }
 
 func TestGuardToleratesSlowPoll(t *testing.T) {
@@ -252,7 +293,7 @@ func TestGuardStoppedLeavesBinaries(t *testing.T) {
 	}, steadyUnit)
 	r := g.Run(ctx)
 	finished(t, g, h, r, "blocked", 6*time.Second+pollEvery)
-	if !strings.Contains(r.Reason, "context canceled") {
+	if r.Reason != "check stopped before it finished" {
 		t.Fatalf("%+v", r)
 	}
 	kept(t, h)
