@@ -387,17 +387,16 @@ func TestSwapWithPrevUndoKeepsExe(t *testing.T) {
 	}
 }
 
-func TestParseLdflags(t *testing.T) {
-	const proto = "github.com/behzodhalil/yawl/internal/server/updateguard.Protocol"
+func TestParseTags(t *testing.T) {
 	for in, want := range map[string]Stamped{
-		"-X main.version=0.1.27 -X github.com/behzodhalil/yawl/internal/update.ReleaseKey=abc -X " + proto + "=1": {"0.1.27", 1},
-		"-X 'main.version=0.1.27'":                      {"0.1.27", 0},
-		`-X "main.version=0.1.27" -X "` + proto + `=2"`: {"0.1.27", 2},
-		"-X=main.version=0.1.27 -X=" + proto + "=3":     {"0.1.27", 3},
-		"-X main.version=0.1.27 -X " + proto + "=x":     {"0.1.27", 0},
-		"": {},
+		"yawl.version.0.0.1_accept,yawl.guard.1": {"0.0.1-accept", 1},
+		"netgo,yawl.version.0.1.27,osusergo":     {"0.1.27", 0},
+		"yawl.version.0.1.27,yawl.guard.x":       {"0.1.27", 0},
+		"yawl.guard.2":                           {"", 2},
+		"netgo":                                  {},
+		"":                                       {},
 	} {
-		if got := parseLdflags(in); got != want {
+		if got := parseTags(in); got != want {
 			t.Errorf("%q: got %+v want %+v", in, got, want)
 		}
 	}
@@ -409,7 +408,7 @@ func TestStampOfThisBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := Stamp(exe)
-	if err != nil || st.Protocol != 0 {
+	if err != nil || st.Protocol != 0 || st.Version != "" {
 		t.Fatalf("got %+v, %v", st, err)
 	}
 }

@@ -256,5 +256,8 @@ func sharesExeWith(unitPath, exe string) bool {
 
 func diskVersion(exe string) (string, error) {
 	st, err := update.Stamp(exe)
+	if err == nil && st.Version == "" {
+		err = errors.New("binary carries no version")
+	}
 	return st.Version, err
 }

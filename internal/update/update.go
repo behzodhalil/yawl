@@ -272,8 +272,8 @@ type Stamped struct {
 }
 
 const (
-	versionSymbol  = "main.version"
-	protocolSymbol = "github.com/behzodhalil/yawl/internal/server/updateguard.Protocol"
+	versionTagPrefix = "yawl.version."
+	guardTagPrefix   = "yawl.guard."
 )
 
 func Stamp(path string) (Stamped, error) {
@@ -282,33 +282,20 @@ func Stamp(path string) (Stamped, error) {
 		return Stamped{}, err
 	}
 	for _, s := range info.Settings {
-		if s.Key == "-ldflags" {
-			return parseLdflags(s.Value), nil
+		if s.Key == "-tags" {
+			return parseTags(s.Value), nil
 		}
 	}
 	return Stamped{}, nil
 }
 
-func parseLdflags(s string) Stamped {
+func parseTags(s string) Stamped {
 	var st Stamped
-	fields := strings.Fields(s)
-	for i, f := range fields {
-		f = strings.Trim(f, `'"`)
-		var kv string
-		switch {
-		case f == "-X" && i+1 < len(fields):
-			kv = strings.Trim(fields[i+1], `'"`)
-		case strings.HasPrefix(f, "-X="):
-			kv = strings.TrimPrefix(f, "-X=")
-		default:
-			continue
-		}
-		sym, val, _ := strings.Cut(kv, "=")
-		switch sym {
-		case versionSymbol:
-			st.Version = val
-		case protocolSymbol:
-			st.Protocol, _ = strconv.Atoi(val)
+	for _, tag := range strings.Split(s, ",") {
+		if v, ok := strings.CutPrefix(tag, versionTagPrefix); ok {
+			st.Version = strings.ReplaceAll(v, "_", "-")
+		} else if n, ok := strings.CutPrefix(tag, guardTagPrefix); ok {
+			st.Protocol, _ = strconv.Atoi(n)
 		}
 	}
 	return st

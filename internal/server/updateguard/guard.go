@@ -31,8 +31,6 @@ const (
 
 const GuardProtocol = 1
 
-var Protocol string
-
 const probeAnswer = "ok"
 
 func ParseProbe(out string) int {
