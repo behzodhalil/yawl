@@ -474,6 +474,7 @@ type DrillArgs struct {
 	Storage               Storage
 	Key, SHA256, DrillKey string
 	DBSizeBytes           int64
+	UsedMemoryBytes       int64 `json:",omitempty"`
 }
 
 type DrillData struct {

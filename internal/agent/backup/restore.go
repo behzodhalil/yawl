@@ -233,10 +233,10 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
-	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, restoreWording)
+	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, nil, restoreWording)
 }
 
-func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout io.Writer, words wording) error {
+func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout, tap io.Writer, words wording) error {
 	f, err := verified(r, sum, words.aborted)
 	if err != nil {
 		return err
@@ -246,8 +246,14 @@ func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.Conta
 	if err != nil {
 		return fmt.Errorf("%s: %w", words.decrypt, err)
 	}
+	if tap != nil {
+		plain = io.TeeReader(plain, tap)
+	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
 	exit, stderr, err := rt.RunOnce(ctx, spec, in, stdout)
+	if tap != nil && err == nil && exit == 0 {
+		_, err = io.Copy(io.Discard, in)
+	}
 	if err == nil && in.err != nil {
 		err = fmt.Errorf("reading the backup: %w", in.err)
 	}

@@ -39,7 +39,7 @@ const (
 	drillLabel         = "yawl.drill"
 	drillMemory        = 512 << 20
 	drillCPU           = 1
-	drillMinAvailable  = 768 << 20
+	drillHeadroom      = 256 << 20
 	diskReservePercent = 15
 	diskFloorPercent   = 10
 )
@@ -96,9 +96,7 @@ func (d *Dispatcher) baseline(ctx context.Context, db backup.DB) *proto.DBStats 
 }
 
 func drillSpec(image string) runtime.ContainerSpec {
-	return runtime.ContainerSpec{Image: image, Labels: map[string]string{drillLabel: "1"}, Memory: drillMemory, CPU: drillCPU,
-		Env: []string{"POSTGRES_USER=app", "POSTGRES_DB=app", "COUNT_SQL=" + countSQL},
-		Cmd: []string{"sh", "-c", drillScript}}
+	return scratch(image, drillMemory, []string{"POSTGRES_USER=app", "POSTGRES_DB=app", "COUNT_SQL=" + countSQL}, []string{"sh", "-c", drillScript})
 }
 
 func skipped(why string) proto.Result {
@@ -118,32 +116,55 @@ func (d *Dispatcher) drill(ctx context.Context, a proto.DrillArgs) proto.Result 
 	if backup.Fingerprint(id.Recipient()) != a.DrillKey {
 		return skipped("key: this backup was made for another drill key (another server, or this agent was set up again)")
 	}
-	if avail := memAvailable(); avail < drillMinAvailable {
-		return skipped(fmt.Sprintf("memory: %d MB available, a drill needs %d MB", avail>>20, drillMinAvailable>>20))
+	spec, known := drillSpecFor(a)
+	if !known {
+		return skipped("kind: this agent has no restore drill for " + a.Kind + "; update it")
+	}
+	if why := roomForDrill(spec.Memory, a.DBSizeBytes); why != "" {
+		return skipped(why)
+	}
+	restore := backup.Drill
+	if a.Volume != "" {
+		restore = backup.DrillTar
+	}
+	var rows map[string]int64
+	restoreMs, err := whileDiskHolds(ctx, func(run context.Context) (err error) {
+		rows, err = restore(run, d.rt, spec, id, target(a.Storage), a.Key, a.SHA256)
+		return err
+	})
+	if err != nil {
+		return proto.Result{Cause: err.Error()}
+	}
+	return ok(proto.DrillData{RestoreMs: restoreMs, Rows: rows})
+}
+
+func roomForDrill(memory, sizeBytes int64) string {
+	if avail, need := memAvailable(), uint64(memory)+drillHeadroom; avail < need {
+		return fmt.Sprintf("memory: %d MB available, a drill needs %d MB", avail>>20, need>>20)
 	}
 	free, total := freeDisk(drillDiskRoot)
 	if total == 0 {
-		return skipped("disk: cannot read the free space on " + drillDiskRoot)
+		return "disk: cannot read the free space on " + drillDiskRoot
 	}
-	if need := uint64(max(a.DBSizeBytes, 0))*12/10 + total*diskReservePercent/100; free < need {
-		return skipped(fmt.Sprintf("disk: %d MB free, the copy needs about %d MB", free>>20, need>>20))
+	if need := uint64(max(sizeBytes, 0))*12/10 + total*diskReservePercent/100; free < need {
+		return fmt.Sprintf("disk: %d MB free, the copy needs about %d MB", free>>20, need>>20)
 	}
-	_, _, _, image := dbNames("", a.Project, a.Env, a.Name, a.Version)
+	return ""
+}
+
+func whileDiskHolds(ctx context.Context, f func(context.Context) error) (int64, error) {
 	run, stop := context.WithCancelCause(ctx)
 	watching := watchDisk(run, stop)
 	started := time.Now()
-	rows, err := backup.Drill(run, d.rt, drillSpec(image), id, target(a.Storage), a.Key, a.SHA256)
+	err := f(run)
 	restoreMs := time.Since(started).Milliseconds()
 	stopped := run.Err() != nil
 	stop(nil)
 	<-watching
-	if err != nil {
-		if stopped {
-			return proto.Result{Cause: context.Cause(run).Error()}
-		}
-		return proto.Result{Cause: err.Error()}
+	if err != nil && stopped {
+		return restoreMs, context.Cause(run)
 	}
-	return ok(proto.DrillData{RestoreMs: restoreMs, Rows: rows})
+	return restoreMs, err
 }
 
 func watchDisk(ctx context.Context, stop context.CancelCauseFunc) <-chan struct{} {

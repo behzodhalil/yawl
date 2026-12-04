@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -197,5 +198,53 @@ func TestSweepDrillsRemovesLeftovers(t *testing.T) {
 	}
 	if _, err := rt.Inspect(ctx, app); err != nil {
 		t.Fatalf("app removed: %v", err)
+	}
+}
+
+func TestDrillMemoryCapPerKind(t *testing.T) {
+	for _, c := range []struct {
+		kind, volume string
+		usedMemory   int64
+		capMB        int64
+	}{
+		{"", "", 0, 512}, {"postgres", "", 0, 512}, {"mysql", "", 0, 512}, {"mariadb", "", 0, 512},
+		{"mongodb", "", 0, 768}, {"clickhouse", "", 0, 1536},
+		{"valkey", "", 1 << 30, 1536}, {"valkey", "", 100 << 20, 512},
+		{"web", "uploads", 0, 64},
+	} {
+		d, rt, a := drillSetup(t, counts)
+		a.Kind, a.Volume, a.UsedMemoryBytes = c.kind, c.volume, c.usedMemory
+		runDrill(t, d, a)
+		if len(rt.Ran) != 1 || rt.Ran[0].Spec.Memory != c.capMB<<20 || rt.Ran[0].Spec.CPU != 1 || rt.Ran[0].Spec.Labels["yawl.drill"] != "1" || rt.Ran[0].Spec.Network != "" {
+			t.Fatalf("%s %s: %+v", c.kind, c.volume, rt.Ran)
+		}
+		d, rt, a = drillSetup(t, counts)
+		a.Kind, a.Volume, a.UsedMemoryBytes = c.kind, c.volume, c.usedMemory
+		stubHost(t, roomyDisk, uint64(c.capMB+256-1)<<20)
+		res, data := runDrill(t, d, a)
+		if !res.OK || !strings.HasPrefix(data.Skipped, "memory:") || !strings.Contains(data.Skipped, fmt.Sprintf("needs %d MB", c.capMB+256)) || len(rt.Ran) != 0 {
+			t.Fatalf("%s %s: %+v %+v", c.kind, c.volume, res, data)
+		}
+	}
+}
+
+func TestDrillImagePerKind(t *testing.T) {
+	for kind, image := range map[string]string{"mysql": "mysql:8.4", "mariadb": "mariadb:11.4", "mongodb": "mongo:8.0",
+		"clickhouse": "clickhouse/clickhouse-server:25.8", "valkey": "valkey/valkey:8"} {
+		d, rt, a := drillSetup(t, counts)
+		a.Kind, a.Version = kind, 8
+		runDrill(t, d, a)
+		if len(rt.Ran) != 1 || rt.Ran[0].Spec.Image != image || len(rt.Ran[0].Spec.Mounts) != 0 || rt.Ran[0].Spec.Cmd[0] != "sh" {
+			t.Fatalf("%s: %+v", kind, rt.Ran)
+		}
+	}
+}
+
+func TestDrillUnknownKindSkipped(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	a.Kind = "cassandra"
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "kind:") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v %+v", res, data)
 	}
 }
