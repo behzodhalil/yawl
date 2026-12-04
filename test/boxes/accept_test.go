@@ -356,6 +356,107 @@ func TestBoxes(t *testing.T) {
 	}
 	t.Logf("network: handshake to a row read over WireGuard in %s", time.Since(netStart).Round(time.Second))
 
+	deployed := func(svc string) {
+		t.Helper()
+		waitFor(t, 10*time.Minute, svc+" deploy live", func() bool {
+			var ds []struct{ State, Cause string }
+			one.API(t, "GET", "/api/services/"+svc+"/deploys", nil, &ds)
+			if len(ds) > 0 && (ds[0].State == "failed" || ds[0].State == "rolled_back") {
+				t.Fatalf("%s deploy %s: %s", svc, ds[0].State, ds[0].Cause)
+			}
+			return len(ds) > 0 && ds[0].State == "live"
+		})
+	}
+	backedUp := func(svc, volume string) {
+		t.Helper()
+		var b struct{ ID string }
+		if code := one.API(t, "POST", "/api/services/"+svc+"/backups", map[string]string{"volume": volume}, &b); code != 200 {
+			t.Fatalf("%s backup %q: %d", svc, volume, code)
+		}
+		waitFor(t, 5*time.Minute, svc+" backup "+b.ID, func() bool {
+			var bs []struct{ ID, State, Cause string }
+			one.API(t, "GET", "/api/services/"+svc+"/backups", nil, &bs)
+			for _, x := range bs {
+				if x.ID == b.ID && x.State == "failed" {
+					t.Fatalf("%s backup %s failed: %s", svc, b.ID, x.Cause)
+				}
+				if x.ID == b.ID {
+					return x.State == "ok"
+				}
+			}
+			return false
+		})
+	}
+	type drillResult struct {
+		ID, State, Cause string
+		RestoreMs        int64 `json:"restore_ms"`
+		Tables           int64
+		Files            *int64
+	}
+	drilled := func(svc, volume string) (d drillResult) {
+		t.Helper()
+		var q struct{ ID string }
+		if code := one.API(t, "POST", "/api/services/"+svc+"/drills", map[string]string{"volume": volume}, &q); code != 200 || q.ID == "" {
+			t.Fatalf("%s drill %q: %d", svc, volume, code)
+		}
+		waitFor(t, 5*time.Minute, svc+" drill "+q.ID, func() bool {
+			var st struct{ Drills []drillResult }
+			one.API(t, "GET", "/api/services/"+svc+"/drills?volume="+volume, nil, &st)
+			for _, x := range st.Drills {
+				if x.ID == q.ID && x.State == "failed" {
+					t.Fatalf("%s drill %s failed: %s", svc, q.ID, x.Cause)
+				}
+				if x.ID == q.ID {
+					d = x
+					return x.State == "ok"
+				}
+			}
+			return false
+		})
+		if d.Cause != "" {
+			t.Fatalf("%s drill %s is ok with a cause: %s", svc, d.ID, d.Cause)
+		}
+		if left := strings.TrimSpace(one.Run(t, "docker ps -aq --filter label=yawl.drill=1 | wc -l", nil)); left != "0" {
+			t.Fatalf("%s drill %s left %s yawl.drill=1 containers on box one", svc, d.ID, left)
+		}
+		return d
+	}
+
+	drillStart := time.Now()
+	one.API(t, "POST", "/api/environments/acme/production/services", map[string]any{"name": "mysql", "kind": "mysql", "version": 8, "backup_at": "03:00",
+		"auto_deploy": true, "release": []string{}, "domains": []string{}, "allow": []string{}}, nil)
+	one.API(t, "POST", "/api/services/acme/production/mysql/deploys", map[string]string{}, nil)
+	deployed("acme/production/mysql")
+	const myc = "yawl-acme-production-mysql"
+	mysql := "docker exec -i " + myc + " sh -c 'MYSQL_PWD=$MYSQL_PASSWORD exec mysql -u app app'"
+	waitFor(t, 5*time.Minute, "production's MySQL", func() bool { code, _ := one.Try("echo 'SELECT 1' | " + mysql); return code == 0 })
+	one.Run(t, mysql, strings.NewReader("CREATE TABLE note (v VARCHAR(64)); INSERT INTO note VALUES ('one'), ('two'), ('three');"))
+	backedUp("acme/production/mysql", "")
+	my := drilled("acme/production/mysql", "")
+	if my.Tables < 1 {
+		t.Fatalf("the MySQL drill counted %d tables", my.Tables)
+	}
+	t.Logf("drill: MySQL restored %d tables in %dms (deploy to verdict %s)", my.Tables, my.RestoreMs, time.Since(drillStart).Round(time.Second))
+
+	volStart := time.Now()
+	one.API(t, "POST", "/api/environments/acme/production/services", map[string]any{"name": "files", "kind": "web", "repo": "file:///srv/hello", "branch": "master",
+		"port": 10000, "health_path": "/", "health_timeout": 60, "drain_timeout": 5, "auto_deploy": false, "backup_at": "03:00",
+		"volumes": []map[string]string{{"name": "data", "path": "/data"}}, "release": []string{}, "domains": []string{}, "allow": []string{}}, nil)
+	one.API(t, "POST", "/api/services/acme/production/files/deploys", map[string]string{}, nil)
+	deployed("acme/production/files")
+	const wrote = 3
+	one.Run(t, "docker exec $(docker ps -q --filter label=yawl.project=acme --filter label=yawl.env=production --filter label=yawl.service=files | head -n 1) "+
+		"sh -c 'mkdir -p /data/sub && echo one > /data/a && echo two > /data/sub/b && printf three > /data/c'", nil)
+	backedUp("acme/production/files", "data")
+	vol := drilled("acme/production/files", "data")
+	if vol.Files == nil {
+		t.Fatalf("the volume drill %s reported no files", vol.ID)
+	}
+	if *vol.Files != wrote {
+		t.Fatalf("the volume drill counted %d files, want %d", *vol.Files, wrote)
+	}
+	t.Logf("drill: volume data restored %d files in %dms (deploy to verdict %s)", *vol.Files, vol.RestoreMs, time.Since(volStart).Round(time.Second))
+
 	for _, v := range []string{a, bv, dead, crash} {
 		for _, f := range []string{"yawl-linux-" + arch, "SHA256SUMS", "SHA256SUMS.sig"} {
 			one.Put(t, "/srv/rel/v"+v+"/"+f, 0o644, release(v, f))
