@@ -33,8 +33,8 @@ func TestDrillRunNow(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 	_, b = call(t, srv, tok, "GET", "/api/services/acme/production/my/drills", "")
-	if json.Unmarshal(b, &st); st.Supported {
-		t.Fatalf("mysql supported: %s", b)
+	if json.Unmarshal(b, &st); !st.Supported || !st.Enabled {
+		t.Fatalf("mysql not supported: %s", b)
 	}
 }
 
@@ -49,7 +49,7 @@ func TestDrillSwitches(t *testing.T) {
 	if on != 0 {
 		t.Fatal("services.drill still 1")
 	}
-	if res, _ := call(t, srv, tok, "PUT", "/api/services/acme/production/my/drill", `{"enabled":true}`); res.StatusCode != 400 {
+	if res, _ := call(t, srv, tok, "PUT", "/api/services/acme/production/my/drill", `{"enabled":false}`); res.StatusCode != 200 {
 		t.Fatalf("mysql switch: %d", res.StatusCode)
 	}
 	if _, b := call(t, srv, tok, "GET", "/api/settings/drill", ""); strings.TrimSpace(string(b)) != `{"enabled":true}` {
@@ -110,7 +110,7 @@ func TestDrillRunNowDBErrorIs500(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/my/drills", ""); res.StatusCode != 400 ||
-		!strings.HasPrefix(string(b), "restore drills are for Postgres only; my is mysql") {
+		strings.TrimSpace(string(b)) != "my has not been created yet; deploy it first" {
 		t.Fatalf("mysql: %d %s", res.StatusCode, b)
 	}
 }
@@ -129,5 +129,38 @@ func TestDrillsUnreadableLastOKIs500(t *testing.T) {
 	}
 	if res, b := call(t, srv, tok, "GET", "/api/services/acme/production/db/drills", ""); res.StatusCode != 500 {
 		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+}
+
+func TestDrillVolumeParam(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", "project: acme\nenvironment: production\nserver: hel1\nservices:\n  - {name: api, kind: web, repo: \"https://x/y\", volumes: [{name: uploads, path: /u}]}\n")
+	testDB.Exec(`UPDATE services SET current_deploy_id = 'dep_1' WHERE name = 'api'`)
+	res, b := call(t, srv, tok, "POST", "/api/services/acme/production/api/drills", `{"volume":"uploads"}`)
+	var out struct{ ID string }
+	if json.Unmarshal(b, &out); res.StatusCode != 200 || !strings.HasPrefix(out.ID, "drl_") {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	var volume, backupVolume string
+	testDB.QueryRow(`SELECT d.volume, b.volume FROM drills d JOIN backups b ON b.id = d.backup_id WHERE d.id = ?`, out.ID).Scan(&volume, &backupVolume)
+	if volume != "uploads" || backupVolume != "uploads" {
+		t.Fatalf("drill on %q, backup of %q", volume, backupVolume)
+	}
+	var st DrillStatusView
+	_, b = call(t, srv, tok, "GET", "/api/services/acme/production/api/drills?volume=uploads", "")
+	if json.Unmarshal(b, &st); !st.Supported || !st.Enabled || len(st.Drills) != 1 || st.Drills[0].ID != out.ID {
+		t.Fatalf("%s", b)
+	}
+	st = DrillStatusView{}
+	_, b = call(t, srv, tok, "GET", "/api/services/acme/production/api/drills", "")
+	if json.Unmarshal(b, &st); st.Supported || len(st.Drills) != 0 {
+		t.Fatalf("no volume: %s", b)
+	}
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/api/drills", `{"volume":"nope"}`); res.StatusCode != 400 ||
+		strings.TrimSpace(string(b)) != "restore drills are for databases and backed-up volumes; api has no volume nope" {
+		t.Fatalf("unknown volume: %d %s", res.StatusCode, b)
+	}
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/api/drills", `{"volume":`); res.StatusCode != 400 {
+		t.Fatalf("bad body: %d %s", res.StatusCode, b)
 	}
 }

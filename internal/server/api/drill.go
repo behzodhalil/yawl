@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/behzodhalil/yawl/internal/server/app"
@@ -58,18 +59,19 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := h.a.St.Q
-	out := DrillStatusView{Supported: svc.Kind == "postgres", PanelEnabled: app.DrillsOn(r.Context(), q), Drills: []DrillView{}}
-	if !out.Supported {
-		writeJSON(w, out)
-		return
-	}
+	volume := r.URL.Query().Get("volume")
+	out := DrillStatusView{PanelEnabled: app.DrillsOn(r.Context(), q), Drills: []DrillView{}}
 	full, err := q.GetService(r.Context(), svc.ID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if out.Supported = app.CheckDrillTarget(full, volume) == nil; !out.Supported {
+		writeJSON(w, out)
+		return
+	}
 	out.Enabled = full.Drill == 1
-	rows, err := q.ListDrills(r.Context(), db.ListDrillsParams{ServiceID: svc.ID, Limit: drillsShown})
+	rows, err := q.ListDrills(r.Context(), db.ListDrillsParams{ServiceID: svc.ID, Volume: volume, Limit: drillsShown})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -77,17 +79,17 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 	for _, d := range rows {
 		out.Drills = append(out.Drills, drillView(d))
 	}
-	if d, err := q.LatestOKDrill(r.Context(), svc.ID); err == nil {
+	if d, err := q.LatestOKDrill(r.Context(), db.LatestOKDrillParams{ServiceID: svc.ID, Volume: volume}); err == nil {
 		v := drillView(d)
 		out.LastOK = &v
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if rpo, ok := h.a.RPO(r.Context(), svc.ID, h.a.Now()); ok {
+	if rpo, ok := h.a.RPO(r.Context(), svc.ID, volume, h.a.Now()); ok {
 		out.RPOMs = rpo.Milliseconds()
 	}
-	if rto, ok := h.a.RTO(r.Context(), svc.ID); ok {
+	if rto, ok := h.a.RTO(r.Context(), svc.ID, volume); ok {
 		out.RTOMs = rto.Milliseconds()
 	}
 	writeJSON(w, out)
@@ -98,7 +100,14 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := h.a.QueueDrill(r.Context(), svc.ID, actor(r))
+	var in struct {
+		Volume string `json:"volume"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `the body is empty or {"volume": "<name>"}`, http.StatusBadRequest)
+		return
+	}
+	id, err := h.a.QueueDrill(r.Context(), svc.ID, in.Volume, actor(r))
 	if err != nil {
 		drillError(w, err)
 		return
@@ -108,7 +117,7 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 
 func drillError(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
-	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrDrillsPostgresOnly) || errors.Is(err, app.ErrNotCreated) {
+	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrNoDrillTarget) || errors.Is(err, app.ErrNotCreated) {
 		code = http.StatusBadRequest
 	}
 	http.Error(w, err.Error(), code)

@@ -150,7 +150,12 @@ func TestBuildDrillSwitches(t *testing.T) {
 	}
 	st.Q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: "1"})
 	st.DB.Exec(`UPDATE services SET kind = 'mariadb' WHERE id = 'svc_db'`)
+	if !has() {
+		t.Fatal("MariaDB expects no drill")
+	}
+	st.DB.Exec(`UPDATE services SET drill = 0 WHERE id = 'svc_db'`)
+	st.DB.Exec(`UPDATE services SET volumes_json = '[{"name":"data","path":"/d"}]', backup_at = '03:00' WHERE id = 'svc_api'`)
 	if has() {
-		t.Fatal("MariaDB expects a drill")
+		t.Fatal("an app volume expects a drill")
 	}
 }

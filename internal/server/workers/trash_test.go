@@ -336,3 +336,21 @@ func TestPurgeRemovesDrills(t *testing.T) {
 		}
 	}
 }
+
+func TestIncidentsOfDrillTargets(t *testing.T) {
+	my := incidentsOf(trashed{ID: "svc_my", Kind: "mysql", VolumesJson: "[]", VolumesKept: "[]"}, nil)
+	web := incidentsOf(trashed{ID: "svc_w", Kind: "web", VolumesJson: `[{"name":"data","path":"/d"}]`, VolumesKept: `["old"]`}, nil)
+	for _, want := range []string{"drill:svc_my", "drill:svc_my:failed"} {
+		if !slices.Contains(my, want) {
+			t.Fatalf("%s missing: %v", want, my)
+		}
+	}
+	for _, want := range []string{"drill:svc_w:data", "drill:svc_w:data:failed", "drill:svc_w:old", "drill:svc_w:old:failed"} {
+		if !slices.Contains(web, want) {
+			t.Fatalf("%s missing: %v", want, web)
+		}
+	}
+	if slices.Contains(web, "drill:svc_w") {
+		t.Fatalf("a web service got a database drill incident: %v", web)
+	}
+}

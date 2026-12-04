@@ -11,11 +11,16 @@ import (
 )
 
 const activeDrill = `-- name: ActiveDrill :one
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE service_id = ? AND state IN ('queued', 'running') ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE service_id = ? AND volume = ? AND state IN ('queued', 'running') ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
-func (q *Queries) ActiveDrill(ctx context.Context, serviceID string) (Drill, error) {
-	row := q.db.QueryRowContext(ctx, activeDrill, serviceID)
+type ActiveDrillParams struct {
+	ServiceID string
+	Volume    string
+}
+
+func (q *Queries) ActiveDrill(ctx context.Context, arg ActiveDrillParams) (Drill, error) {
+	row := q.db.QueryRowContext(ctx, activeDrill, arg.ServiceID, arg.Volume)
 	var i Drill
 	err := row.Scan(
 		&i.ID,
@@ -30,6 +35,7 @@ func (q *Queries) ActiveDrill(ctx context.Context, serviceID string) (Drill, err
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Volume,
 	)
 	return i, err
 }
@@ -44,16 +50,17 @@ func (q *Queries) DeleteDrillsBefore(ctx context.Context, createdAt int64) error
 }
 
 const drillsSince = `-- name: DrillsSince :one
-SELECT COUNT(*) FROM drills WHERE service_id = ? AND created_at >= ?
+SELECT COUNT(*) FROM drills WHERE service_id = ? AND volume = ? AND created_at >= ?
 `
 
 type DrillsSinceParams struct {
 	ServiceID string
+	Volume    string
 	CreatedAt int64
 }
 
 func (q *Queries) DrillsSince(ctx context.Context, arg DrillsSinceParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, drillsSince, arg.ServiceID, arg.CreatedAt)
+	row := q.db.QueryRowContext(ctx, drillsSince, arg.ServiceID, arg.Volume, arg.CreatedAt)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -87,7 +94,7 @@ func (q *Queries) FinishDrill(ctx context.Context, arg FinishDrillParams) error 
 }
 
 const getDrill = `-- name: GetDrill :one
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE id = ?
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE id = ?
 `
 
 func (q *Queries) GetDrill(ctx context.Context, id string) (Drill, error) {
@@ -106,17 +113,19 @@ func (q *Queries) GetDrill(ctx context.Context, id string) (Drill, error) {
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Volume,
 	)
 	return i, err
 }
 
 const insertDrill = `-- name: InsertDrill :exec
-INSERT INTO drills (id, service_id, backup_id, server_id, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?)
+INSERT INTO drills (id, service_id, volume, backup_id, server_id, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)
 `
 
 type InsertDrillParams struct {
 	ID        string
 	ServiceID string
+	Volume    string
 	BackupID  string
 	ServerID  string
 	CreatedAt int64
@@ -127,6 +136,7 @@ func (q *Queries) InsertDrill(ctx context.Context, arg InsertDrillParams) error 
 	_, err := q.db.ExecContext(ctx, insertDrill,
 		arg.ID,
 		arg.ServiceID,
+		arg.Volume,
 		arg.BackupID,
 		arg.ServerID,
 		arg.CreatedAt,
@@ -136,11 +146,16 @@ func (q *Queries) InsertDrill(ctx context.Context, arg InsertDrillParams) error 
 }
 
 const latestDrillableBackup = `-- name: LatestDrillableBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' AND volume = '' AND drill_key != '' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' AND kind = 'dump' AND drill_key != '' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
-func (q *Queries) LatestDrillableBackup(ctx context.Context, serviceID string) (Backup, error) {
-	row := q.db.QueryRowContext(ctx, latestDrillableBackup, serviceID)
+type LatestDrillableBackupParams struct {
+	ServiceID string
+	Volume    string
+}
+
+func (q *Queries) LatestDrillableBackup(ctx context.Context, arg LatestDrillableBackupParams) (Backup, error) {
+	row := q.db.QueryRowContext(ctx, latestDrillableBackup, arg.ServiceID, arg.Volume)
 	var i Backup
 	err := row.Scan(
 		&i.ID,
@@ -163,11 +178,16 @@ func (q *Queries) LatestDrillableBackup(ctx context.Context, serviceID string) (
 }
 
 const latestOKDrill = `-- name: LatestOKDrill :one
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE service_id = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE service_id = ? AND volume = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
-func (q *Queries) LatestOKDrill(ctx context.Context, serviceID string) (Drill, error) {
-	row := q.db.QueryRowContext(ctx, latestOKDrill, serviceID)
+type LatestOKDrillParams struct {
+	ServiceID string
+	Volume    string
+}
+
+func (q *Queries) LatestOKDrill(ctx context.Context, arg LatestOKDrillParams) (Drill, error) {
+	row := q.db.QueryRowContext(ctx, latestOKDrill, arg.ServiceID, arg.Volume)
 	var i Drill
 	err := row.Scan(
 		&i.ID,
@@ -182,21 +202,23 @@ func (q *Queries) LatestOKDrill(ctx context.Context, serviceID string) (Drill, e
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Volume,
 	)
 	return i, err
 }
 
 const listDrills = `-- name: ListDrills :many
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE service_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE service_id = ? AND volume = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
 type ListDrillsParams struct {
 	ServiceID string
+	Volume    string
 	Limit     int64
 }
 
 func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]Drill, error) {
-	rows, err := q.db.QueryContext(ctx, listDrills, arg.ServiceID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listDrills, arg.ServiceID, arg.Volume, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +239,7 @@ func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]Drill
 			&i.FinishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Volume,
 		); err != nil {
 			return nil, err
 		}
@@ -232,7 +255,7 @@ func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]Drill
 }
 
 const queuedDrills = `-- name: QueuedDrills :many
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE state = 'queued' ORDER BY created_at, id
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE state = 'queued' ORDER BY created_at, id
 `
 
 func (q *Queries) QueuedDrills(ctx context.Context) ([]Drill, error) {
@@ -257,6 +280,7 @@ func (q *Queries) QueuedDrills(ctx context.Context) ([]Drill, error) {
 			&i.FinishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Volume,
 		); err != nil {
 			return nil, err
 		}
@@ -272,7 +296,7 @@ func (q *Queries) QueuedDrills(ctx context.Context) ([]Drill, error) {
 }
 
 const runningDrills = `-- name: RunningDrills :many
-SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE state = 'running'
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE state = 'running'
 `
 
 func (q *Queries) RunningDrills(ctx context.Context) ([]Drill, error) {
@@ -297,6 +321,7 @@ func (q *Queries) RunningDrills(ctx context.Context) ([]Drill, error) {
 			&i.FinishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Volume,
 		); err != nil {
 			return nil, err
 		}

@@ -144,6 +144,7 @@ type Drill struct {
 	FinishedAt sql.NullInt64
 	CreatedAt  int64
 	UpdatedAt  int64
+	Volume     string
 }
 
 type EnvMove struct {

@@ -199,12 +199,16 @@ func (w *Watcher) backups(ctx context.Context, c watch.Client, url string) {
 }
 
 func (w *Watcher) drills(ctx context.Context, c watch.Client, url string) {
-	dbs, err := app.DrilledDatabases(ctx, w.St.Q)
+	targets, err := app.DrillTargets(ctx, w.St.Q)
 	if err != nil {
 		return
 	}
-	for _, d := range dbs {
-		ok, err := w.St.Q.LatestOKDrill(ctx, d.ID)
+	for _, t := range targets {
+		if t.Volume != "" {
+			continue
+		}
+		d := t.Svc
+		ok, err := w.St.Q.LatestOKDrill(ctx, db.LatestOKDrillParams{ServiceID: d.ID})
 		if err != nil || !ok.FinishedAt.Valid {
 			continue
 		}

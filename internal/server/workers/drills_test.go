@@ -116,7 +116,7 @@ func TestJudge(t *testing.T) {
 			map[string]int64{order: 7, dotted: 2, "public.Order": 1, "public.a.b": 3}, "ok", ""},
 		{"missing", &proto.DBStats{Tables: map[string]int64{"public.a": 5, "public.b": 1}}, map[string]int64{"public.a": 5}, "failed", "public.b is missing"},
 	} {
-		if state, cause := judge(c.base, c.rows); state != c.state || cause != c.cause {
+		if state, cause := judge("postgres", "", c.base, c.rows); state != c.state || cause != c.cause {
 			t.Errorf("%s: %q %q, want %q %q", c.name, state, cause, c.state, c.cause)
 		}
 	}
@@ -212,7 +212,7 @@ func TestDrillQueueErrorSkipsOnlyThatService(t *testing.T) {
 func TestDrillUnreadableServiceSkipsItsRow(t *testing.T) {
 	d, st, gw, _ := drillWorld(t)
 	secondDB(t, st)
-	exec(t, st, `UPDATE services SET kind = 'mysql', drill = 'broken' WHERE id = 'svc_db2'`)
+	exec(t, st, `UPDATE services SET kind = 'web', drill = 'broken' WHERE id = 'svc_db2'`)
 	drillableBackup(t, st, "svc_db", "bak_1", 1)
 	queueDrill(t, st, "drl_broken", "svc_db2", "bak_1", "srv_2")
 	queueDrill(t, st, "drl_1", "svc_db", "bak_1", "srv_1")
@@ -389,9 +389,13 @@ func TestLatestDrillableBackup(t *testing.T) {
 	drillableBackup(t, st, "svc_db", "bak_failed", 50)
 	exec(t, st, `UPDATE backups SET state = 'failed' WHERE id = 'bak_failed'`)
 	drillableBackup(t, st, "svc_db", "bak_old", 5)
-	b, err := st.Q.LatestDrillableBackup(ctx, "svc_db")
+	b, err := st.Q.LatestDrillableBackup(ctx, db.LatestDrillableBackupParams{ServiceID: "svc_db"})
 	if err != nil || b.ID != "bak_good" {
 		t.Fatalf("%+v %v", b, err)
+	}
+	b, err = st.Q.LatestDrillableBackup(ctx, db.LatestDrillableBackupParams{ServiceID: "svc_db", Volume: "data"})
+	if err != nil || b.ID != "bak_volume" {
+		t.Fatalf("volume: %+v %v", b, err)
 	}
 }
 
@@ -427,11 +431,10 @@ func TestDrillDueAfterBackup(t *testing.T) {
 	}
 }
 
-func TestNoDrillWhenOffOrNotPostgres(t *testing.T) {
+func TestNoDrillWhenOff(t *testing.T) {
 	for name, setup := range map[string]func(*store.Store){
 		"global off":  func(st *store.Store) { exec(t, st, `INSERT INTO settings (key, value) VALUES ('drill.enabled', '0')`) },
 		"service off": func(st *store.Store) { exec(t, st, `UPDATE services SET drill = 0 WHERE id = 'svc_db'`) },
-		"mysql":       func(st *store.Store) { exec(t, st, `UPDATE services SET kind = 'mysql' WHERE id = 'svc_db'`) },
 	} {
 		d, st, _, c := drillWorld(t)
 		exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, utc("2026-09-01 00:00").UnixMilli())
@@ -588,5 +591,166 @@ func TestQueuedDrillSkippedWhenSwitchedOff(t *testing.T) {
 		if r := drillRow(t, st, "drl_1"); r.State != "skipped" || r.Cause != "restore drills are off" || len(gw.sent) != 0 {
 			t.Fatalf("%s: row %+v sent %v", name, r, gw.names())
 		}
+	}
+}
+
+func TestJudgeVolumeExact(t *testing.T) {
+	base := &proto.DBStats{SizeBytes: 100, Tables: map[string]int64{"files": 4, "bytes": 100}}
+	for _, c := range []struct {
+		name         string
+		base         *proto.DBStats
+		rows         map[string]int64
+		state, cause string
+	}{
+		{"equal", base, map[string]int64{"files": 4, "bytes": 100}, "ok", ""},
+		{"one file short", base, map[string]int64{"files": 3, "bytes": 100}, "failed", "files: 3 restored, 4 at backup"},
+		{"one byte more", base, map[string]int64{"files": 4, "bytes": 101}, "failed", "bytes: 101 restored, 100 at backup"},
+		{"missing", base, map[string]int64{"files": 4}, "failed", "bytes is missing"},
+		{"empty volume", &proto.DBStats{Tables: map[string]int64{"files": 0, "bytes": 0}}, map[string]int64{"files": 0, "bytes": 0}, "ok", ""},
+		{"no baseline", nil, map[string]int64{"files": 0, "bytes": 0}, "ok", ""},
+	} {
+		if state, cause := judge("web", "data", c.base, c.rows); state != c.state || cause != c.cause {
+			t.Errorf("%s: %q %q, want %q %q", c.name, state, cause, c.state, c.cause)
+		}
+	}
+}
+
+func withVolume(t *testing.T, st *store.Store) {
+	t.Helper()
+	exec(t, st, `UPDATE services SET volumes_json = '[{"name":"data","path":"/data"},{"name":"uploads","path":"/u"}]', backup_at = '03:00', current_deploy_id = 'dep_x' WHERE id = 'svc_1'`)
+}
+
+func volumeBackup(t *testing.T, st *store.Store, id, volume string, at int64) {
+	t.Helper()
+	drillableBackup(t, st, "svc_1", id, at)
+	exec(t, st, `UPDATE backups SET volume = ?, stats_json = '{"size":100,"tables":{"files":4,"bytes":100}}' WHERE id = ?`, volume, id)
+}
+
+func TestVolumeDrillJudgedExactly(t *testing.T) {
+	d, st, gw, c := drillWorld(t)
+	must(t, st.Q.SetSetting(context.Background(), db.SetSettingParams{Key: "watch.url", Value: "https://watch.example"}))
+	withVolume(t, st)
+	volumeBackup(t, st, "bak_v", "data", 1)
+	must(t, st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: "drl_v", ServiceID: "svc_1", Volume: "data", BackupID: "bak_v", ServerID: "srv_1", CreatedAt: c.t.UnixMilli(), UpdatedAt: 1}))
+	gw.data = proto.DrillData{RestoreMs: 50, Rows: map[string]int64{"files": 3, "bytes": 100}}
+	tick(t, d)
+	var a proto.DrillArgs
+	must(t, json.Unmarshal(gw.sent[0].Args, &a))
+	if a.Kind != "web" || a.Volume != "data" || a.Name != "api" || a.DBSizeBytes != 100 || a.Key != "yawl/acme/bak_v.dump.age" {
+		t.Fatalf("args %+v", a)
+	}
+	if r := drillRow(t, st, "drl_v"); r.State != "failed" || r.Cause != "files: 3 restored, 4 at backup" || r.Volume != "data" {
+		t.Fatalf("row %+v", r)
+	}
+	rows := outboxRows(t, st)
+	if len(rows) != 1 || rows[0].Incident != "drill:svc_1:data:failed" || rows[0].Body != "api volume data restore drill failed: files: 3 restored, 4 at backup" {
+		t.Fatalf("outbox %+v", rows)
+	}
+	gw.data = proto.DrillData{RestoreMs: 50, Rows: map[string]int64{"files": 4, "bytes": 100}}
+	must(t, st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: "drl_v2", ServiceID: "svc_1", Volume: "data", BackupID: "bak_v", ServerID: "srv_1", CreatedAt: c.t.UnixMilli(), UpdatedAt: 2}))
+	tick(t, d)
+	closed := map[string]bool{}
+	for _, r := range outboxRows(t, st)[1:] {
+		closed[r.Incident] = r.Action == "close"
+	}
+	if drillRow(t, st, "drl_v2").State != "ok" || !closed["drill:svc_1:data:failed"] || !closed["drill:svc_1:data"] || len(closed) != 2 {
+		t.Fatalf("closed %v", closed)
+	}
+}
+
+func TestDrillScheduledPerTarget(t *testing.T) {
+	d, st, gw, c := drillWorld(t)
+	gw.down = map[string]bool{"srv_1": true}
+	withVolume(t, st)
+	exec(t, st, `UPDATE services SET backup_at = '02:00'`)
+	at := utc("2026-10-24 02:10").UnixMilli()
+	drillableBackup(t, st, "svc_db", "bak_db", at)
+	volumeBackup(t, st, "bak_data", "data", at)
+	volumeBackup(t, st, "bak_up", "uploads", at)
+	c.t = utc("2026-10-24 02:59")
+	tick(t, d)
+	c.t = utc("2026-10-24 03:00")
+	tick(t, d)
+	got := map[string]string{}
+	for _, r := range append(drills(t, st), volumeDrills(t, st)...) {
+		got[r.ServiceID+"/"+r.Volume] = r.State + " " + r.BackupID
+	}
+	want := map[string]string{"svc_db/": "queued bak_db", "svc_1/data": "queued bak_data", "svc_1/uploads": "queued bak_up"}
+	if len(got) != len(want) || got["svc_db/"] != want["svc_db/"] || got["svc_1/data"] != want["svc_1/data"] || got["svc_1/uploads"] != want["svc_1/uploads"] {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func volumeDrills(t *testing.T, st *store.Store) []db.Drill {
+	t.Helper()
+	var out []db.Drill
+	for _, v := range []string{"data", "uploads"} {
+		rows, err := st.Q.ListDrills(context.Background(), db.ListDrillsParams{ServiceID: "svc_1", Volume: v, Limit: 100})
+		must(t, err)
+		out = append(out, rows...)
+	}
+	return out
+}
+
+func TestDrillMixedFleetOldAgent(t *testing.T) {
+	d, st, gw, c := drillWorld(t)
+	ctx := context.Background()
+	_, err := st.Q.UpsertService(ctx, db.UpsertServiceParams{ID: "svc_my", EnvironmentID: "env_1", Name: "acme-my", Kind: "mysql", Version: 8, BackupAt: "03:00", CreatedAt: 1, UpdatedAt: 1})
+	must(t, err)
+	drillableBackup(t, st, "svc_db", "bak_pg", utc("2026-10-24 02:10").UnixMilli())
+	drillableBackup(t, st, "svc_my", "bak_my", utc("2026-10-24 02:10").UnixMilli())
+	exec(t, st, `UPDATE backups SET drill_key = '', stats_json = '' WHERE id = 'bak_my'`)
+	c.t = utc("2026-10-24 04:00")
+	tick(t, d)
+	my, err := st.Q.ListDrills(ctx, db.ListDrillsParams{ServiceID: "svc_my", Limit: 10})
+	must(t, err)
+	if len(my) != 1 || my[0].State != "skipped" || my[0].Cause != "no backup has a drill key yet; it comes with the next backup (update the agent on hel1 if this lasts)" {
+		t.Fatalf("mysql drills %+v", my)
+	}
+	if len(gw.sent) != 1 || gw.sent[0].Key != "drill:"+drills(t, st)[0].ID {
+		t.Fatalf("sent %v", gw.names())
+	}
+	var a proto.DrillArgs
+	must(t, json.Unmarshal(gw.sent[0].Args, &a))
+	if a.Kind != "postgres" || a.Volume != "" {
+		t.Fatalf("args %+v", a)
+	}
+	if rows := outboxRows(t, st); len(rows) != 0 {
+		t.Fatalf("outbox %+v", rows)
+	}
+}
+
+func TestDrillMissedPerTarget(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	withVolume(t, st)
+	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
+	exec(t, st, `UPDATE services SET created_at = ?`, c.t.Add(-9*24*time.Hour).UnixMilli())
+	volumeBackup(t, st, "bak_up", "uploads", 1)
+	must(t, st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: "drl_up", ServiceID: "svc_1", Volume: "uploads", BackupID: "bak_up", ServerID: "srv_1", CreatedAt: c.t.Add(-time.Hour).UnixMilli(), UpdatedAt: 1}))
+	must(t, st.Q.FinishDrill(context.Background(), db.FinishDrillParams{State: "ok", FinishedAt: sqlNull(c.t.Add(-time.Hour).UnixMilli()), UpdatedAt: 1, ID: "drl_up"}))
+	tick(t, d)
+	opened := map[string]string{}
+	for _, r := range outboxRows(t, st) {
+		if r.Action == "open" {
+			opened[r.Incident] = r.Body
+		}
+	}
+	want := map[string]string{
+		"drill:svc_db":     "acme-db: no restore drill has passed in 8 days (last: never).",
+		"drill:svc_1:data": "api volume data: no restore drill has passed in 8 days (last: never).",
+	}
+	if len(opened) != 2 || opened["drill:svc_db"] != want["drill:svc_db"] || opened["drill:svc_1:data"] != want["drill:svc_1:data"] {
+		t.Fatalf("opened %v", opened)
+	}
+	c.t = c.t.Add(time.Minute)
+	tick(t, d)
+	n := 0
+	for _, r := range outboxRows(t, st) {
+		if r.Action == "open" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d opens after a second tick", n)
 	}
 }

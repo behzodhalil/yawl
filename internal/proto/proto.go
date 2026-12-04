@@ -273,6 +273,7 @@ type BackupVolumeArgs struct {
 	Storage                     Storage
 	Key                         string
 	RecoveryPubkey              string
+	Drill                       bool `json:",omitempty"`
 }
 
 type RestoreVolumeArgs struct {
@@ -454,8 +455,9 @@ type BackupArgs struct {
 }
 
 type DBStats struct {
-	SizeBytes int64            `json:"size"`
-	Tables    map[string]int64 `json:"tables"`
+	SizeBytes  int64            `json:"size"`
+	Tables     map[string]int64 `json:"tables"`
+	UsedMemory int64            `json:"used_memory,omitempty"`
 }
 
 type BackupData struct {
@@ -466,6 +468,7 @@ type BackupData struct {
 }
 
 type DrillArgs struct {
+	Kind, Volume          string
 	Project, Env, Name    string
 	Version               int
 	Storage               Storage

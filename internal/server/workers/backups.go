@@ -177,9 +177,10 @@ func (b *Backups) run(ctx context.Context, r db.Backup) error {
 		return b.fail(ctx, r, "no recovery key yet; run yawl recovery-key init first")
 	}
 	var cmd proto.Command
+	drill := r.Kind == "dump" && svc.Drill == 1 && app.DrillsOn(ctx, b.St.Q)
 	if r.Volume != "" {
 		cmd, err = proto.NewCommand("backup:"+r.ID, proto.CmdBackupVolume, proto.BackupVolumeArgs{Project: svc.Project, Env: svc.Env, Service: svc.Name,
-			Name: r.Volume, Storage: storage, Key: r.ObjectKey, RecoveryPubkey: rec})
+			Name: r.Volume, Storage: storage, Key: r.ObjectKey, RecoveryPubkey: rec, Drill: drill})
 	} else {
 		pw, perr := app.DatabaseVar(ctx, b.St.Q, svc.EnvironmentID, svc.ID, "PASSWORD")
 		if perr != nil {
@@ -187,7 +188,7 @@ func (b *Backups) run(ctx context.Context, r db.Backup) error {
 		}
 		cmd, err = proto.NewCommand("backup:"+r.ID, proto.CmdBackup, proto.BackupArgs{Kind: svc.Kind, Project: svc.Project, Env: svc.Env, Name: svc.Name,
 			Version: int(svc.Version), Password: pw, Storage: storage, Key: r.ObjectKey, RecoveryPubkey: rec, Base: r.Kind == "base",
-			Drill: svc.Kind == "postgres" && r.Kind == "dump" && svc.Drill == 1 && app.DrillsOn(ctx, b.St.Q)})
+			Drill: drill})
 	}
 	if err != nil {
 		return err

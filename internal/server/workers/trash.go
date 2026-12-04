@@ -311,15 +311,12 @@ func incidentsOf(s trashed, copies []db.StorageCopy) []string {
 		out = append(out, "backup:"+s.ID)
 		backed = append(backed, "")
 	}
-	if s.Kind == "postgres" {
-		out = append(out, "drill:"+s.ID, "drill:"+s.ID+":failed")
-	}
 	for _, v := range app.AllVolumes(s.VolumesJson, s.VolumesKept) {
 		out = append(out, "backup:"+s.ID+":"+v)
 		backed = append(backed, v)
 	}
 	for _, v := range backed {
-		out = append(out, failedKey(s.ID, v))
+		out = append(out, failedKey(s.ID, v), app.DrillIncident(s.ID, v), app.DrillIncident(s.ID, v)+":failed")
 		for _, c := range copies {
 			out = append(out, app.CopyIncident(s.ID, v, c.Name))
 		}

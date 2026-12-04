@@ -244,22 +244,22 @@ func BackupCopyFailed(label, volume, copy, cause, text string) notify.Message {
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 
-func DrillFailed(label, cause, text string) notify.Message {
+func DrillFailed(label, volume, cause, text string) notify.Message {
 	m := svc(label, fail, "Restore drill failed", "Failed", envWord(label)+" restore drill failed", text).
-		AddCode("Service", label).AddCode("Error", firstLine(cause)).
+		AddCode("Service", label).AddCode("Volume", volume).AddCode("Error", firstLine(cause)).
 		Then("Check the error: a restore drill of a backup failed.")
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 
-func DrillOK(label, text string) notify.Message {
+func DrillOK(label, volume, text string) notify.Message {
 	m := svc(label, ok, "Restore drill passed", "Completed", envWord(label)+" restore drill passed again", text).
-		AddCode("Service", label)
+		AddCode("Service", label).AddCode("Volume", volume)
 	return open(m, "Backups", SvcPath(label, "backups"))
 }
 
-func DrillMissed(label, limit, lastGood, text string) notify.Message {
+func DrillMissed(label, volume, limit, lastGood, text string) notify.Message {
 	m := svc(label, fail, "Restore drill missed", "Failed", envWord(label)+" restore drill missed", text).
-		AddCode("Service", label).Add("Value", "no restore drill passed in "+limit+" (limit "+limit+")").Add("Last good", lastGood).
+		AddCode("Service", label).AddCode("Volume", volume).Add("Value", "no restore drill passed in "+limit+" (limit "+limit+")").Add("Last good", lastGood).
 		Then("Check the drill history on the Backups tab and run one by hand.")
 	return open(m, "Backups", SvcPath(label, "backups"))
 }

@@ -436,17 +436,14 @@ func TestBackupNoDrillWhenOff(t *testing.T) {
 		"service off": func(t *testing.T, st *store.Store, a *app.App) {
 			st.DB.Exec(`UPDATE services SET drill = 0 WHERE id = 'svc_db'`)
 		},
-		"mysql": func(t *testing.T, st *store.Store, a *app.App) {
-			st.DB.Exec(`UPDATE services SET kind = 'mysql' WHERE id = 'svc_db'`)
-		},
 		"base": func(t *testing.T, st *store.Store, a *app.App) {
 			st.DB.Exec(`UPDATE services SET backup_at = '23:59' WHERE id = 'svc_db'`)
 			if _, err := a.BaseBackup(context.Background(), "svc_db", "manual"); err != nil {
 				t.Fatal(err)
 			}
 		},
-		"volume": func(t *testing.T, st *store.Store, a *app.App) {
-			st.DB.Exec(`UPDATE services SET backup_at = '23:59' WHERE id = 'svc_db'`)
+		"volume, service off": func(t *testing.T, st *store.Store, a *app.App) {
+			st.DB.Exec(`UPDATE services SET backup_at = '23:59', drill = 0 WHERE id = 'svc_db'`)
 			st.Q.InsertBackup(context.Background(), db.InsertBackupParams{ID: "bak_vol", ServiceID: "svc_db", ObjectKey: "k", Volume: "data", CreatedAt: 1, UpdatedAt: 1})
 		},
 	}
@@ -461,12 +458,44 @@ func TestBackupNoDrillWhenOff(t *testing.T) {
 			if len(gw.sent) == 0 {
 				t.Fatal("nothing sent")
 			}
-			if gw.sent[0].Name == proto.CmdBackup && sentBackupArgs(gw).Drill {
+			if gw.sent[0].Name == proto.CmdBackup && sentBackupArgs(gw).Drill || gw.sent[0].Name == proto.CmdBackupVolume && sentVolumeArgs(gw).Drill {
 				t.Fatal("Drill asked")
 			}
 			if rows := backupRows(t, st); len(rows) > 0 && rows[0].DrillKey != "" {
 				t.Fatalf("drill key stored: %+v", rows[0])
 			}
 		})
+	}
+}
+
+func sentVolumeArgs(gw *fakeSender) proto.BackupVolumeArgs {
+	var a proto.BackupVolumeArgs
+	json.Unmarshal(gw.sent[0].Args, &a)
+	return a
+}
+
+func TestBackupAsksForDrillEveryKind(t *testing.T) {
+	for _, kind := range []string{"mysql", "mariadb", "mongodb", "clickhouse", "valkey"} {
+		b, st, gw, c := backupWorld(t, true)
+		st.DB.Exec(`UPDATE services SET kind = ?, backup = 1 WHERE id = 'svc_db'`, kind)
+		c.t = utc("2026-10-24 03:00")
+		b.Tick(context.Background())
+		if a := sentBackupArgs(gw); !a.Drill || a.Kind != kind {
+			t.Fatalf("%s: args %+v", kind, a)
+		}
+		if r := backupRows(t, st)[0]; r.DrillKey != "ab12cd34" {
+			t.Fatalf("%s: row %+v", kind, r)
+		}
+	}
+	b, st, gw, c := backupWorld(t, true)
+	st.DB.Exec(`UPDATE services SET backup_at = '23:59' WHERE id = 'svc_db'`)
+	st.Q.InsertBackup(context.Background(), db.InsertBackupParams{ID: "bak_vol", ServiceID: "svc_db", ObjectKey: "k", Volume: "data", CreatedAt: 1, UpdatedAt: 1})
+	c.t = utc("2026-10-24 03:00")
+	b.Tick(context.Background())
+	if gw.sent[0].Name != proto.CmdBackupVolume || !sentVolumeArgs(gw).Drill {
+		t.Fatalf("volume: %s %s", gw.sent[0].Name, gw.sent[0].Args)
+	}
+	if r := backupRows(t, st)[0]; r.DrillKey != "ab12cd34" || r.StatsJson != `{"size":100,"tables":{"bytes":100,"files":4}}` {
+		t.Fatalf("volume row %+v", r)
 	}
 }
