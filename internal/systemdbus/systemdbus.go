@@ -51,6 +51,13 @@ func uint32Property(v dbus.Variant) (uint32, error) {
 	return n, nil
 }
 
+func wrap(method, unit string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("systemd %s %s: %w", method, unit, err)
+}
+
 func (b Bus) call(ctx context.Context, f func(*dbus.Conn) error) error {
 	connect := b.Connect
 	if connect == nil {
@@ -67,7 +74,10 @@ func (b Bus) call(ctx context.Context, f func(*dbus.Conn) error) error {
 }
 
 func (b Bus) Available(ctx context.Context) bool {
-	return b.call(ctx, func(*dbus.Conn) error { return nil }) == nil
+	return b.call(ctx, func(c *dbus.Conn) error {
+		var v dbus.Variant
+		return c.Object(dest, managerPath).CallWithContext(ctx, propsGet, 0, manager, "Version").Store(&v)
+	}) == nil
 }
 
 func (b Bus) StartTransient(ctx context.Context, name string, argv []string) error {
@@ -76,14 +86,14 @@ func (b Bus) StartTransient(ctx context.Context, name string, argv []string) err
 	}
 	return b.call(ctx, func(c *dbus.Conn) error {
 		var job dbus.ObjectPath
-		return c.Object(dest, managerPath).CallWithContext(ctx, manager+".StartTransientUnit", 0, name, "fail", transientProps(argv), []auxUnit{}).Store(&job)
+		return wrap("StartTransientUnit", name, c.Object(dest, managerPath).CallWithContext(ctx, manager+".StartTransientUnit", 0, name, "fail", transientProps(argv), []auxUnit{}).Store(&job))
 	})
 }
 
 func (b Bus) Restart(ctx context.Context, unit string) error {
 	return b.call(ctx, func(c *dbus.Conn) error {
 		var job dbus.ObjectPath
-		return c.Object(dest, managerPath).CallWithContext(ctx, manager+".RestartUnit", 0, unit, "replace").Store(&job)
+		return wrap("RestartUnit", unit, c.Object(dest, managerPath).CallWithContext(ctx, manager+".RestartUnit", 0, unit, "replace").Store(&job))
 	})
 }
 
@@ -91,12 +101,12 @@ func (b Bus) Service(ctx context.Context, unit string) (mainPID uint32, restarts
 	err = b.call(ctx, func(c *dbus.Conn) error {
 		var path dbus.ObjectPath
 		if err := c.Object(dest, managerPath).CallWithContext(ctx, manager+".LoadUnit", 0, unit).Store(&path); err != nil {
-			return err
+			return wrap("LoadUnit", unit, err)
 		}
 		get := func(name string) (uint32, error) {
 			var v dbus.Variant
 			if err := c.Object(dest, path).CallWithContext(ctx, propsGet, 0, serviceIface, name).Store(&v); err != nil {
-				return 0, err
+				return 0, wrap("Get "+name, unit, err)
 			}
 			return uint32Property(v)
 		}

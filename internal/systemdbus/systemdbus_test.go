@@ -55,3 +55,13 @@ func TestUint32Property(t *testing.T) {
 		t.Fatal("wrong type accepted")
 	}
 }
+
+func TestConnectErrorsPropagate(t *testing.T) {
+	b := Bus{Connect: func(context.Context) (*dbus.Conn, error) { return nil, errors.New("no bus") }}
+	if err := b.StartTransient(context.Background(), "n", []string{"/bin/true"}); err == nil {
+		t.Fatal("StartTransient without bus succeeded")
+	}
+	if _, _, err := b.Service(context.Background(), "x.service"); err == nil {
+		t.Fatal("Service without bus succeeded")
+	}
+}
