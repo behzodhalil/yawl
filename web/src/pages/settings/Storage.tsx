@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, LayerCard, SensitiveInput, Table } from "@cloudflare/kumo";
+import { Button, LayerCard, SensitiveInput, Switch, Table } from "@cloudflare/kumo";
 import { api } from "../../api";
 import { Callout, Confirm, Field, Loading, TestConnection, errText, useBusy, useLoad, Input, Card, notify } from "../../ui";
 
@@ -64,6 +64,27 @@ function Copies({ copies, reload }: { copies: Copy[]; reload: () => void }) {
   );
 }
 
+function DrillSwitch() {
+  const cur = useLoad<{ enabled: boolean }>("/api/settings/drill");
+  const me = useLoad<{ role: string }>("/api/me");
+  const [err, setErr] = useState("");
+  const [busy, run] = useBusy();
+  if (!cur.data || me.data?.role !== "admin") return null;
+  const enabled = cur.data.enabled;
+  return (
+    <Card title="Restore drill" className="max-w-[var(--w-form)]">
+      <div className="flex flex-col gap-3">
+        <p className="text-kumo-subtle">An hour after each backup, the newest one is restored into a scratch database on the server and checked, then thrown away.</p>
+        <Switch label="Nightly restore drill" checked={enabled} disabled={busy} onClick={() => run(async () => {
+          setErr("");
+          try { await api("PUT", "/api/settings/drill", { enabled: !enabled }); cur.reload(); } catch (e) { setErr(errText(e)); }
+        })} />
+        {err && <Callout tone="bad">{err}</Callout>}
+      </div>
+    </Card>
+  );
+}
+
 export function Storage() {
   const cur = useLoad<St>("/api/settings/storage");
   const [f, setF] = useState({ endpoint: "", bucket: "", region: "", access_key: "", secret_key: "" });
@@ -113,6 +134,7 @@ export function Storage() {
       </form>
     </Card>
     <Copies copies={cur.data.copies ?? []} reload={cur.reload} />
+    <DrillSwitch />
     </div>
   );
 }

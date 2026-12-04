@@ -35,6 +35,9 @@ func every() map[string]notify.Message {
 		"backup.recovered":       BackupOK("acme/production/postgres", "data", "x"),
 		"backup.missed":          BackupMissed("acme/production/postgres", "", "never", true, "x"),
 		"backup.copy_failed":     BackupCopyFailed(l, "", "r2-eu", "403 Forbidden", "x"),
+		"drill.failed":           DrillFailed("acme/production/postgres", "public.users came back empty (about 42 rows at backup)", "x"),
+		"drill.recovered":        DrillOK("acme/production/postgres", "x"),
+		"drill.missed":           DrillMissed("acme/production/postgres", "8 days", "never", "x"),
 		"panel.backup.failed":    PanelBackupFailed("access denied", "never", "x"),
 		"panel.backup.missed":    PanelBackupMissed("Nov 3, 04:00 UTC+5", "x"),
 		"panel.backup.recovered": PanelBackupOK("x"),
@@ -125,5 +128,12 @@ func TestDatabaseLinks(t *testing.T) {
 		if len(m.Links) != 1 || m.Links[0].Label != "Open service" {
 			t.Fatalf("%s: links %v", m.Head, m.Links)
 		}
+	}
+}
+
+func TestDrillFailedNamesAnyDrilledBackup(t *testing.T) {
+	m := DrillFailed("acme/production/postgres", "dump is corrupt", "x")
+	if m.Next != "Check the error: a restore drill of a backup failed." {
+		t.Fatalf("next %q", m.Next)
 	}
 }

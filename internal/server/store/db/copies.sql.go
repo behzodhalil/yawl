@@ -10,7 +10,7 @@ import (
 )
 
 const backupsMissingCopy = `-- name: BackupsMissingCopy :many
-SELECT b.id, b.service_id, b.object_key, b.state, b.size, b.sha256, b.cause, b.started_at, b.finished_at, b.created_at, b.updated_at, b.volume, b.kind FROM backups b JOIN services s ON s.id = b.service_id
+SELECT b.id, b.service_id, b.object_key, b.state, b.size, b.sha256, b.cause, b.started_at, b.finished_at, b.created_at, b.updated_at, b.volume, b.kind, b.drill_key, b.stats_json FROM backups b JOIN services s ON s.id = b.service_id
 WHERE b.state = 'ok' AND b.kind <> 'base' AND s.deleted_at IS NULL
   AND b.created_at = (SELECT MAX(x.created_at) FROM backups x WHERE x.service_id = b.service_id AND x.volume = b.volume AND x.state = 'ok' AND x.kind <> 'base')
   AND EXISTS (SELECT 1 FROM storage_copies c WHERE NOT EXISTS (SELECT 1 FROM backup_copies k WHERE k.backup_id = b.id AND k.copy = c.name))
@@ -39,6 +39,8 @@ func (q *Queries) BackupsMissingCopy(ctx context.Context) ([]Backup, error) {
 			&i.UpdatedAt,
 			&i.Volume,
 			&i.Kind,
+			&i.DrillKey,
+			&i.StatsJson,
 		); err != nil {
 			return nil, err
 		}

@@ -18,6 +18,7 @@ const (
 	ExpectPanel     ExpectKind = "panel"
 	ExpectHeartbeat ExpectKind = "heartbeat"
 	ExpectBackup    ExpectKind = "backup"
+	ExpectDrill     ExpectKind = "drill"
 	ExpectCron      ExpectKind = "cron"
 )
 
@@ -94,6 +95,14 @@ func Build(ctx context.Context, q *db.Queries) ([]Expectation, error) {
 	for _, d := range dbs {
 		out = append(out, Expectation{ID: "backup:" + d.ID, Kind: ExpectBackup, Subject: "backup:" + d.ID,
 			Label: d.Project + "/" + d.Env + "/" + d.Name + " backups", Server: d.ServerID, Project: d.Project})
+	}
+	drilled, err := app.DrilledDatabases(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range drilled {
+		out = append(out, Expectation{ID: "drill:" + d.ID, Kind: ExpectDrill, Subject: "drill:" + d.ID,
+			Label: d.Project + "/" + d.Env + "/" + d.Name + " restore drills", Server: d.ServerID, Project: d.Project})
 	}
 	crons, err := app.LiveCrons(ctx, q)
 	if err != nil {

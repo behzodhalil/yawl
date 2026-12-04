@@ -42,6 +42,7 @@ type Dispatcher struct {
 	Get         Getter
 	Clock       Clock
 	DBDir       string
+	DrillDir    string
 	WatchFile   string
 	CronFile    string
 	St          *state.State
@@ -167,6 +168,13 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 			return bad(err)
 		}
 		return d.restore(ctx, a)
+
+	case proto.CmdDrill:
+		var a proto.DrillArgs
+		if err := json.Unmarshal(c.Args, &a); err != nil {
+			return bad(err)
+		}
+		return d.drill(ctx, a)
 
 	case proto.CmdTailscaleUp:
 		var a proto.TailscaleUpArgs

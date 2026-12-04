@@ -61,6 +61,8 @@ UPDATE services SET stopped = 1 WHERE id = ?;
 DELETE FROM domains WHERE service_id = ?;
 -- name: PurgeServiceVars :exec
 DELETE FROM env_vars WHERE service_id = ?;
+-- name: PurgeServiceDrills :exec
+DELETE FROM drills WHERE service_id = ?;
 -- name: PurgeServiceBackups :exec
 DELETE FROM backups WHERE service_id = ?;
 -- name: PurgeServiceSteps :exec

@@ -149,6 +149,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/status", h.status)
 	h.routesEnv(mux)
 	h.routesDB(mux)
+	h.routesDrill(mux)
 	h.routesViews(mux)
 	h.routesForms(mux)
 	h.routesMove(mux)

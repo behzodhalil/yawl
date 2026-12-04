@@ -275,15 +275,16 @@ func (w *Trash) purge(ctx context.Context, s trashed) error {
 	label := s.Project + "/" + s.Env + "/" + s.Name
 	now := w.Now().UnixMilli()
 	return w.St.Tx(ctx, func(q *db.Queries) error {
-		for _, f := range []func(context.Context, string) error{q.PurgeServiceDomains, q.PurgeServiceVars, q.PurgeServiceBackupCopies, q.PurgeServiceBackups, q.PurgeServiceWALBatches, q.DeleteShares,
+		for _, f := range []func(context.Context, string) error{q.PurgeServiceDomains, q.PurgeServiceVars, q.PurgeServiceBackupCopies, q.PurgeServiceDrills, q.PurgeServiceBackups, q.PurgeServiceWALBatches, q.DeleteShares,
 			q.PurgeServiceImports, q.PurgeServiceAnalyticsHours, q.PurgeServiceAnalyticsDays, q.PurgeServiceAnalyticsTop,
 			q.ClearCurrentDeploy, q.PurgeServiceSteps, q.PurgeServiceDeploys, q.PurgeServiceMinutes, q.PurgeServiceHours, q.PurgeService} {
 			if err := f(ctx, s.ID); err != nil {
 				return err
 			}
 		}
-		q.DeleteSettingKey(ctx, "trash.waiting."+s.ID)
-		q.DeleteSettingKey(ctx, "cron.scheduled."+s.ID)
+		for _, k := range []string{"trash.waiting.", "cron.scheduled.", "drill.on_at.", "watch.drill."} {
+			q.DeleteSettingKey(ctx, k+s.ID)
+		}
 		cps, err := q.ListStorageCopies(ctx)
 		if err != nil {
 			return err
@@ -309,6 +310,9 @@ func incidentsOf(s trashed, copies []db.StorageCopy) []string {
 	if spec.IsDatabase(spec.Kind(s.Kind)) {
 		out = append(out, "backup:"+s.ID)
 		backed = append(backed, "")
+	}
+	if s.Kind == "postgres" {
+		out = append(out, "drill:"+s.ID, "drill:"+s.ID+":failed")
 	}
 	for _, v := range app.AllVolumes(s.VolumesJson, s.VolumesKept) {
 		out = append(out, "backup:"+s.ID+":"+v)

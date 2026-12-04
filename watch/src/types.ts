@@ -8,7 +8,7 @@ export interface Env {
   RELAY_KEY?: string;
 }
 
-export type Kind = "url" | "server" | "panel" | "heartbeat" | "backup" | "cron";
+export type Kind = "url" | "server" | "panel" | "heartbeat" | "backup" | "drill" | "cron";
 
 export interface Expectation {
   id: string;

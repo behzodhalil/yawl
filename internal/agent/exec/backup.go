@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/behzodhalil/yawl/internal/agent/backup"
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
 	"github.com/behzodhalil/yawl/internal/proto"
@@ -33,6 +35,8 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 	_, volume, network, image := dbNames(a.Kind, a.Project, a.Env, a.Name, a.Version)
 	var size int64
 	var sum string
+	var drillKey string
+	var stats *proto.DBStats
 	if a.Base && isPostgres(a.Kind) {
 		// -X none: fetching the WAL fails once a busy database recycles it mid backup
 		spec := runtime.ContainerSpec{Image: image, Network: network, Env: []string{"PGPASSWORD=" + string(pw)},
@@ -42,7 +46,11 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 		size, sum, err = backup.DumpSpec(ctx, d.rt, clientSpec(e, image, network, a.Name, string(pw), e.dump(a.Name)), rec, target(a.Storage), a.Key)
 	} else if isPostgres(a.Kind) {
 		db := backup.DB{Image: image, Network: network, Host: a.Name, Password: string(pw)}
-		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key)
+		var extra []age.Recipient
+		if a.Drill {
+			extra, drillKey, stats = d.drillExtras(ctx, db)
+		}
+		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
 	} else {
 		resume, cause := d.pauseRewrites(ctx, image, network, a.Name, string(pw))
 		if cause != "" {
@@ -54,7 +62,7 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
 	}
-	return ok(proto.BackupData{Size: size, SHA256: sum})
+	return ok(proto.BackupData{Size: size, SHA256: sum, DrillKey: drillKey, Stats: stats})
 }
 
 func (d *Dispatcher) copyBackup(ctx context.Context, a proto.CopyBackupArgs) proto.Result {

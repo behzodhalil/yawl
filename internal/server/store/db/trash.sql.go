@@ -419,6 +419,15 @@ func (q *Queries) PurgeServiceDomains(ctx context.Context, serviceID string) err
 	return err
 }
 
+const purgeServiceDrills = `-- name: PurgeServiceDrills :exec
+DELETE FROM drills WHERE service_id = ?
+`
+
+func (q *Queries) PurgeServiceDrills(ctx context.Context, serviceID string) error {
+	_, err := q.db.ExecContext(ctx, purgeServiceDrills, serviceID)
+	return err
+}
+
 const purgeServiceHours = `-- name: PurgeServiceHours :exec
 DELETE FROM metric_hours WHERE service_id = ?
 `

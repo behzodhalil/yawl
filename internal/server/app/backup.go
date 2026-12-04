@@ -13,15 +13,23 @@ import (
 	"github.com/behzodhalil/yawl/internal/spec"
 )
 
-func (a *App) Backup(ctx context.Context, serviceID, actor string) (string, error) {
-	svc, err := a.St.Q.GetService(ctx, serviceID)
+func (a *App) Backup(ctx context.Context, serviceID, actor string) (id string, err error) {
+	err = a.St.Tx(ctx, func(q *db.Queries) error {
+		id, err = a.queueBackup(ctx, q, serviceID, actor)
+		return err
+	})
+	return id, err
+}
+
+func (a *App) queueBackup(ctx context.Context, q *db.Queries, serviceID, actor string) (string, error) {
+	svc, err := q.GetService(ctx, serviceID)
 	if err != nil {
 		return "", err
 	}
 	if !spec.IsDatabase(spec.Kind(svc.Kind)) {
 		return "", fmt.Errorf("%s is not a database", svc.Name)
 	}
-	if _, err := DatabaseVar(ctx, a.St.Q, svc.EnvironmentID, svc.ID, "URL"); err != nil {
+	if _, err := DatabaseVar(ctx, q, svc.EnvironmentID, svc.ID, "URL"); err != nil {
 		return "", fmt.Errorf("%s has not been created yet; deploy it first", svc.Name)
 	}
 	id, now := store.NewID("bak_"), a.Now()
@@ -30,13 +38,10 @@ func (a *App) Backup(ctx context.Context, serviceID, actor string) (string, erro
 		ext = "tar"
 	}
 	key := fmt.Sprintf("yawl/%s/%s/%s/%s-%s.%s.age", svc.Project, svc.Env, svc.Name, now.UTC().Format("20060102T150405Z"), id, ext)
-	err = a.St.Tx(ctx, func(q *db.Queries) error {
-		if err := q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: svc.ID, ObjectKey: key, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}); err != nil {
-			return err
-		}
-		return Event(ctx, q, now.UnixMilli(), "backup.queued", id, actor, map[string]string{"service": svc.ID})
-	})
-	return id, err
+	if err := q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: svc.ID, ObjectKey: key, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}); err != nil {
+		return "", err
+	}
+	return id, Event(ctx, q, now.UnixMilli(), "backup.queued", id, actor, map[string]string{"service": svc.ID})
 }
 
 func (a *App) BaseBackup(ctx context.Context, serviceID, actor string) (string, error) {

@@ -136,6 +136,8 @@ func Run(ctx context.Context, args []string, version string) error {
 	d := exec.NewDispatcher(rt, px, dockerBuilder{rt})
 	d.Keys = keys
 	d.DBDir = filepath.Join(*data, "databases")
+	d.DrillDir = *data
+	d.SweepDrills(ctx)
 	d.SnapDir = filepath.Join(*data, "snapshots")
 	backup.SpoolDir = filepath.Join(*data, "restore")
 	d.ImportDir = filepath.Join(*data, "imports")

@@ -23,10 +23,17 @@ func Restore(ctx context.Context, rt runtime.Runtime, db DB, id *age.X25519Ident
 
 var SpoolDir string
 
+type wording struct{ decrypt, aborted string }
+
+var (
+	restoreWording = wording{decrypt: "decrypt (is it the right recovery key?)", aborted: "; nothing was restored"}
+	drillWording   = wording{decrypt: "decrypt with this server's drill key failed"}
+)
+
 // age proves no sender: anyone who can write the bucket can encrypt to the public recovery key
-func verified(r io.Reader, sum string) (*os.File, error) {
+func verified(r io.Reader, sum, aborted string) (*os.File, error) {
 	if sum == "" {
-		return nil, errors.New("no SHA-256 was recorded for it, so it cannot be checked; nothing was restored")
+		return nil, errors.New("no SHA-256 was recorded for it, so it cannot be checked" + aborted)
 	}
 	if SpoolDir != "" {
 		if err := os.MkdirAll(SpoolDir, 0o700); err != nil {
@@ -45,7 +52,7 @@ func verified(r io.Reader, sum string) (*os.File, error) {
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
 		f.Close()
-		return nil, fmt.Errorf("its SHA-256 is %s, not %s as recorded at backup: it was changed in storage; nothing was restored", got, sum)
+		return nil, fmt.Errorf("its SHA-256 is %s, not %s as recorded at backup: it was changed in storage%s", got, sum, aborted)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		f.Close()
@@ -90,14 +97,14 @@ func RestoreVolume(ctx context.Context, rt runtime.Runtime, volume string, id *a
 }
 
 func restoreVolumeStream(ctx context.Context, rt runtime.Runtime, volume string, r io.Reader, id *age.X25519Identity, sum string) error {
-	f, err := verified(r, sum)
+	f, err := verified(r, sum, restoreWording.aborted)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	plain, err := age.Decrypt(f, id)
 	if err != nil {
-		return fmt.Errorf("decrypt (is it the right recovery key?): %w", err)
+		return fmt.Errorf("%s: %w", restoreWording.decrypt, err)
 	}
 	in := &firstErr{r: plain}
 	err = run(ctx, rt, VolumeStageSpec(volume), in)
@@ -178,7 +185,7 @@ func copyTarGz(ctx context.Context, c *minio.Client, bucket, key, sum string, id
 		return err
 	}
 	defer obj.Close()
-	f, err := verified(obj, sum)
+	f, err := verified(obj, sum, restoreWording.aborted)
 	if err != nil {
 		return err
 	}
@@ -226,17 +233,21 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
-	f, err := verified(r, sum)
+	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, restoreWording)
+}
+
+func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout io.Writer, words wording) error {
+	f, err := verified(r, sum, words.aborted)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	plain, err := age.Decrypt(f, id)
 	if err != nil {
-		return fmt.Errorf("decrypt (is it the right recovery key?): %w", err)
+		return fmt.Errorf("%s: %w", words.decrypt, err)
 	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
-	exit, stderr, err := rt.RunOnce(ctx, spec, in, nil)
+	exit, stderr, err := rt.RunOnce(ctx, spec, in, stdout)
 	if err == nil && in.err != nil {
 		err = fmt.Errorf("reading the backup: %w", in.err)
 	}

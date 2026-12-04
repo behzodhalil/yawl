@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { when } from "../src/texts";
 import { tick } from "../src/tick";
 import { T0, call, exp, expect_, reset, rows } from "./helpers";
 
@@ -162,6 +163,32 @@ describe("tick", () => {
     const f = fake({});
     await run(f.f, T0);
     expect(f.sent()).toEqual(["acme/production/db backups: no backup has succeeded in 26 hours (last: 22 Dec 01:26).\nhttps://panel.test/incidents"]);
+  });
+
+  describe("drill", () => {
+    const D = 24 * 3_600_000;
+    const label = "acme/production/db restore drills";
+    const setup = async (signalAt: number | null, createdAt = T0 - 30 * D) => {
+      await expect_([...base, exp({ id: "d1", kind: "drill", subject: "drill:db_1", label })], cfg, createdAt);
+      if (signalAt !== null) await call("POST", "/signal", { subject: "drill:db_1", at: signalAt }, T0);
+      await alive(T0);
+      const f = fake({});
+      await run(f.f, T0);
+      return f;
+    };
+
+    it("opens once the last passed drill is over 8 days old", async () => {
+      const f = await setup(T0 - 8 * D - 60_000);
+      expect(f.sent()).toEqual([`${label}: no restore drill has passed in 8 days (last: ${when(T0 - 8 * D - 60_000, T0, "UTC")}).\nhttps://panel.test/incidents`]);
+    });
+
+    it("stays quiet at 7 days", async () => {
+      expect((await setup(T0 - 7 * D)).sent()).toEqual([]);
+    });
+
+    it("stays quiet for a new expectation that never had a signal", async () => {
+      expect((await setup(null, T0 - 7 * D)).sent()).toEqual([]);
+    });
   });
 
   it("stays under the subrequest budget", async () => {

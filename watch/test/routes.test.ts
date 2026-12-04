@@ -26,6 +26,11 @@ describe("routes", () => {
     ]);
   });
 
+  it("stamps a panel drill signal with its own at", async () => {
+    await call("POST", "/signal", { subject: "drill:x", at: 7 });
+    expect(await rows("SELECT subject, at FROM signals")).toEqual([{ subject: "drill:x", at: 7 }]);
+  });
+
   it("replaces the list and closes what was removed", async () => {
     await expect_([exp({ id: "u1", kind: "url", subject: "service:a" }), exp({ id: "u2", kind: "url", subject: "service:b" })], {
       panel_url: "https://panel.test",

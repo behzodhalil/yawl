@@ -120,6 +120,38 @@ func TestWatcherTick(t *testing.T) {
 	}
 }
 
+func TestWatcherSignalsDrillOncePerNewDrill(t *testing.T) {
+	r := watchSetup(t)
+	addDB(t, r.st)
+	insert := func(id string, finished int) {
+		r.st.DB.Exec(`INSERT INTO drills (id, service_id, backup_id, server_id, state, finished_at, created_at, updated_at) VALUES (?, 'svc_db', 'bk', 'srv_1', 'ok', ?, 1, 1)`, id, finished)
+	}
+	insert("drl_1", 4100)
+	w := r.watcher()
+	r.tick(t, w)
+	r.tick(t, w)
+	var at []any
+	for _, s := range r.wk.Signals {
+		if s["subject"] == "drill:svc_db" {
+			at = append(at, s["at"])
+		}
+	}
+	if len(at) != 1 || at[0] != float64(4100) {
+		t.Fatalf("first drill signals %v", at)
+	}
+	insert("drl_2", 5200)
+	r.tick(t, w)
+	at = nil
+	for _, s := range r.wk.Signals {
+		if s["subject"] == "drill:svc_db" {
+			at = append(at, s["at"])
+		}
+	}
+	if len(at) != 2 || at[1] != float64(5200) {
+		t.Fatalf("second drill signals %v", at)
+	}
+}
+
 func TestWatchRestartQuiet(t *testing.T) {
 	r := watchSetup(t)
 	r.tick(t, r.watcher())
