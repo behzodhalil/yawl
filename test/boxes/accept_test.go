@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -413,11 +414,20 @@ func TestBoxes(t *testing.T) {
 	}
 	accepted := func(path string, body any) {
 		t.Helper()
+		var code int
+		var raw json.RawMessage
+		defer func() {
+			if t.Failed() {
+				t.Logf("%s: last answer %d %s", path, code, raw)
+			}
+		}()
 		waitFor(t, 3*time.Minute, path+" accepted", func() bool {
+			raw = nil
+			code = one.API(t, "POST", path, body, &raw)
 			var r struct{ Guard bool }
-			code := one.API(t, "POST", path, body, &r)
+			json.Unmarshal(raw, &r)
 			if code == 202 && !r.Guard {
-				t.Fatalf("%s started no guard", path)
+				t.Fatalf("%s started no guard: %s", path, raw)
 			}
 			return code == 202
 		})
@@ -443,9 +453,29 @@ func TestBoxes(t *testing.T) {
 		t.Logf("update to %s: back on %s by itself in %s: %s", to, bv, time.Since(start).Round(time.Second), u.Result.Reason)
 		return u.Result.Reason
 	}
-	rolledBackNotices := func() string {
-		return strings.TrimSpace(one.Run(t, `python3 -c "import sqlite3; print(sqlite3.connect('/var/lib/yawl/yawl.db').execute(`+
-			`\"SELECT count(*) FROM outbox o JOIN events e ON e.id = o.event_id WHERE e.kind = 'panel.update.rolled_back'\").fetchone()[0])"`, nil))
+	rolledBackNotices := func(want string) {
+		t.Helper()
+		n := ""
+		defer func() {
+			if t.Failed() {
+				t.Logf("panel.update.rolled_back notifications: %s, want %s", n, want)
+			}
+		}()
+		waitFor(t, time.Minute, want+" panel.update.rolled_back notifications", func() bool {
+			n = strings.TrimSpace(one.Run(t, `python3 -c "import sqlite3; print(sqlite3.connect('/var/lib/yawl/yawl.db').execute(`+
+				`\"SELECT count(*) FROM outbox o JOIN events e ON e.id = o.event_id WHERE e.kind = 'panel.update.rolled_back'\").fetchone()[0])"`, nil))
+			return n == want
+		})
+	}
+	neverFollowed := func(versions ...string) {
+		t.Helper()
+		journal := two.Run(t, "journalctl -u yawl-agent --no-pager", nil)
+		_, disk := two.Try("/usr/local/bin/yawl version")
+		for _, v := range versions {
+			if strings.Contains(journal, "to="+v) || strings.Contains(disk, v) {
+				t.Fatalf("box two's agent followed v%s, a release still being checked; its binary says %q", v, disk)
+			}
+		}
 	}
 	agentsOn := func(v string) {
 		t.Helper()
@@ -470,9 +500,7 @@ func TestBoxes(t *testing.T) {
 	if reason := rolledBackFrom(dead); reason != "no answer in 2 minutes" {
 		t.Fatalf("the dead release went back for %q", reason)
 	}
-	if n := rolledBackNotices(); n != "1" {
-		t.Fatalf("%s panel.update.rolled_back notifications after the dead release, want 1", n)
-	}
+	rolledBackNotices("1")
 	if code := one.API(t, "DELETE", "/api/update/result", nil, nil); code != 204 {
 		t.Fatalf("dismiss: %d", code)
 	}
@@ -484,10 +512,12 @@ func TestBoxes(t *testing.T) {
 	if reason := rolledBackFrom(crash); reason != "restarted while being checked" && reason != "stopped answering" {
 		t.Fatalf("the crashing release went back for %q", reason)
 	}
-	if n := rolledBackNotices(); n != "2" {
-		t.Fatalf("%s panel.update.rolled_back notifications after the crashing release, want 2", n)
-	}
+	rolledBackNotices("2")
+	neverFollowed(dead, crash)
 	agentsOn(bv)
+	if got := strings.TrimSpace(two.Run(t, "/usr/local/bin/yawl version", nil)); got != bv {
+		t.Fatalf("box two's /usr/local/bin/yawl is v%s after the crash, want the panel's v%s", got, bv)
+	}
 
 	accepted("/api/update", map[string]string{"version": a})
 	panelOn(a, bv)
