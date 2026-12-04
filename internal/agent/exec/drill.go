@@ -63,6 +63,7 @@ var (
 	}
 	errDrillTooLong = errors.New("stopped: the drill ran past 2 hours")
 	errDiskLow      = errors.New("stopped: disk below 10 % free")
+	errDiskUnread   = errors.New("stopped: disk space could not be read")
 )
 
 func (d *Dispatcher) drillExtras(ctx context.Context, db backup.DB) ([]age.Recipient, string, *proto.DBStats) {
@@ -154,7 +155,12 @@ func watchDisk(ctx context.Context, stop context.CancelCauseFunc) <-chan struct{
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				if free, total := freeDisk(drillDiskRoot); free < total*diskFloorPercent/100 {
+				free, total := freeDisk(drillDiskRoot)
+				if total == 0 {
+					stop(errDiskUnread)
+					return
+				}
+				if free < total*diskFloorPercent/100 {
 					stop(errDiskLow)
 					return
 				}

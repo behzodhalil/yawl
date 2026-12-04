@@ -121,26 +121,31 @@ func TestDrillLowMemorySkips(t *testing.T) {
 	}
 }
 
-func TestDrillDiskFallsAborts(t *testing.T) {
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	d, _, a := drillSetup(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
-		<-release
-		return "{}", 0, "", nil
-	})
-	var calls atomic.Int32
-	stubHost(t, func() (uint64, uint64) {
-		if calls.Add(1) == 1 {
-			return 50 * gb, 100 * gb
+func TestDrillStopsWhenDiskFallsOrCannotBeRead(t *testing.T) {
+	for cause, later := range map[string][2]uint64{
+		"stopped: disk below 10 % free":         {5 * gb, 100 * gb},
+		"stopped: disk space could not be read": {0, 0},
+	} {
+		release := make(chan struct{})
+		d, _, a := drillSetup(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+			<-release
+			return "{}", 0, "", nil
+		})
+		var calls atomic.Int32
+		stubHost(t, func() (uint64, uint64) {
+			if calls.Add(1) == 1 {
+				return 50 * gb, 100 * gb
+			}
+			return later[0], later[1]
+		}, 4*gb)
+		old := diskPoll
+		diskPoll = 10 * time.Millisecond
+		res, _ := runDrill(t, d, a)
+		diskPoll = old
+		close(release)
+		if res.OK || res.Cause != cause {
+			t.Fatalf("want %q: %+v", cause, res)
 		}
-		return 5 * gb, 100 * gb
-	}, 4*gb)
-	old := diskPoll
-	diskPoll = 10 * time.Millisecond
-	t.Cleanup(func() { diskPoll = old })
-	res, _ := runDrill(t, d, a)
-	if res.OK || res.Cause != "stopped: disk below 10 % free" {
-		t.Fatalf("%+v", res)
 	}
 }
 
