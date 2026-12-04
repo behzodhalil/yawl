@@ -6,6 +6,8 @@ SELECT * FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' AN
 INSERT INTO drills (id, service_id, backup_id, server_id, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?);
 -- name: GetDrill :one
 SELECT * FROM drills WHERE id = ?;
+-- name: ActiveDrill :one
+SELECT * FROM drills WHERE service_id = ? AND state IN ('queued', 'running') ORDER BY created_at DESC, id DESC LIMIT 1;
 -- name: QueuedDrills :many
 SELECT * FROM drills WHERE state = 'queued' ORDER BY created_at, id;
 -- name: RunningDrills :many

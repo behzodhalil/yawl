@@ -57,16 +57,24 @@ func (a *App) QueueDrill(ctx context.Context, serviceID, actor string) (string, 
 	if svc.Drill != 1 || !DrillsOn(ctx, a.St.Q) {
 		return "", errors.New("restore drills are off")
 	}
-	var backupID string
-	if b, err := a.St.Q.LatestDrillableBackup(ctx, svc.ID); err == nil {
-		backupID = b.ID
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	} else if backupID, err = a.Backup(ctx, svc.ID, actor); err != nil {
-		return "", err
-	}
-	id, now := store.NewID("drl_"), a.Now().UnixMilli()
+	var id string
 	err = a.St.Tx(ctx, func(q *db.Queries) error {
+		if d, err := q.ActiveDrill(ctx, svc.ID); err == nil {
+			id = d.ID
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var backupID string
+		if b, err := q.LatestDrillableBackup(ctx, svc.ID); err == nil {
+			backupID = b.ID
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		} else if backupID, err = a.queueBackup(ctx, q, svc.ID, actor); err != nil {
+			return err
+		}
+		id = store.NewID("drl_")
+		now := a.Now().UnixMilli()
 		if err := q.InsertDrill(ctx, db.InsertDrillParams{ID: id, ServiceID: svc.ID, BackupID: backupID, ServerID: svc.ServerID, CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
 		}

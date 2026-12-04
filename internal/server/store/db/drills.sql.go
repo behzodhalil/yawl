@@ -10,6 +10,30 @@ import (
 	"database/sql"
 )
 
+const activeDrill = `-- name: ActiveDrill :one
+SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at FROM drills WHERE service_id = ? AND state IN ('queued', 'running') ORDER BY created_at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) ActiveDrill(ctx context.Context, serviceID string) (Drill, error) {
+	row := q.db.QueryRowContext(ctx, activeDrill, serviceID)
+	var i Drill
+	err := row.Scan(
+		&i.ID,
+		&i.ServiceID,
+		&i.BackupID,
+		&i.ServerID,
+		&i.State,
+		&i.Cause,
+		&i.RestoreMs,
+		&i.TablesJson,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteDrillsBefore = `-- name: DeleteDrillsBefore :exec
 DELETE FROM drills WHERE created_at < ?
 `

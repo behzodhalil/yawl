@@ -36,6 +36,16 @@ func TestQueueDrill(t *testing.T) {
 		t.Fatalf("backups %+v drill %+v", backups, d)
 	}
 
+	again, err := a.QueueDrill(ctx, "svc_db", "owner")
+	if backups, _ := st.Q.ListBackups(ctx, "svc_db"); err != nil || again != id || len(backups) != 1 {
+		t.Fatalf("second run-now: id %q want %q, %d backups, %v", again, id, len(backups), err)
+	}
+	st.DB.Exec(`UPDATE drills SET state = 'running' WHERE id = ?`, id)
+	if again, _ := a.QueueDrill(ctx, "svc_db", "owner"); again != id {
+		t.Fatalf("run-now while running: %q want %q", again, id)
+	}
+	st.Q.FinishDrill(ctx, db.FinishDrillParams{State: "ok", UpdatedAt: 1, ID: id})
+
 	st.Q.InsertBackup(ctx, db.InsertBackupParams{ID: "bak_keyed", ServiceID: "svc_db", ObjectKey: "k", CreatedAt: 1, UpdatedAt: 1})
 	st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", UpdatedAt: 1, ID: "bak_keyed"})
 	st.Q.SetBackupDrill(ctx, db.SetBackupDrillParams{DrillKey: "ab12", ID: "bak_keyed"})
