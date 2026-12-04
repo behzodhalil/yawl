@@ -58,7 +58,7 @@ type unitState struct {
 }
 
 func (g *Guard) Run(ctx context.Context) Result {
-	r := g.verdict(ctx)
+	r, restart := g.verdict(ctx)
 	r.From, r.To, r.At = g.From, g.To, g.Now().Unix()
 	if err := WriteResult(g.Data, r); err != nil {
 		slog.Error("update-guard: result not written", "err", err)
@@ -66,28 +66,36 @@ func (g *Guard) Run(ctx context.Context) Result {
 	if err := os.Remove(filepath.Join(g.Data, LockFile)); err != nil && !os.IsNotExist(err) {
 		slog.Error("update-guard: lock not removed", "err", err)
 	}
+	if !restart {
+		return r
+	}
+	if err := g.Restart(ctx); err != nil {
+		r.Reason += "; restart failed: " + err.Error()
+		if _, statErr := os.Stat(filepath.Join(g.Data, ResultFile)); statErr != nil {
+			slog.Error("update-guard: restart failed after the panel took the result", "err", err)
+		} else if err := WriteResult(g.Data, r); err != nil {
+			slog.Error("update-guard: result not written", "err", err)
+		}
+	}
 	return r
 }
 
-func (g *Guard) verdict(ctx context.Context) Result {
+func (g *Guard) verdict(ctx context.Context) (r Result, restart bool) {
 	reason, err := g.check(ctx)
 	if err != nil || ctx.Err() != nil {
-		return Result{Outcome: OutcomeBlocked, Reason: ReasonCancelled}
+		return Result{Outcome: OutcomeBlocked, Reason: ReasonCancelled}, false
 	}
 	if reason == "" {
-		return Result{Outcome: OutcomeOK}
+		return Result{Outcome: OutcomeOK}, false
 	}
 	journal := g.Journal(ctx)
 	if why := g.staysForward(); why != "" {
-		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why), Journal: journal}
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why), Journal: journal}, false
 	}
 	if err := update.SwapBack(g.Exe); err != nil {
-		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err), Journal: journal}
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err), Journal: journal}, false
 	}
-	if err := g.Restart(ctx); err != nil {
-		reason += "; restart failed: " + err.Error()
-	}
-	return Result{Outcome: OutcomeRolledBack, Reason: reason, Journal: journal}
+	return Result{Outcome: OutcomeRolledBack, Reason: reason, Journal: journal}, true
 }
 
 func (g *Guard) staysForward() string {

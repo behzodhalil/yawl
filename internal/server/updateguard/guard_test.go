@@ -284,6 +284,37 @@ func TestGuardRestartFails(t *testing.T) {
 	rolledBack(t, g, h, g.Run(context.Background()), "no answer in 2 minutes; restart failed: unit masked", answerWithin)
 }
 
+func TestGuardRestartsAfterResultWritten(t *testing.T) {
+	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
+	g.Restart = func(context.Context) error {
+		h.restarts++
+		if r, err := ReadResult(filepath.Join(g.Data, ResultFile)); err != nil || r.Outcome != "rolled_back" {
+			t.Errorf("result at restart: %+v %v", r, err)
+		}
+		if _, err := os.Stat(filepath.Join(g.Data, LockFile)); !os.IsNotExist(err) {
+			t.Errorf("lock held at restart: %v", err)
+		}
+		return nil
+	}
+	rolledBack(t, g, h, g.Run(context.Background()), "no answer in 2 minutes", answerWithin)
+}
+
+func TestGuardRestartFailsAfterResultTaken(t *testing.T) {
+	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
+	g.Restart = func(context.Context) error {
+		h.restarts++
+		os.Rename(filepath.Join(g.Data, ResultFile), filepath.Join(g.Data, SeenFile))
+		return errors.New("unit masked")
+	}
+	r := g.Run(context.Background())
+	if r.Reason != "no answer in 2 minutes; restart failed: unit masked" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(g.Data, ResultFile)); !os.IsNotExist(err) {
+		t.Fatalf("result written again after it was taken: %v", err)
+	}
+}
+
 func TestGuardStoppedLeavesBinaries(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	g, h := newGuard(t, func(e time.Duration) (string, error) {
