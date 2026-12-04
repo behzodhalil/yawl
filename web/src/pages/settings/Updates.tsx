@@ -1,9 +1,25 @@
 import { useEffect, useState } from "react";
 import { Button, Loader } from "@cloudflare/kumo";
 import { api } from "../../api";
-import { Callout, Loading, Modal, errText, useLoad, Card } from "../../ui";
+import { Callout, Loading, Modal, errText, useBusy, useLoad, Card } from "../../ui";
 
-type State = { current: string; latest?: string; error?: string };
+type Result = { from: string; to: string; outcome: "ok" | "rolled_back" | "blocked"; reason: string; journal: string; at: string };
+type State = { current: string; guard?: boolean; prev?: string; prev_blocked?: string; result?: Result; latest?: string; error?: string };
+type Kind = "update" | "rollback";
+
+const CHECK_STOPPED = "check stopped before it finished";
+
+const numericParts = (v: string) => v.split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
+
+function isOlder(a: string, b: string) {
+  const x = numericParts(a);
+  const y = numericParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
+}
 
 export function Updates() {
   const cur = useLoad<State>("/api/update");
@@ -11,7 +27,11 @@ export function Updates() {
   const [target, setTarget] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [dismissing, dismissRun] = useBusy();
+  const me = useLoad<{ role: string }>("/api/me");
+  const [asking, setAsking] = useState<Kind | "">("");
+  const [confirmingBack, setConfirmingBack] = useState(false);
+  const [lastKind, setLastKind] = useState<Kind>("update");
   const [noBackup, setNoBackup] = useState("");
   useEffect(() => {
     if (phase !== "restarting") return;
@@ -28,12 +48,20 @@ export function Updates() {
   const s = cur.data;
   const newer = s.latest && s.latest !== s.current;
   const backupFailed = err.startsWith("The backup before the update failed");
-  const run = async (skipBackup: boolean) => {
+  const admin = me.data?.role === "admin";
+  const prev = s.prev ?? "";
+  const verb = prev && isOlder(prev, s.current) ? "Go back" : "Return";
+  const verbPhrase = verb === "Go back" ? "goes back" : "returns";
+  const start = async (kind: Kind, skipBackup: boolean) => {
     setErr("");
-    setAsking(false);
+    setAsking("");
+    setConfirmingBack(false);
+    setLastKind(kind);
     setBusy(true);
     try {
-      const r = await api<{ version: string; backup?: string }>("POST", "/api/update", skipBackup ? { version: s.latest, skip_backup: true } : { version: s.latest });
+      const r = kind === "update"
+        ? await api<{ version: string; backup?: string }>("POST", "/api/update", skipBackup ? { version: s.latest, skip_backup: true } : { version: s.latest })
+        : await api<{ version: string; backup?: string }>("POST", "/api/update/rollback", skipBackup ? { skip_backup: true } : {});
       setNoBackup(r.backup?.startsWith("none: ") ? r.backup.slice(6) : "");
       setTarget(r.version);
       setPhase("restarting");
@@ -43,6 +71,25 @@ export function Updates() {
       setBusy(false);
     }
   };
+  const dismiss = () =>
+    dismissRun(async () => {
+      try {
+        await api("DELETE", "/api/update/result");
+        cur.reload();
+      } catch (e) {
+        setErr(errText(e));
+      }
+    });
+  const result = s.result && s.result.outcome !== "ok" && !phase ? s.result : undefined;
+  const unconfirmed = result?.outcome === "blocked" && result.reason === CHECK_STOPPED;
+  const resultTitle = result && (unconfirmed ? `The update to v${result.to} was not confirmed` : `The update to v${result.to} did not come up`);
+  const resultBody = !result
+    ? ""
+    : unconfirmed
+      ? "The check stopped before it finished. Check that the panel is working."
+      : result.outcome === "rolled_back"
+        ? `The panel went back to v${result.from}: ${result.reason}.`
+        : `It cannot go back past v${result.from}: ${result.reason}.`;
   return (
     <Card title="Updates" className="max-w-[var(--w-form)]">
       <p>This panel runs <code>{s.current === "dev" ? "dev" : "v" + s.current}</code>.</p>
@@ -55,19 +102,48 @@ export function Updates() {
         <>
           <p>{`v${s.latest} is out.`}</p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button icon={busy ? <span aria-hidden="true" className="inline-flex"><Loader size={14} /></span> : undefined} variant="primary" disabled={busy} onClick={() => run(false)}>{busy ? "Backing up and updating…" : `Update to v${s.latest}`}</Button>
-            {backupFailed && <Button variant="destructive" disabled={busy} onClick={() => setAsking(true)}>Update without a backup</Button>}
+            <Button icon={busy ? <span aria-hidden="true" className="inline-flex"><Loader size={14} /></span> : undefined} variant="primary" disabled={busy} onClick={() => start("update", false)}>{busy ? "Backing up and updating…" : `Update to v${s.latest}`}</Button>
+            {backupFailed && lastKind === "update" && <Button variant="destructive" disabled={busy} onClick={() => setAsking("update")}>Update without a backup</Button>}
           </div>
         </>
       )}
       {!phase && !newer && !s.error && <p className="text-kumo-subtle">This is the latest release.</p>}
+      {s.guard === false && <p className="text-kumo-subtle">No automatic rollback on this server: systemd-run is not available.</p>}
+      {result && (
+        <Callout tone={unconfirmed ? "warn" : "bad"} title={resultTitle}>
+          <p>{resultBody}</p>
+          {result.journal && (
+            <details>
+              <summary>Journal</summary>
+              <pre className="font-mono text-xs whitespace-pre-wrap">{result.journal}</pre>
+            </details>
+          )}
+          {admin && <Button variant="secondary" disabled={dismissing} onClick={dismiss}>Dismiss</Button>}
+        </Callout>
+      )}
+      {!phase && prev && admin && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="secondary" disabled={busy || !!s.prev_blocked} onClick={() => setConfirmingBack(true)}>{`${verb} to v${prev}`}</Button>
+          {s.prev_blocked && <span className="text-kumo-subtle">{s.prev_blocked}</span>}
+          {backupFailed && lastKind === "rollback" && <Button variant="destructive" disabled={busy} onClick={() => setAsking("rollback")}>{`${verb} without a backup`}</Button>}
+        </div>
+      )}
       {err && <Callout tone="bad">{err}</Callout>}
-      {asking && (
-        <Modal title={`Update to v${s.latest} with no backup?`} onClose={() => setAsking(false)}>
-          <p>If the update goes wrong, there is no copy of the panel from just before it to restore.</p>
+      {confirmingBack && (
+        <Modal title={`${verb} to v${prev}?`} onClose={() => setConfirmingBack(false)}>
+          <p>{`The panel ${verbPhrase} to v${prev}. Data stays as it is; agents follow within minutes.`}</p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button variant="destructive" onClick={() => run(true)}>Update with no backup</Button>
-            <Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => start("rollback", false)}>{verb}</Button>
+            <Button variant="ghost" onClick={() => setConfirmingBack(false)}>Cancel</Button>
+          </div>
+        </Modal>
+      )}
+      {asking && (
+        <Modal title={asking === "update" ? `Update to v${s.latest} with no backup?` : `${verb} to v${prev} with no backup?`} onClose={() => setAsking("")}>
+          <p>If the {asking === "update" ? "update" : "change"} goes wrong, there is no copy of the panel from just before it to restore.</p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button variant="destructive" onClick={() => start(asking, true)}>{asking === "update" ? "Update with no backup" : `${verb} with no backup`}</Button>
+            <Button variant="ghost" onClick={() => setAsking("")}>Cancel</Button>
           </div>
         </Modal>
       )}

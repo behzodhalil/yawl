@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { fail, fakeApi } from "../../test-api";
 import { Updates } from "./Updates";
 
@@ -73,5 +73,108 @@ describe("Updates timeout", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
     expect(screen.getByText("The panel did not come back on 1.2.0. Check the server with yawl status.")).toBeTruthy();
     expect(screen.queryByText("The panel is restarting…")).toBeNull();
+  });
+});
+
+const admin = { "GET /api/me": { role: "admin" } };
+
+describe("Updates rollback", () => {
+  it("says a rolled-back update did not come up, shows the journal, and dismisses it", async () => {
+    let dismissed = false;
+    const calls = fakeApi({
+      ...admin,
+      "GET /api/update": () => ({ current: "1.1.0", guard: true, result: dismissed ? undefined : { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "no answer in 2 minutes", journal: "line one", at: "x" } }),
+      "DELETE /api/update/result": () => { dismissed = true; return null; },
+    });
+    render(<Updates />);
+    expect(await screen.findByText("The update to v1.2.0 did not come up")).toBeTruthy();
+    expect(screen.getByText("The panel went back to v1.1.0: no answer in 2 minutes.")).toBeTruthy();
+    expect(screen.getByText("line one").closest("details")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText("The update to v1.2.0 did not come up")).toBeNull());
+    expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/update/result")).toBe(true);
+  });
+
+  it("says what a blocked result cannot do, and shows nothing for ok", async () => {
+    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "data changed", journal: "", at: "x" } } });
+    render(<Updates />);
+    expect(await screen.findByText("It cannot go back past v1.0.0: data changed.")).toBeTruthy();
+    expect(document.querySelector("details")).toBeNull();
+  });
+
+  it("shows nothing for an ok result", async () => {
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "ok", reason: "", journal: "", at: "x" } } });
+    render(<Updates />);
+    await screen.findByText("This is the latest release.");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("calls a stopped check not confirmed", async () => {
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "blocked", reason: "check stopped before it finished", journal: "", at: "x" } } });
+    render(<Updates />);
+    expect(await screen.findByText("The update to v1.2.0 was not confirmed")).toBeTruthy();
+    expect(screen.getByText("The check stopped before it finished. Check that the panel is working.")).toBeTruthy();
+  });
+
+  it("notes when there is no automatic rollback", async () => {
+    fakeApi({ "GET /api/update": { current: "1.1.0", guard: false } });
+    render(<Updates />);
+    expect(await screen.findByText("No automatic rollback on this server: systemd-run is not available.")).toBeTruthy();
+  });
+
+  it("goes back after a confirm, then waits for the older version", async () => {
+    let n = 0;
+    const calls = fakeApi({
+      ...admin,
+      "GET /api/update": () => (n++ < 2 ? { current: "1.2.0", prev: "1.1.0" } : { current: "1.1.0" }),
+      "POST /api/update/rollback": { version: "1.1.0", guard: true },
+    });
+    render(<Updates />);
+    fireEvent.click(await screen.findByRole("button", { name: "Go back to v1.1.0" }));
+    expect(screen.getByText("The panel goes back to v1.1.0. Data stays as it is; agents follow within minutes.")).toBeTruthy();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("The panel is restarting…")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText("The panel runs v1.1.0.")).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({});
+  });
+
+  it("says Return when the previous version is newer", async () => {
+    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", prev: "1.2.0" } });
+    render(<Updates />);
+    fireEvent.click(await screen.findByRole("button", { name: "Return to v1.2.0" }));
+    expect(screen.getByText("The panel returns to v1.2.0. Data stays as it is; agents follow within minutes.")).toBeTruthy();
+  });
+
+  it("disables going back with the reason", async () => {
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", prev: "1.1.0", prev_blocked: "Data changed since v1.1.0." } });
+    render(<Updates />);
+    expect(((await screen.findByRole("button", { name: "Go back to v1.1.0" })) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Data changed since v1.1.0.")).toBeTruthy();
+  });
+
+  it("offers going back without a backup when the backup fails", async () => {
+    let tries = 0;
+    const calls = fakeApi({
+      ...admin,
+      "GET /api/update": { current: "1.2.0", prev: "1.1.0" },
+      "POST /api/update/rollback": () => (tries++ === 0 ? fail(409, "The backup before the update failed: x.") : { version: "1.1.0", guard: true, backup: "skipped" }),
+    });
+    render(<Updates />);
+    fireEvent.click(await screen.findByRole("button", { name: "Go back to v1.1.0" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go back without a backup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go back with no backup" }));
+    expect(await screen.findByText("The panel is restarting…")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")[1].body).toEqual({ skip_backup: true });
+  });
+
+  it("hides going back from people who are not admins", async () => {
+    fakeApi({ "GET /api/me": { role: "member" }, "GET /api/update": { current: "1.2.0", prev: "1.1.0" } });
+    render(<Updates />);
+    await screen.findByText("This is the latest release.");
+    expect(screen.queryByRole("button", { name: /Go back/ })).toBeNull();
   });
 });
