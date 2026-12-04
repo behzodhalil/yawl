@@ -219,11 +219,15 @@ func (b *Backups) run(ctx context.Context, r db.Backup) error {
 			return err
 		}
 		if data.DrillKey != "" {
-			stats, _ := json.Marshal(data.Stats)
-			if data.Stats == nil {
-				stats = nil
+			stats := ""
+			if data.Stats != nil {
+				b, err := json.Marshal(data.Stats)
+				if err != nil {
+					return err
+				}
+				stats = string(b)
 			}
-			if err := q.SetBackupDrill(ctx, db.SetBackupDrillParams{DrillKey: data.DrillKey, StatsJson: string(stats), ID: r.ID}); err != nil {
+			if err := q.SetBackupDrill(ctx, db.SetBackupDrillParams{DrillKey: data.DrillKey, StatsJson: stats, ID: r.ID}); err != nil {
 				return err
 			}
 		}

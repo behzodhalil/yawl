@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -60,7 +61,7 @@ func (d *Drills) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	dbs, err := d.drilled(ctx)
+	dbs, err := app.DrilledDatabases(ctx, d.St.Q)
 	if err != nil {
 		return err
 	}
@@ -82,22 +83,6 @@ func (d *Drills) Tick(ctx context.Context) error {
 		}
 	}
 	return d.St.Q.DeleteDrillsBefore(ctx, d.Now().Add(-drillKeep).UnixMilli())
-}
-
-func (d *Drills) drilled(ctx context.Context) ([]db.GetServiceRow, error) {
-	dbs, err := app.DrilledDatabases(ctx, d.St.Q)
-	if err != nil {
-		return nil, err
-	}
-	var out []db.GetServiceRow
-	for _, s := range dbs {
-		svc, err := d.St.Q.GetService(ctx, s.ID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, svc)
-	}
-	return out, nil
 }
 
 func drillDueAt(now, last time.Time, backupAt string) (time.Time, bool) {
@@ -122,7 +107,7 @@ func (d *Drills) schedule(ctx context.Context, dbs []db.GetServiceRow, now, last
 		_, err := d.St.Q.LatestDrillableBackup(ctx, svc.ID)
 		if err == nil {
 			if _, err := a.QueueDrill(ctx, svc.ID, "schedule"); err != nil {
-				return err
+				slog.Warn("drill not queued", "service", svc.ID, "err", err)
 			}
 			continue
 		}
@@ -187,7 +172,8 @@ func (d *Drills) checkMissed(ctx context.Context, svc db.GetServiceRow, now time
 func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) error {
 	svc, err := d.St.Q.GetService(ctx, r.ServiceID)
 	if err != nil {
-		return err
+		slog.Warn("queued drill skipped this tick: service not read", "drill", r.ID, "service", r.ServiceID, "err", err)
+		return nil
 	}
 	if svc.Drill != 1 || !app.DrillsOn(ctx, d.St.Q) {
 		return d.finish(ctx, r, svc, "skipped", "restore drills are off", 0, nil)
@@ -219,7 +205,12 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 		return d.finish(ctx, r, svc, "failed", err.Error(), 0, nil)
 	}
 	var base *proto.DBStats
-	json.Unmarshal([]byte(bak.StatsJson), &base)
+	if bak.StatsJson != "" {
+		if err := json.Unmarshal([]byte(bak.StatsJson), &base); err != nil {
+			slog.Warn("backup stats unreadable; drill runs without a baseline", "backup", bak.ID, "err", err)
+			base = nil
+		}
+	}
 	args := proto.DrillArgs{Project: svc.Project, Env: svc.Env, Name: svc.Name, Version: int(svc.Version), Storage: storage,
 		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey}
 	if base != nil {

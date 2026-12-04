@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -81,12 +82,14 @@ func (d *Dispatcher) baseline(ctx context.Context, db backup.DB) *proto.DBStats 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), baselineTimeout)
 	defer cancel()
 	var out bytes.Buffer
-	exit, _, err := d.rt.RunOnce(ctx, spec, nil, &out)
+	exit, stderr, err := d.rt.RunOnce(ctx, spec, nil, &out)
 	if err != nil || exit != 0 {
+		slog.Warn("drill baseline not read", "db", db.Host, "exit", exit, "err", err, "stderr", strings.TrimSpace(stderr))
 		return nil
 	}
 	var stats proto.DBStats
-	if json.Unmarshal(bytes.TrimSpace(out.Bytes()), &stats) != nil {
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &stats); err != nil {
+		slog.Warn("drill baseline not read", "db", db.Host, "err", err)
 		return nil
 	}
 	return &stats

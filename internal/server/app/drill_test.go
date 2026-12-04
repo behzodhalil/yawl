@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"log/slog"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +204,31 @@ func TestRTOFromNewestOKDrill(t *testing.T) {
 	drill("drl_new", "ok", 7000, 20)
 	if got, ok := a.RTO(ctx, "svc_db"); !ok || got != 7*time.Second {
 		t.Fatalf("rto %v %v", got, ok)
+	}
+}
+
+func TestDrillsOnOnlyDefaultsOnForNoRow(t *testing.T) {
+	st, _, _ := drillApp(t)
+	ctx := context.Background()
+	if !DrillsOn(ctx, st.Q) {
+		t.Fatal("off with no setting")
+	}
+	if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	if DrillsOn(ctx, st.Q) {
+		t.Fatal("on while switched off")
+	}
+	if _, err := st.DB.Exec(`ALTER TABLE settings RENAME TO settings_gone`); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	if DrillsOn(ctx, st.Q) {
+		t.Fatal("on when the setting cannot be read")
+	}
+	if !strings.Contains(logs.String(), "drill switch not read") {
+		t.Fatalf("%s", logs.String())
 	}
 }

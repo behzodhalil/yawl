@@ -1,7 +1,9 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/behzodhalil/yawl/internal/server/app"
@@ -78,6 +80,9 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 	if d, err := q.LatestOKDrill(r.Context(), svc.ID); err == nil {
 		v := drillView(d)
 		out.LastOK = &v
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	if rpo, ok := h.a.RPO(r.Context(), svc.ID, h.a.Now()); ok {
 		out.RPOMs = rpo.Milliseconds()
@@ -95,10 +100,18 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.a.QueueDrill(r.Context(), svc.ID, actor(r))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		drillError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"id": id})
+}
+
+func drillError(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrDrillsPostgresOnly) || errors.Is(err, app.ErrNotCreated) {
+		code = http.StatusBadRequest
+	}
+	http.Error(w, err.Error(), code)
 }
 
 func readSwitch(w http.ResponseWriter, r *http.Request) (bool, bool) {
@@ -122,7 +135,7 @@ func (h *handler) setServiceDrill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.a.SetServiceDrill(r.Context(), svc.ID, on); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		drillError(w, err)
 		return
 	}
 	writeJSON(w, drillSwitch{on})
