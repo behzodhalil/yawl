@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -277,6 +278,24 @@ func PanelBackupMissed(lastGood, text string) notify.Message {
 func PanelBackupOK(text string) notify.Message {
 	return notify.New(ok, "Backup completed", "Completed", "Panel backup succeeded again", text).
 		Add("Panel", "this panel").Open("Backup storage", "/settings/storage")
+}
+
+func PanelUpdateRolledBack(from, to, reason string) notify.Message {
+	text := fmt.Sprintf("Update to v%s did not come up; the panel went back to v%s: %s.", to, from, reason)
+	return notify.New(fail, "Update rolled back", "Rolled back", "Panel update rolled back", text).
+		Add("Panel", "this panel").Add("Tried", "v"+to).Add("Now running", "v"+from).AddCode("Reason", reason).
+		Then("Check the update journal before trying again.").Open("Updates", "/settings/updates")
+}
+
+func PanelUpdateBlocked(to, floor, reason string) notify.Message {
+	back := "could not go back"
+	if floor != "" {
+		back = "cannot go back past v" + floor
+	}
+	text := fmt.Sprintf("Update to v%s did not come up and %s: %s.", to, back, reason)
+	return notify.New(fail, "Update failed", "Failed", "Panel update failed", text).
+		Add("Panel", "this panel").Add("Tried", "v"+to).AddCode("Reason", reason).
+		Then("Check the update journal and the panel's logs.").Open("Updates", "/settings/updates")
 }
 
 func LogAlert(label, what, value, first, text string) notify.Message {

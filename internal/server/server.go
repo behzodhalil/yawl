@@ -136,6 +136,9 @@ func Run(ctx context.Context, args []string, version string) error {
 	}
 	defer st.Close()
 	a := app.New(st)
+	if err := a.TakeUpdateResult(context.Background(), o.data); err != nil {
+		slog.Error("update result not taken", "err", err)
+	}
 	if a.Limits, err = app.ParseLimits(o.limits); err != nil {
 		return err
 	}
