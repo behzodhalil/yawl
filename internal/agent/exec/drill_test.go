@@ -163,6 +163,14 @@ func TestDrillSpec(t *testing.T) {
 	}
 }
 
+func TestDrillSQLSkipsTempTables(t *testing.T) {
+	for name, q := range map[string]string{"baseline": baselineSQL, "count": countSQL} {
+		if !strings.Contains(q, "c.relpersistence <> 't'") {
+			t.Errorf("%s SQL counts other sessions' temp tables: %s", name, q)
+		}
+	}
+}
+
 func TestDrillMasksStorageSecret(t *testing.T) {
 	d, _, a := drillSetup(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
 		return "", 1, "denied for sk-123456", nil
