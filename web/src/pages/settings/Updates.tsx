@@ -89,7 +89,7 @@ export function Updates() {
       ? "The check stopped before it finished. Check that the panel is working."
       : result.outcome === "rolled_back"
         ? `The panel went back to v${result.from}: ${result.reason}.`
-        : `It cannot go back past v${result.from}: ${result.reason}.`;
+        : `It could not go back: ${result.reason}.`;
   return (
     <Card title="Updates" className="max-w-[var(--w-form)]">
       <p>This panel runs <code>{s.current === "dev" ? "dev" : "v" + s.current}</code>.</p>
@@ -123,8 +123,8 @@ export function Updates() {
       )}
       {!phase && prev && admin && (
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="secondary" disabled={busy || !!s.prev_blocked} onClick={() => setConfirmingBack(true)}>{`${verb} to v${prev}`}</Button>
-          {s.prev_blocked && <span className="text-kumo-subtle">{s.prev_blocked}</span>}
+          <Button variant="secondary" disabled={busy || !!s.prev_blocked} aria-describedby={s.prev_blocked ? "prev-blocked" : undefined} onClick={() => setConfirmingBack(true)}>{`${verb} to v${prev}`}</Button>
+          {s.prev_blocked && <span id="prev-blocked" className="text-kumo-subtle">{s.prev_blocked}</span>}
           {backupFailed && lastKind === "rollback" && <Button variant="destructive" disabled={busy} onClick={() => setAsking("rollback")}>{`${verb} without a backup`}</Button>}
         </div>
       )}

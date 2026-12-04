@@ -96,9 +96,9 @@ describe("Updates rollback", () => {
   });
 
   it("says what a blocked result cannot do, and shows nothing for ok", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "data changed", journal: "", at: "x" } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "the data needs v1.1.0 or newer", journal: "", at: "x" } } });
     render(<Updates />);
-    expect(await screen.findByText("It cannot go back past v1.0.0: data changed.")).toBeTruthy();
+    expect(await screen.findByText("It could not go back: the data needs v1.1.0 or newer.")).toBeTruthy();
     expect(document.querySelector("details")).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe("Updates rollback", () => {
     fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", prev: "1.1.0", prev_blocked: "Data changed since v1.1.0." } });
     render(<Updates />);
     expect(((await screen.findByRole("button", { name: "Go back to v1.1.0" })) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Data changed since v1.1.0.")).toBeTruthy();
+    expect(screen.getByText("Data changed since v1.1.0.").id).toBe((screen.getByRole("button", { name: "Go back to v1.1.0" })).getAttribute("aria-describedby"));
   });
 
   it("offers going back without a backup when the backup fails", async () => {
