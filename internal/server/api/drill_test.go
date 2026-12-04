@@ -72,3 +72,26 @@ func TestViewerCannotRunDrill(t *testing.T) {
 		t.Fatalf("viewer GET: %d", res.StatusCode)
 	}
 }
+
+func TestDrillRunNowRefusedWhenOff(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", pgYAML)
+	call(t, srv, tok, "PUT", "/api/settings/drill", `{"enabled":false}`)
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/db/drills", ""); res.StatusCode != 400 || strings.TrimSpace(string(b)) != "restore drills are off" {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+}
+
+func TestDrillSwitchesAreAdminOnly(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", pgYAML)
+	dev := memberToken(t, srv, tok, "dev@acme.uz", "developer")
+	for _, path := range []string{"/api/settings/drill", "/api/services/acme/production/db/drill"} {
+		if res, _ := call(t, srv, dev, "PUT", path, `{"enabled":false}`); res.StatusCode != 403 {
+			t.Fatalf("developer PUT %s: %d", path, res.StatusCode)
+		}
+		if res, b := call(t, srv, tok, "PUT", path, `{"enabled":false}`); res.StatusCode != 200 {
+			t.Fatalf("admin PUT %s: %d %s", path, res.StatusCode, b)
+		}
+	}
+}

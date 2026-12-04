@@ -29,6 +29,9 @@ func (a *App) QueueDrill(ctx context.Context, serviceID, actor string) (string, 
 	if err != nil {
 		return "", err
 	}
+	if svc.Drill != 1 || !DrillsOn(ctx, a.St.Q) {
+		return "", errors.New("restore drills are off")
+	}
 	var backupID string
 	if b, err := a.St.Q.LatestDrillableBackup(ctx, svc.ID); err == nil {
 		backupID = b.ID
@@ -58,8 +61,30 @@ func (a *App) SetServiceDrill(ctx context.Context, serviceID string, on bool) er
 				return err
 			}
 		}
+		if !on {
+			if err := closeDrillIncidents(ctx, q, a.Now().UnixMilli(), svc.ID, svc.Project+"/"+svc.Env+"/"+svc.Name); err != nil {
+				return err
+			}
+		}
 		return q.SetServiceDrill(ctx, db.SetServiceDrillParams{Drill: boolInt(on), ID: svc.ID})
 	})
+}
+
+func closeDrillIncidents(ctx context.Context, q *db.Queries, now int64, serviceID, label string) error {
+	if u, _ := q.GetSetting(ctx, "watch.url"); u == "" {
+		return nil
+	}
+	for _, incident := range []string{"drill:" + serviceID, "drill:" + serviceID + ":failed"} {
+		evID := store.NewID("evt_")
+		if err := q.InsertEvent(ctx, db.InsertEventParams{ID: evID, Kind: "drill.off", SubjectID: serviceID, Actor: "system", BodyJson: "{}", CreatedAt: now, UpdatedAt: now}); err != nil {
+			return err
+		}
+		if err := q.InsertOutbox(ctx, db.InsertOutboxParams{ID: store.NewID("obx_"), EventID: evID, Channel: "telegram", NextAttemptAt: now,
+			Incident: incident, Action: "close", Quiet: 1, Label: label, CreatedAt: now, UpdatedAt: now}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *App) SetDrills(ctx context.Context, on bool) error {
@@ -67,6 +92,20 @@ func (a *App) SetDrills(ctx context.Context, on bool) error {
 		if on && !DrillsOn(ctx, q) {
 			if err := q.SetSetting(ctx, db.SetSettingParams{Key: "drill.on_at", Value: strconv.FormatInt(a.Now().UnixMilli(), 10)}); err != nil {
 				return err
+			}
+		}
+		if !on {
+			dbs, err := q.ListBackupCandidates(ctx)
+			if err != nil {
+				return err
+			}
+			for _, s := range dbs {
+				if s.Kind != "postgres" {
+					continue
+				}
+				if err := closeDrillIncidents(ctx, q, a.Now().UnixMilli(), s.ID, s.Project+"/"+s.Env+"/"+s.Name); err != nil {
+					return err
+				}
 			}
 		}
 		return q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: strconv.FormatInt(boolInt(on), 10)})

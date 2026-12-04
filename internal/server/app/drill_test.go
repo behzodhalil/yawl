@@ -85,3 +85,49 @@ func TestDrillSwitchesStampOnAt(t *testing.T) {
 		t.Fatal("a web service took a drill switch")
 	}
 }
+
+func TestQueueDrillRefusesWhenOff(t *testing.T) {
+	st, a, _ := drillApp(t)
+	ctx := context.Background()
+	a.SetServiceDrill(ctx, "svc_db", false)
+	if _, err := a.QueueDrill(ctx, "svc_db", "owner"); err == nil || err.Error() != "restore drills are off" {
+		t.Fatalf("service off: %v", err)
+	}
+	a.SetServiceDrill(ctx, "svc_db", true)
+	a.SetDrills(ctx, false)
+	if _, err := a.QueueDrill(ctx, "svc_db", "owner"); err == nil || err.Error() != "restore drills are off" {
+		t.Fatalf("global off: %v", err)
+	}
+	if backups, _ := st.Q.ListBackups(ctx, "svc_db"); len(backups) != 0 {
+		t.Fatalf("queued a backup while off: %+v", backups)
+	}
+}
+
+func drillCloses(t *testing.T, st *store.Store) map[string]bool {
+	t.Helper()
+	rows, _ := st.Q.ListOutbox(context.Background())
+	out := map[string]bool{}
+	for _, r := range rows {
+		if r.Action == "close" && r.Quiet == 1 {
+			out[r.Incident] = true
+		}
+	}
+	return out
+}
+
+func TestSwitchingOffClosesDrillIncidents(t *testing.T) {
+	for name, off := range map[string]func(*App) error{
+		"service": func(a *App) error { return a.SetServiceDrill(context.Background(), "svc_db", false) },
+		"global":  func(a *App) error { return a.SetDrills(context.Background(), false) },
+	} {
+		st, a, _ := drillApp(t)
+		st.Q.SetSetting(context.Background(), db.SetSettingParams{Key: "watch.url", Value: "https://w.example"})
+		if err := off(a); err != nil {
+			t.Fatal(err)
+		}
+		closes := drillCloses(t, st)
+		if !closes["drill:svc_db"] || !closes["drill:svc_db:failed"] || closes["drill:svc_1"] {
+			t.Fatalf("%s: closes %v", name, closes)
+		}
+	}
+}

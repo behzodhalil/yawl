@@ -456,3 +456,19 @@ func TestRunWaitsForItsBackup(t *testing.T) {
 		t.Fatalf("row %+v", r)
 	}
 }
+
+func TestQueuedDrillSkippedWhenSwitchedOff(t *testing.T) {
+	for name, off := range map[string]string{
+		"global off":  `INSERT INTO settings (key, value) VALUES ('drill.enabled', '0')`,
+		"service off": `UPDATE services SET drill = 0 WHERE id = 'svc_db'`,
+	} {
+		d, st, gw, _ := drillWorld(t)
+		drillableBackup(t, st, "svc_db", "bak_1", 1)
+		queueDrill(t, st, "drl_1", "svc_db", "bak_1", "srv_1")
+		st.DB.Exec(off)
+		d.Tick(context.Background())
+		if r := drillRow(t, st, "drl_1"); r.State != "skipped" || r.Cause != "restore drills are off" || len(gw.sent) != 0 {
+			t.Fatalf("%s: row %+v sent %v", name, r, gw.names())
+		}
+	}
+}

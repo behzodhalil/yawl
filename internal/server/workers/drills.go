@@ -197,6 +197,9 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 	if err != nil {
 		return err
 	}
+	if svc.Drill != 1 || !app.DrillsOn(ctx, d.St.Q) {
+		return d.finish(ctx, r, svc, "skipped", "restore drills are off", 0, nil)
+	}
 	bak, err := d.St.Q.GetBackup(ctx, r.BackupID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && bak.State == "deleted" {
 		return d.finish(ctx, r, svc, "skipped", "the backup was removed before the drill ran", 0, nil)
