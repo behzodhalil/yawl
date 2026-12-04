@@ -31,6 +31,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/server/notify"
 	"github.com/behzodhalil/yawl/internal/server/store"
 	"github.com/behzodhalil/yawl/internal/server/store/db"
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/server/vault"
 	"github.com/behzodhalil/yawl/internal/server/watch"
 	"github.com/behzodhalil/yawl/internal/server/workers"
@@ -114,6 +115,9 @@ func ExitCode(err error) int {
 func Run(ctx context.Context, args []string, version string) error {
 	if len(args) > 0 && args[0] == "restore" {
 		return restoreCmd(ctx, args[1:])
+	}
+	if len(args) > 0 && args[0] == "update-guard" {
+		return updateguard.Main(ctx, args[1:])
 	}
 	o, pos, err := flags("server", args)
 	if err != nil {
