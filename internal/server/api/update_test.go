@@ -209,14 +209,15 @@ type guarded struct {
 	available bool
 	backup    error
 	during    func()
-	probe     bool
+	probe     int
+	target    int
 	probed    []string
 }
 
 func guardedAPI(t *testing.T, version string, rel *httptest.Server, key ed25519.PublicKey, managed bool) *guarded {
 	t.Helper()
 	_, _, a := setupApp(t)
-	g := &guarded{exe: filepath.Join(t.TempDir(), "yawl"), data: t.TempDir(), available: true, probe: true}
+	g := &guarded{exe: filepath.Join(t.TempDir(), "yawl"), data: t.TempDir(), available: true, probe: updateguard.GuardProtocol, target: updateguard.GuardProtocol}
 	os.WriteFile(g.exe, []byte("server "+version), 0o755)
 	g.srv = httptest.NewServer(New(Deps{App: a, Version: version, Exe: g.exe, Data: g.data, Listen: "127.0.0.1:7000", Managed: managed,
 		Restart: func() { g.restarts++ },
@@ -227,8 +228,11 @@ func guardedAPI(t *testing.T, version string, rel *httptest.Server, key ed25519.
 			return g.backup
 		},
 		GuardAvailable: func() bool { return g.available },
-		ProbeGuard: func(prev string) bool {
-			g.probed = append(g.probed, prev)
+		ProbeGuard: func(bin string) int {
+			g.probed = append(g.probed, bin)
+			if bin == g.exe {
+				return g.target
+			}
 			return g.probe
 		},
 		StartGuard: func(args []string) error {
@@ -290,8 +294,69 @@ func TestUpdateStartsGuard(t *testing.T) {
 	if len(g.starts) != 1 || !slices.Equal(g.starts[0], want) {
 		t.Fatalf("started %q", g.starts)
 	}
-	if !g.locked(t) || g.restarts != 1 {
-		t.Fatalf("lock missing or restarts %d", g.restarts)
+	if !g.locked(t) || g.restarts != 1 || !slices.Equal(g.probed, []string{g.exe + ".prev"}) {
+		t.Fatalf("lock missing, restarts %d or probed %q", g.restarts, g.probed)
+	}
+}
+
+func TestDowngradeGuardedOnlyWhenTargetHasHealth(t *testing.T) {
+	rel, key := updateServer(t, "1.1.0", true)
+	for name, tc := range map[string]struct {
+		target int
+		guard  string
+	}{
+		"pre-feature": {0, `"guard":false`},
+		"guarded":     {updateguard.GuardProtocol, `"guard":true`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := guardedAPI(t, "1.2.0", rel, key, false)
+			g.target = tc.target
+			res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.1.0"}`)
+			if res.StatusCode != 202 || !strings.Contains(string(b), tc.guard) {
+				t.Fatalf("%d %s", res.StatusCode, b)
+			}
+			if !slices.Equal(g.probed, []string{g.exe + ".prev", g.exe}) || g.locked(t) != (tc.target > 0) ||
+				len(g.starts) != tc.target || contents(t, g.exe) != "server 1.1.0" {
+				t.Fatalf("probed %q starts %d exe %q", g.probed, len(g.starts), contents(t, g.exe))
+			}
+		})
+	}
+}
+
+func TestGuardNeedsProtocol(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.1.0", rel, key, false)
+	g.probe = updateguard.GuardProtocol - 1
+	res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.2.0"}`)
+	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) || len(g.starts) != 0 {
+		t.Fatalf("%d %s starts %d", res.StatusCode, b, len(g.starts))
+	}
+}
+
+func TestGuardGetsAbsoluteData(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.1.0", rel, key, false)
+	g.srv.Close()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	os.Mkdir("data", 0o700)
+	_, _, a := setupApp(t)
+	g.srv = httptest.NewServer(New(Deps{App: a, Version: "1.1.0", Exe: g.exe, Data: "data", Listen: "127.0.0.1:7000",
+		GuardAvailable: func() bool { return true },
+		ProbeGuard:     func(string) int { return updateguard.GuardProtocol },
+		StartGuard:     func(args []string) error { g.starts = append(g.starts, args); return nil },
+		Floor:          func(context.Context, string) (string, error) { return "", nil },
+		Updater: func() (update.Updater, error) {
+			return update.Updater{Base: rel.URL, Latest: rel.URL + "/latest", Key: key}, nil
+		}}))
+	t.Cleanup(g.srv.Close)
+	tok, _ := a.CreateToken(context.Background(), "x")
+	if res, b := call(t, g.srv, tok, "POST", "/api/update", `{"version":"1.2.0"}`); res.StatusCode != 202 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	want, _ := filepath.Abs("data")
+	if len(g.starts) != 1 || !slices.Contains(g.starts[0], want) || slices.Contains(g.starts[0], "data") {
+		t.Fatalf("started %q, want --data %s", g.starts, want)
 	}
 }
 
@@ -523,7 +588,7 @@ func TestOneSwapAtATime(t *testing.T) {
 func TestUpdateWithoutGuardInOldBinary(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.1.0", rel, key, false)
-	g.probe = false
+	g.probe = 0
 	res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.2.0"}`)
 	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) {
 		t.Fatalf("%d %s", res.StatusCode, b)
@@ -537,7 +602,7 @@ func TestRollbackWithoutGuardInLeftBinary(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.2.0", rel, key, false)
 	g.withPrev(t, "1.1.0")
-	g.probe = false
+	g.probe = 0
 	res, b := call(t, g.srv, g.tok, "POST", "/api/update/rollback", `{}`)
 	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) {
 		t.Fatalf("%d %s", res.StatusCode, b)

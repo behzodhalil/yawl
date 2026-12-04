@@ -29,6 +29,19 @@ const (
 	panelUnit      = "yawl-server"
 )
 
+const GuardProtocol = 1
+
+const probeAnswer = "ok"
+
+func ParseProbe(out string) int {
+	word, n, _ := strings.Cut(strings.TrimSpace(out), " ")
+	protocol, err := strconv.Atoi(n)
+	if word != probeAnswer || err != nil || protocol < 0 {
+		return 0
+	}
+	return protocol
+}
+
 const (
 	OutcomeOK         = "ok"
 	OutcomeRolledBack = "rolled_back"
@@ -193,12 +206,12 @@ func Main(ctx context.Context, args []string) error {
 	fs.StringVar(&g.Listen, "listen", "", "address the panel serves on")
 	fs.StringVar(&g.From, "from", "", "version before the update")
 	fs.StringVar(&g.To, "to", "", "version the update installed")
-	probe := fs.Bool("probe", false, "print ok and exit: this binary can guard an update")
+	probe := fs.Bool("probe", false, "print ok and the guard protocol, then exit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *probe {
-		fmt.Println("ok")
+		fmt.Println(probeAnswer, GuardProtocol)
 		return nil
 	}
 	if g.Exe == "" || g.Data == "" || g.Listen == "" || g.From == "" || g.To == "" {

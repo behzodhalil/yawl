@@ -312,11 +312,14 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 			_, err := exec.LookPath("systemd-run")
 			return err == nil && !o.managed
 		},
-		ProbeGuard: func(prev string) bool {
+		ProbeGuard: func(bin string) int {
 			ctx, cancel := context.WithTimeout(ctx, guardProbeTimeout)
 			defer cancel()
-			out, err := exec.CommandContext(ctx, prev, "server", "update-guard", "--probe").Output()
-			return err == nil && strings.TrimSpace(string(out)) == "ok"
+			out, err := exec.CommandContext(ctx, bin, "server", "update-guard", "--probe").Output()
+			if err != nil {
+				return 0
+			}
+			return updateguard.ParseProbe(string(out))
 		},
 		StartGuard: func(args []string) error {
 			out, err := exec.Command("systemd-run", args...).CombinedOutput()

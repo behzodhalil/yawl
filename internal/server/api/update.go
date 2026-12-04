@@ -263,16 +263,23 @@ func (h *handler) backupFirst(ctx context.Context, skip bool) (string, error) {
 }
 
 func (h *handler) startGuard(from, to string) bool {
-	if !h.guardAvailable() || h.d.StartGuard == nil || h.d.ProbeGuard == nil || !h.d.ProbeGuard(h.d.Exe+".prev") {
+	if !h.guardAvailable() || h.d.StartGuard == nil || h.d.ProbeGuard == nil || h.d.ProbeGuard(h.d.Exe+".prev") < updateguard.GuardProtocol {
 		return false
 	}
-	if err := updateguard.WriteLock(h.d.Data, time.Now()); err != nil {
+	if downgrade := update.Older(to, from); downgrade && h.d.ProbeGuard(h.d.Exe) < updateguard.GuardProtocol {
 		return false
 	}
-	err := h.d.StartGuard([]string{"--unit", guardUnit, "--collect", h.d.Exe + ".prev", "server", "update-guard",
-		"--exe", h.d.Exe, "--data", h.d.Data, "--listen", h.d.Listen, "--from", from, "--to", to})
+	data, err := filepath.Abs(h.d.Data)
 	if err != nil {
-		os.Remove(filepath.Join(h.d.Data, updateguard.LockFile))
+		return false
+	}
+	if err := updateguard.WriteLock(data, time.Now()); err != nil {
+		return false
+	}
+	err = h.d.StartGuard([]string{"--unit", guardUnit, "--collect", h.d.Exe + ".prev", "server", "update-guard",
+		"--exe", h.d.Exe, "--data", data, "--listen", h.d.Listen, "--from", from, "--to", to})
+	if err != nil {
+		os.Remove(filepath.Join(data, updateguard.LockFile))
 		return false
 	}
 	return true

@@ -374,7 +374,15 @@ func TestMainProbe(t *testing.T) {
 	os.Stdout = stdout
 	w.Close()
 	out, _ := io.ReadAll(r)
-	if err != nil || string(out) != "ok\n" {
+	if err != nil || string(out) != "ok 1\n" || ParseProbe(string(out)) != GuardProtocol {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestParseProbe(t *testing.T) {
+	for out, want := range map[string]int{"ok 1\n": 1, "ok 2": 2, "ok\n": 0, "": 0, "ok x": 0, "unknown server command": 0, "ok -1": 0} {
+		if got := ParseProbe(out); got != want {
+			t.Errorf("%q: %d, want %d", out, got, want)
+		}
 	}
 }
