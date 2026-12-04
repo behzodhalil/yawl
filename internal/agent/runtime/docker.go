@@ -62,6 +62,33 @@ func (d *Docker) EnsureNetwork(ctx context.Context, name string) error {
 	return err
 }
 
+func (d *Docker) InternalNetwork(ctx context.Context, name string, labels map[string]string) error {
+	d.netMu.Lock()
+	defer d.netMu.Unlock()
+	_, err := d.C.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Internal: true, Labels: labels})
+	return err
+}
+
+func (d *Docker) RemoveNetworks(ctx context.Context, labels map[string]string) error {
+	d.netMu.Lock()
+	defer d.netMu.Unlock()
+	f := make(client.Filters)
+	for k, v := range labels {
+		f = f.Add("label", k+"="+v)
+	}
+	ns, err := d.C.NetworkList(ctx, client.NetworkListOptions{Filters: f})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, n := range ns.Items {
+		if _, err := d.C.NetworkRemove(ctx, n.ID, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (d *Docker) Start(ctx context.Context, s ContainerSpec) (string, error) {
 	hc := &container.HostConfig{
 		LogConfig:     container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},

@@ -589,6 +589,35 @@ type ReleaseArgs struct {
 	Networks                           []string `json:",omitempty"`
 }
 
+const CmdRehearse = "Rehearse"
+
+type RehearseDB struct {
+	Name                  string
+	Version               int
+	Vars                  []string
+	Key, SHA256, DrillKey string
+	SizeBytes             int64
+}
+
+type RehearseArgs struct {
+	Release   ReleaseArgs
+	Storage   Storage
+	Databases []RehearseDB
+}
+
+type TableLock struct {
+	Database, Table, Mode string
+	HeldMs                int64
+}
+
+type RehearseData struct {
+	Skipped    string `json:",omitempty"`
+	RestoreMs  int64
+	ReleaseMs  int64
+	Locks      []TableLock `json:",omitempty"`
+	Unmeasured string      `json:",omitempty"`
+}
+
 type EnsureDomainArgs struct {
 	Host, ExpectIP, Container string
 	Port                      int
