@@ -16,6 +16,30 @@ func DrillsOn(ctx context.Context, q *db.Queries) bool {
 	return err != nil || v != "0"
 }
 
+func DrilledDatabases(ctx context.Context, q *db.Queries) ([]db.ListBackupCandidatesRow, error) {
+	if !DrillsOn(ctx, q) {
+		return nil, nil
+	}
+	dbs, err := q.ListDatabaseServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []db.ListBackupCandidatesRow
+	for _, s := range dbs {
+		if s.Kind != "postgres" {
+			continue
+		}
+		svc, err := q.GetService(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		if svc.Drill == 1 {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
 func (a *App) postgres(ctx context.Context, serviceID string) (db.GetServiceRow, error) {
 	svc, err := a.St.Q.GetService(ctx, serviceID)
 	if err == nil && svc.Kind != "postgres" {

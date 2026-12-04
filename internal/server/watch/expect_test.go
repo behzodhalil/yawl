@@ -58,6 +58,7 @@ func TestBuild(t *testing.T) {
 	want := []Expectation{
 		{ID: "backup:svc_db", Kind: "backup", Subject: "backup:svc_db", Label: "acme/production/db backups", Server: "srv_1", Project: "acme"},
 		{ID: "cron:svc_cron", Kind: "cron", Subject: "cron:svc_cron", Label: "acme/production/report", Target: cron.PanelZone() + " 0 3 * * *", Server: "srv_1", Project: "acme", PeriodS: 3600},
+		{ID: "drill:svc_db", Kind: "drill", Subject: "drill:svc_db", Label: "acme/production/db restore drills", Server: "srv_1", Project: "acme"},
 		{ID: "hb:hb_1", Kind: "heartbeat", Subject: "hb:hb_1", Label: "laptop backup", Target: "tok1", PeriodS: 86400, GraceS: 3600},
 		{ID: "panel", Kind: "panel", Subject: "panel", Label: "The panel", Server: "srv_1"},
 		{ID: "server:srv_1", Kind: "server", Subject: "server:srv_1", Label: "hel1", Server: "srv_1"},
@@ -110,12 +111,46 @@ func TestChats(t *testing.T) {
 		t.Fatalf("no routes: %s", g)
 	}
 	set("telegram.relay_routes", `{"-100":{"servers":["srv_2"]},"-200":{"projects":["acme"]}}`)
-	want := `{"backup:svc_db":["7","-200"],"cron:svc_cron":["7","-200"],"server:srv_1":["7"],"service:svc_api":["7","-200"]}`
+	want := `{"backup:svc_db":["7","-200"],"cron:svc_cron":["7","-200"],"drill:svc_db":["7","-200"],"server:srv_1":["7"],"service:svc_api":["7","-200"]}`
 	if g := got(); g != want {
 		t.Fatalf("routed:\n%s\nwant\n%s", g, want)
 	}
 	set("telegram.relay_routes", `{"7":{"servers":["srv_2"]},"-100":{"servers":["srv_2"]},"-200":{"projects":["acme"]}}`)
 	if g := got(); !strings.Contains(g, `"server:srv_1":[]`) || strings.Contains(g, `"panel"`) || strings.Contains(g, `"hb:`) {
 		t.Fatalf("none: %s", g)
+	}
+}
+
+func TestBuildDrillSwitches(t *testing.T) {
+	st := seedWorld(t)
+	ctx := context.Background()
+	has := func() bool {
+		got, err := Build(ctx, st.Q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range got {
+			if e.Kind == ExpectDrill {
+				return true
+			}
+		}
+		return false
+	}
+	if !has() {
+		t.Fatal("a Postgres database with drills on has no drill expectation")
+	}
+	st.DB.Exec(`UPDATE services SET drill = 0 WHERE id = 'svc_db'`)
+	if has() {
+		t.Fatal("service switch off still expects a drill")
+	}
+	st.DB.Exec(`UPDATE services SET drill = 1 WHERE id = 'svc_db'`)
+	st.Q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: "0"})
+	if has() {
+		t.Fatal("global switch off still expects a drill")
+	}
+	st.Q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: "1"})
+	st.DB.Exec(`UPDATE services SET kind = 'mariadb' WHERE id = 'svc_db'`)
+	if has() {
+		t.Fatal("MariaDB expects a drill")
 	}
 }

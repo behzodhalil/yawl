@@ -78,6 +78,7 @@ func (w *Watcher) Tick(ctx context.Context) error {
 				slog.Warn("watcher: expectations", "err", err)
 			}
 			w.backups(ctx, c, u)
+			w.drills(ctx, c, u)
 		}
 	}
 	return w.quiet(ctx, ms)
@@ -192,6 +193,26 @@ func (w *Watcher) backups(ctx context.Context, c watch.Client, url string) {
 			continue
 		}
 		if _, err := c.Signal(ctx, "backup:"+d.ID, b.FinishedAt.Int64); err == nil {
+			w.set(ctx, k, mark)
+		}
+	}
+}
+
+func (w *Watcher) drills(ctx context.Context, c watch.Client, url string) {
+	dbs, err := app.DrilledDatabases(ctx, w.St.Q)
+	if err != nil {
+		return
+	}
+	for _, d := range dbs {
+		ok, err := w.St.Q.LatestOKDrill(ctx, d.ID)
+		if err != nil || !ok.FinishedAt.Valid {
+			continue
+		}
+		k, mark := "watch.drill."+d.ID, url+"|"+strconv.FormatInt(ok.FinishedAt.Int64, 10)
+		if w.get(ctx, k) == mark {
+			continue
+		}
+		if _, err := c.Signal(ctx, "drill:"+d.ID, ok.FinishedAt.Int64); err == nil {
 			w.set(ctx, k, mark)
 		}
 	}

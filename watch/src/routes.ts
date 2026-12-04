@@ -39,9 +39,10 @@ async function signed(req: Request, url: URL, body: string, id: string, db: D1Da
   const route = `${req.method} ${url.pathname}`;
   if (route === "POST /signal") {
     const s = JSON.parse(body) as { subject: string; at?: number };
-    const own = id === "panel" ? s.subject === "panel" || s.subject.startsWith("backup:") : s.subject === "server:" + id;
+    const panelStamped = s.subject.startsWith("backup:") || s.subject.startsWith("drill:");
+    const own = id === "panel" ? s.subject === "panel" || panelStamped : s.subject === "server:" + id;
     if (!own) return text("a signal may only speak for its sender", 403);
-    const at = id === "panel" && s.subject.startsWith("backup:") && typeof s.at === "number" ? s.at : now;
+    const at = id === "panel" && panelStamped && typeof s.at === "number" ? s.at : now;
     await setSignal(db, s.subject, at);
     if (id !== "panel") return json({ ack: now });
     const [lr, ob] = await db.batch([

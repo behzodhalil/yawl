@@ -85,25 +85,17 @@ func (d *Drills) Tick(ctx context.Context) error {
 }
 
 func (d *Drills) drilled(ctx context.Context) ([]db.GetServiceRow, error) {
-	if !app.DrillsOn(ctx, d.St.Q) {
-		return nil, nil
-	}
-	dbs, err := d.St.Q.ListDatabaseServices(ctx)
+	dbs, err := app.DrilledDatabases(ctx, d.St.Q)
 	if err != nil {
 		return nil, err
 	}
 	var out []db.GetServiceRow
 	for _, s := range dbs {
-		if s.Kind != "postgres" {
-			continue
-		}
 		svc, err := d.St.Q.GetService(ctx, s.ID)
 		if err != nil {
 			return nil, err
 		}
-		if svc.Drill == 1 {
-			out = append(out, svc)
-		}
+		out = append(out, svc)
 	}
 	return out, nil
 }

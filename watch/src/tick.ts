@@ -10,6 +10,7 @@ export const MAX_FETCHES = 40;
 export const MAX_SENDS = 5;
 const DAY = 86_400_000;
 const BACKUP_AFTER = 26 * 3_600_000;
+const DRILL_AFTER = 8 * DAY;
 
 type Row = Expectation & { created_at: number; public: boolean | number };
 type State = { id: string; ok: number; misses: number; since: number; detail: string };
@@ -94,6 +95,13 @@ export async function tick(db: D1Database, env: Env, now: number, fetcher: typeo
     const at = signals.get(e.subject);
     const late = now - last(e) > BACKUP_AFTER;
     if (late) openIf(e, `${e.label}: no backup has succeeded in 26 hours (last: ${when(at, now, tz)}).`);
+    else closeIf(e);
+    results[e.subject] = { ok: !late, detail: late ? "late" : "", since: last(e), at: now };
+  }
+  for (const e of list.filter((e) => e.kind === "drill")) {
+    const at = signals.get(e.subject);
+    const late = now - last(e) > DRILL_AFTER;
+    if (late) openIf(e, `${e.label}: no restore drill has passed in 8 days (last: ${when(at, now, tz)}).`);
     else closeIf(e);
     results[e.subject] = { ok: !late, detail: late ? "late" : "", since: last(e), at: now };
   }
