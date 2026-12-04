@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"testing"
 	"time"
@@ -129,5 +130,66 @@ func TestSwitchingOffClosesDrillIncidents(t *testing.T) {
 		if !closes["drill:svc_db"] || !closes["drill:svc_db:failed"] || closes["drill:svc_1"] {
 			t.Fatalf("%s: closes %v", name, closes)
 		}
+	}
+}
+
+func finishedBackup(t *testing.T, st *store.Store, id string, finishedAt int64) {
+	t.Helper()
+	ctx := context.Background()
+	st.Q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: "svc_db", ObjectKey: id, CreatedAt: finishedAt, UpdatedAt: 1})
+	st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", FinishedAt: sql.NullInt64{Int64: finishedAt, Valid: true}, UpdatedAt: 1, ID: id})
+}
+
+func TestRPOFromShippedWAL(t *testing.T) {
+	st, a, now := drillApp(t)
+	ctx := context.Background()
+	st.DB.ExecContext(ctx, `UPDATE services SET pitr = 1 WHERE id = 'svc_db'`)
+	st.Q.InsertBaseBackup(ctx, db.InsertBaseBackupParams{ID: "bak_base", ServiceID: "svc_db", ObjectKey: "base", CreatedAt: 1, UpdatedAt: 1})
+	st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", FinishedAt: sql.NullInt64{Int64: 1, Valid: true}, UpdatedAt: 1, ID: "bak_base"})
+	shipped := now.Add(-90*time.Second + walSlack).UnixMilli()
+	st.Q.SetSetting(ctx, db.SetSettingParams{Key: "pitr.shipped.svc_db", Value: strconv.FormatInt(shipped, 10)})
+	if got, ok := a.RPO(ctx, "svc_db", *now); !ok || got != 90*time.Second {
+		t.Fatalf("rpo %v %v", got, ok)
+	}
+}
+
+func TestRPOFromNewestDump(t *testing.T) {
+	st, a, now := drillApp(t)
+	ctx := context.Background()
+	if _, ok := a.RPO(ctx, "svc_db", *now); ok {
+		t.Fatal("no backup must be unknown")
+	}
+	finishedBackup(t, st, "bak_old", now.Add(-30*time.Hour).UnixMilli())
+	finishedBackup(t, st, "bak_new", now.Add(-5*time.Hour).UnixMilli())
+	if got, ok := a.RPO(ctx, "svc_db", *now); !ok || got != 5*time.Hour {
+		t.Fatalf("rpo %v %v", got, ok)
+	}
+	if got, _ := a.RPO(ctx, "svc_db", now.Add(-10*time.Hour)); got != 0 {
+		t.Fatalf("future dump must clamp to 0, got %v", got)
+	}
+	st.DB.ExecContext(ctx, `UPDATE services SET pitr = 1 WHERE id = 'svc_db'`)
+	if got, ok := a.RPO(ctx, "svc_db", *now); !ok || got != 5*time.Hour {
+		t.Fatalf("pitr without shipped WAL falls back to the dump: %v %v", got, ok)
+	}
+}
+
+func TestRTOFromNewestOKDrill(t *testing.T) {
+	st, a, now := drillApp(t)
+	ctx := context.Background()
+	if _, ok := a.RTO(ctx, "svc_db"); ok {
+		t.Fatal("no drill must be unknown")
+	}
+	drill := func(id, state string, ms, created int64) {
+		st.Q.InsertDrill(ctx, db.InsertDrillParams{ID: id, ServiceID: "svc_db", BackupID: "b", ServerID: "srv_1", CreatedAt: created, UpdatedAt: created})
+		st.Q.FinishDrill(ctx, db.FinishDrillParams{State: state, RestoreMs: ms, TablesJson: "[]", UpdatedAt: created, ID: id})
+	}
+	drill("drl_failed", "failed", 999, now.UnixMilli())
+	if _, ok := a.RTO(ctx, "svc_db"); ok {
+		t.Fatal("only failed drills must be unknown")
+	}
+	drill("drl_old", "ok", 4000, 10)
+	drill("drl_new", "ok", 7000, 20)
+	if got, ok := a.RTO(ctx, "svc_db"); !ok || got != 7*time.Second {
+		t.Fatalf("rto %v %v", got, ok)
 	}
 }

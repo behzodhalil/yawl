@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/behzodhalil/yawl/internal/server/store"
 	"github.com/behzodhalil/yawl/internal/server/store/db"
@@ -134,4 +135,36 @@ func (a *App) SetDrills(ctx context.Context, on bool) error {
 		}
 		return q.SetSetting(ctx, db.SetSettingParams{Key: "drill.enabled", Value: strconv.FormatInt(boolInt(on), 10)})
 	})
+}
+
+func (a *App) RPO(ctx context.Context, serviceID string, now time.Time) (time.Duration, bool) {
+	svc, err := a.St.Q.GetService(ctx, serviceID)
+	if err != nil {
+		return 0, false
+	}
+	at := int64(0)
+	if svc.Pitr == 1 {
+		if _, to, _, err := a.PITRWindow(ctx, serviceID); err == nil {
+			at = to
+		}
+	}
+	if at == 0 {
+		b, err := a.St.Q.LatestOKBackup(ctx, serviceID)
+		if err != nil {
+			return 0, false
+		}
+		at = b.CreatedAt
+		if b.FinishedAt.Valid {
+			at = b.FinishedAt.Int64
+		}
+	}
+	return max(now.Sub(time.UnixMilli(at)), 0), true
+}
+
+func (a *App) RTO(ctx context.Context, serviceID string) (time.Duration, bool) {
+	d, err := a.St.Q.LatestOKDrill(ctx, serviceID)
+	if err != nil {
+		return 0, false
+	}
+	return time.Duration(d.RestoreMs) * time.Millisecond, true
 }

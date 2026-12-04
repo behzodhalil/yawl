@@ -79,6 +79,12 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 		v := drillView(d)
 		out.LastOK = &v
 	}
+	if rpo, ok := h.a.RPO(r.Context(), svc.ID, h.a.Now()); ok {
+		out.RPOMs = rpo.Milliseconds()
+	}
+	if rto, ok := h.a.RTO(r.Context(), svc.ID); ok {
+		out.RTOMs = rto.Milliseconds()
+	}
 	writeJSON(w, out)
 }
 
