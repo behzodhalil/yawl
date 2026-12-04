@@ -32,6 +32,7 @@ export type ServiceForm = {
   steps?: Steps;
   noindex?: boolean; www?: string;
   watch?: string[]; no_preview?: boolean;
+  no_rehearse?: boolean;
   replicas?: number;
   tags?: string[];
 };
