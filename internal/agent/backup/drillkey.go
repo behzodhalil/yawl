@@ -71,7 +71,7 @@ func readDrillKey(path string) (*age.X25519Identity, error) {
 	}
 	id, err := age.ParseX25519Identity(strings.TrimSpace(string(raw)))
 	if err != nil {
-		return nil, fmt.Errorf("the drill key %s is corrupt (not an age X25519 key); move it aside and the next drill makes a new one", path)
+		return nil, fmt.Errorf("the drill key %s is corrupt (not an age X25519 key); move it aside and the next backup makes a new one", path)
 	}
 	return id, nil
 }
