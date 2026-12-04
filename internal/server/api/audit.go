@@ -112,6 +112,8 @@ var sentences = map[string]string{
 	"DELETE /api/heartbeats/{id}":                                 "deleted a heartbeat",
 	"POST /api/incidents/{id}/note":                               "wrote a note on an incident",
 	"POST /api/update":                                            "updated Yawl",
+	"POST /api/update/rollback":                                   "went back to the previous panel version",
+	"DELETE /api/update/result":                                   "dismissed the update result",
 	"POST /api/adopt":                                             "accepted what the servers run",
 	"DELETE /api/services/{project}/{env}/{name}":                 "deleted {project}/{env}/{name}",
 	"DELETE /api/environments/{project}/{env}":                    "deleted {project}/{env}",

@@ -13,6 +13,7 @@ import (
 
 	"github.com/behzodhalil/yawl/internal/server/app"
 	"github.com/behzodhalil/yawl/internal/server/store"
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 )
 
 func TestTelegramTokenSealed(t *testing.T) {
@@ -289,5 +290,55 @@ func TestAgentPathsNotSPA(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode == 404 || res.StatusCode == 200 || strings.Contains(string(b), "<html") {
 		t.Fatalf("POST /agent/join: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestAgentsSeeNoVersionWhileUpdateChecked(t *testing.T) {
+	data := t.TempDir()
+	now := time.Now()
+	if err := updateguard.WriteLock(data, now); err != nil {
+		t.Fatal(err)
+	}
+	if v := agentVersion(data, "1.3.0", now); v != "" {
+		t.Fatalf("while checked: %q", v)
+	}
+	os.Remove(filepath.Join(data, updateguard.LockFile))
+	if v := agentVersion(data, "1.3.0", now); v != "1.3.0" {
+		t.Fatalf("after: %q", v)
+	}
+	updateguard.WriteResult(data, updateguard.Result{From: "1.2.0", To: "1.3.0", Outcome: updateguard.OutcomeRolledBack})
+	if v := agentVersion(data, "1.3.0", now); v != "" {
+		t.Fatalf("rolled back release: %q", v)
+	}
+	if v := agentVersion(data, "1.2.0", now); v != "1.2.0" {
+		t.Fatalf("release put back: %q", v)
+	}
+}
+
+func TestAgentsDroppedWhenCheckClears(t *testing.T) {
+	data := t.TempDir()
+	if err := updateguard.WriteLock(data, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cleared := make(chan struct{})
+	go afterGuard(context.Background(), data, 10*time.Millisecond, func() { close(cleared) })
+	select {
+	case <-cleared:
+		t.Fatal("cleared while the lock is held")
+	case <-time.After(50 * time.Millisecond):
+	}
+	os.Remove(filepath.Join(data, updateguard.LockFile))
+	select {
+	case <-cleared:
+	case <-time.After(2 * time.Second):
+		t.Fatal("not cleared after the lock went")
+	}
+}
+
+func TestNoGuardWatchWithoutLock(t *testing.T) {
+	called := false
+	afterGuard(context.Background(), t.TempDir(), time.Millisecond, func() { called = true })
+	if called {
+		t.Fatal("cleared without a check")
 	}
 }

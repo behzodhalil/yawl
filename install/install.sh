@@ -171,7 +171,7 @@ fi
 
 if ! command -v docker >/dev/null 2>&1; then
   apt-get update -q
-  apt-get install -y -q ca-certificates curl gnupg
+  apt-get install -y -q ca-certificates curl gnupg dbus
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc

@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/base32"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -35,6 +36,21 @@ func Open(path string) (*Store, error) {
 	goose.SetLogger(goose.NopLogger())
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		return nil, err
+	}
+	version, err := goose.GetDBVersion(d)
+	if err != nil {
+		d.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	var pending []int64
+	for _, f := range rollbackFloors {
+		if f.Migration > version {
+			pending = append(pending, f.Migration)
+		}
+	}
+	if err := writeFloorIfPending(filepath.Dir(path), pending); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("write update floor: %w", err)
 	}
 	if err := goose.Up(d, "migrations"); err != nil {
 		d.Close()

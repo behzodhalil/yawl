@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -232,5 +233,192 @@ func TestInstallScriptChecksSumsHeader(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("install.sh does not check the SHA256SUMS header with %q", want)
 		}
+	}
+}
+
+func TestOlder(t *testing.T) {
+	for _, c := range [][2]string{{"0.9.9", "0.10.0"}, {"1.2", "1.2.1"}, {"0.0.1-accept", "0.0.2-accept"}} {
+		if !Older(c[0], c[1]) || Older(c[1], c[0]) {
+			t.Errorf("Older(%s, %s)", c[0], c[1])
+		}
+	}
+}
+
+func swapFixture(t *testing.T) (dir, exe, nw string) {
+	dir = t.TempDir()
+	exe = filepath.Join(dir, "yawl")
+	nw = filepath.Join(dir, ".yawl-new-1")
+	os.WriteFile(exe, []byte("A"), 0o755)
+	return
+}
+
+func TestSwapKeepingPrev(t *testing.T) {
+	_, exe, nw := swapFixture(t)
+	os.WriteFile(nw, []byte("B"), 0o755)
+	if err := SwapKeepingPrev(nw, exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "B" {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapKeepingPrevRestoresOnFailure(t *testing.T) {
+	dir, exe, _ := swapFixture(t)
+	if err := SwapKeepingPrev(filepath.Join(dir, "missing"), exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("prev left behind: %v", err)
+	}
+}
+
+func TestSwapBack(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe, []byte("B"), 0o755)
+	os.WriteFile(exe+".prev", []byte("A"), 0o755)
+	os.WriteFile(exe+".failed", []byte("older"), 0o755)
+	if err := SwapBack(exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".failed"); string(b) != "B" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("prev left behind: %v", err)
+	}
+}
+
+func TestSwapBackWithoutPrevLeavesExe(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	if err := SwapBack(exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".failed"); !os.IsNotExist(err) {
+		t.Fatalf("failed created: %v", err)
+	}
+}
+
+func TestSwapKeepingPrevReplacesStalePrevAndKeepsExe(t *testing.T) {
+	dir, exe, nw := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("stale"), 0o755)
+	if err := SwapKeepingPrev(filepath.Join(dir, "missing"), exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("exe after failed swap: %q", b)
+	}
+	os.WriteFile(nw, []byte("B"), 0o755)
+	if err := SwapKeepingPrev(nw, exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapByRenamesRestoresExe(t *testing.T) {
+	dir, exe, _ := swapFixture(t)
+	if err := swapByRenames(filepath.Join(dir, "missing"), exe, exe+".prev"); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapWithPrev(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("Z"), 0o755)
+	if err := SwapWithPrev(exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "Z" {
+		t.Fatalf("exe %q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("prev %q", b)
+	}
+	if _, err := os.Stat(exe + ".next"); !os.IsNotExist(err) {
+		t.Fatalf("next left: %v", err)
+	}
+}
+
+func TestSwapWithPrevUndoKeepsExe(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("Z"), 0o755)
+	errDisk := errors.New("input/output error")
+	var gaps []string
+	old := rename
+	rename = func(from, to string) error {
+		if from == exe+".next" && to == exe+".prev" {
+			return errDisk
+		}
+		err := os.Rename(from, to)
+		if _, serr := os.Stat(exe); serr != nil {
+			gaps = append(gaps, from+" -> "+to)
+		}
+		return err
+	}
+	t.Cleanup(func() { rename = old })
+	if err := SwapWithPrev(exe); !errors.Is(err, errDisk) {
+		t.Fatalf("%v", err)
+	}
+	if len(gaps) != 0 {
+		t.Fatalf("exe missing after %q", gaps)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("exe %q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "Z" {
+		t.Fatalf("prev %q", b)
+	}
+}
+
+func TestParseTags(t *testing.T) {
+	for in, want := range map[string]Stamped{
+		"yawl.version.0.0.1_accept,yawl.guard.1": {"0.0.1-accept", 1},
+		"netgo,yawl.version.0.1.27,osusergo":     {"0.1.27", 0},
+		"yawl.version.0.1.27,yawl.guard.x":       {"0.1.27", 0},
+		"yawl.guard.2":                           {"", 2},
+		"netgo":                                  {},
+		"":                                       {},
+	} {
+		if got := parseTags(in); got != want {
+			t.Errorf("%q: got %+v want %+v", in, got, want)
+		}
+	}
+}
+
+func TestStampOfThisBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Stamp(exe)
+	if err != nil || st.Protocol != 0 || st.Version != "" {
+		t.Fatalf("got %+v, %v", st, err)
+	}
+}
+
+func TestStampNotGo(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stamp(p); err == nil {
+		t.Fatal("want error")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +15,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -161,3 +164,139 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 // A rename keeps the running process's file whole: it holds the old inode,
 // and the next start reads the new one.
 func Swap(path, exe string) error { return os.Rename(path, exe) }
+
+func SwapKeepingPrev(path, exe string) error {
+	prev := exe + ".prev"
+	os.Remove(prev)
+	if err := os.Link(exe, prev); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		return swapByRenames(path, exe, prev)
+	}
+	if err := os.Rename(path, exe); err != nil {
+		os.Remove(prev)
+		return err
+	}
+	return nil
+}
+
+func swapByRenames(path, exe, prev string) error {
+	if err := os.Rename(exe, prev); err != nil {
+		return err
+	}
+	if err := os.Rename(path, exe); err != nil {
+		if back := os.Rename(prev, exe); back != nil {
+			return errors.Join(err, back)
+		}
+		return err
+	}
+	return nil
+}
+
+func linkUnsupported(err error) bool {
+	return errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSYS)
+}
+
+func SwapBack(exe string) error {
+	prev, failed := exe+".prev", exe+".failed"
+	if _, err := os.Stat(prev); err != nil {
+		return err
+	}
+	os.Remove(failed)
+	if err := os.Link(exe, failed); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		if err := os.Rename(exe, failed); err != nil {
+			return err
+		}
+		if err := os.Rename(prev, exe); err != nil {
+			if back := os.Rename(failed, exe); back != nil {
+				return errors.Join(err, back)
+			}
+			return err
+		}
+		return nil
+	}
+	if err := os.Rename(prev, exe); err != nil {
+		os.Remove(failed)
+		return err
+	}
+	return nil
+}
+
+var rename = os.Rename
+
+func SwapWithPrev(exe string) error {
+	prev, next := exe+".prev", exe+".next"
+	if _, err := os.Stat(prev); err != nil {
+		return err
+	}
+	os.Remove(next)
+	if err := os.Link(exe, next); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		if err := rename(exe, next); err != nil {
+			return err
+		}
+	}
+	if err := rename(prev, exe); err != nil {
+		return errors.Join(err, rename(next, exe))
+	}
+	if err := rename(next, prev); err != nil {
+		if back := os.Link(exe, prev); back != nil {
+			return errors.Join(err, back)
+		}
+		return errors.Join(err, rename(next, exe))
+	}
+	return nil
+}
+
+func Older(a, b string) bool {
+	pa, pb := strings.Split(strings.SplitN(a, "-", 2)[0], "."), strings.Split(strings.SplitN(b, "-", 2)[0], ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return len(pa) < len(pb)
+}
+
+type Stamped struct {
+	Version  string
+	Protocol int
+}
+
+const (
+	versionTagPrefix = "yawl.version."
+	guardTagPrefix   = "yawl.guard."
+)
+
+func Stamp(path string) (Stamped, error) {
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return Stamped{}, err
+	}
+	for _, s := range info.Settings {
+		if s.Key == "-tags" {
+			return parseTags(s.Value), nil
+		}
+	}
+	return Stamped{}, nil
+}
+
+func parseTags(s string) Stamped {
+	var st Stamped
+	for _, tag := range strings.Split(s, ",") {
+		if v, ok := strings.CutPrefix(tag, versionTagPrefix); ok {
+			st.Version = strings.ReplaceAll(v, "_", "-")
+		} else if n, ok := strings.CutPrefix(tag, guardTagPrefix); ok {
+			st.Protocol, _ = strconv.Atoi(n)
+		}
+	}
+	return st
+}

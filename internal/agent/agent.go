@@ -88,7 +88,9 @@ func Run(ctx context.Context, args []string, version string) error {
 	if exe, err := os.Executable(); err == nil {
 		f := &Follow{Updater: func() (update.Updater, error) { return update.Default(*releaseBase) },
 			Current: version, Exe: exe, Every: time.Hour, Exit: func() { os.Exit(0) },
-			StatePath: filepath.Join(*data, "update-attempt")}
+			StatePath:   filepath.Join(*data, "update-attempt"),
+			SharesExe:   func() bool { return sharesExeWith(panelUnitPath, exe) },
+			DiskVersion: func() (string, error) { return diskVersion(exe) }}
 		cfg.Follow = func(ctx context.Context, v string, waitIdle conn.WaitUntilNoCommandInFlight) {
 			f.Wait = waitIdle
 			f.Check(ctx, v)
@@ -219,4 +221,43 @@ func defaultIP() string {
 	}
 	defer c.Close()
 	return c.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
+const panelUnitPath = "/etc/systemd/system/yawl-server.service"
+
+func sharesExeWith(unitPath, exe string) bool {
+	if self, err := filepath.EvalSymlinks(exe); err == nil {
+		if _, err := os.Stat(self + ".prev"); err == nil {
+			return true
+		}
+	}
+	b, err := os.ReadFile(unitPath)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return false
+		}
+		unitExe, err := filepath.EvalSymlinks(strings.Trim(strings.TrimLeft(fields[0], "-@!+:"), `"`))
+		if err != nil {
+			return false
+		}
+		self, err := filepath.EvalSymlinks(exe)
+		return err == nil && unitExe == self
+	}
+	return false
+}
+
+func diskVersion(exe string) (string, error) {
+	st, err := update.Stamp(exe)
+	if err == nil && st.Version == "" {
+		err = errors.New("binary carries no version")
+	}
+	return st.Version, err
 }

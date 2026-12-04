@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -104,8 +105,9 @@ func helloRepo(t *testing.T) []byte {
 
 func TestBoxes(t *testing.T) {
 	dist, a, bv := os.Getenv("YAWL_BOX_DIST"), os.Getenv("YAWL_BOX_A"), os.Getenv("YAWL_BOX_B")
-	if dist == "" || a == "" || bv == "" {
-		t.Skip("run through `make boxes`, which builds the two releases")
+	dead, crash := os.Getenv("YAWL_BOX_DEAD"), os.Getenv("YAWL_BOX_CRASH")
+	if dist == "" || a == "" || bv == "" || dead == "" || crash == "" {
+		t.Skip("run through `make boxes`, which builds the releases")
 	}
 	runDeadline = runDeadlineFor(t)
 	ctx := context.Background()
@@ -116,7 +118,8 @@ func TestBoxes(t *testing.T) {
 		}
 		for _, b := range []*Box{one, two} {
 			dctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			_, out := b.exec(dctx, "docker ps -a --format '{{.Names}} {{.Status}}'; journalctl -u yawl-server -u yawl-agent -u yawl-agent.service --no-pager | tail -60", nil)
+			_, out := b.exec(dctx, "docker ps -a --format '{{.Names}} {{.Status}}'; ls -l /usr/local/bin/; cat /var/lib/yawl/update-*.json 2>/dev/null; "+
+				"journalctl -u yawl-server -u yawl-update-guard -u yawl-agent -u yawl-agent.service --no-pager | tail -200", nil)
 			cancel()
 			t.Logf("%s:\n%s", b.Name, out)
 		}
@@ -345,7 +348,7 @@ func TestBoxes(t *testing.T) {
 	if !strings.Contains(url, "@10.73.0.") || !strings.Contains(url, "sslmode=require") {
 		t.Fatalf("production's DATABASE_URL is not the private address: %.40s…", url)
 	}
-	if got := strings.TrimSpace(one.Run(t, "docker run --rm --network host postgres:17 psql '"+url+"' -tAc 'SELECT v FROM note'", nil)); got != row {
+	if got := strings.TrimSpace(one.Run(t, "docker run --rm --quiet --network host postgres:17 psql '"+url+"' -tAc 'SELECT v FROM note'", nil)); got != row {
 		t.Fatalf("over the private network box one read %q, want %q", got, row)
 	}
 	if ports := two.Run(t, "docker port "+dbc, nil); !strings.Contains(ports, "10.73.0.") || strings.Contains(ports, "0.0.0.0") || strings.Contains(ports, "172.30.0.12") {
@@ -353,8 +356,10 @@ func TestBoxes(t *testing.T) {
 	}
 	t.Logf("network: handshake to a row read over WireGuard in %s", time.Since(netStart).Round(time.Second))
 
-	for _, f := range []string{"yawl-linux-" + arch, "SHA256SUMS", "SHA256SUMS.sig"} {
-		one.Put(t, "/srv/rel/v"+bv+"/"+f, 0o644, release(bv, f))
+	for _, v := range []string{a, bv, dead, crash} {
+		for _, f := range []string{"yawl-linux-" + arch, "SHA256SUMS", "SHA256SUMS.sig"} {
+			one.Put(t, "/srv/rel/v"+v+"/"+f, 0o644, release(v, f))
+		}
 	}
 	one.Run(t, "nohup python3 -m http.server 8099 --bind 0.0.0.0 --directory /srv/rel >/dev/null 2>&1 &", nil)
 	one.Run(t, `sed -i 's|^ExecStart=\(.*\)$|ExecStart=\1 --release-base http://127.0.0.1:8099|' /etc/systemd/system/yawl-server.service /etc/systemd/system/yawl-agent.service && systemctl daemon-reload && systemctl restart yawl-server yawl-agent`, nil)
@@ -392,4 +397,140 @@ func TestBoxes(t *testing.T) {
 	if total-before < 20 || failed > 0 {
 		t.Fatalf("update under load: %d of %d requests failed, %d during the update", failed, total, total-before)
 	}
+
+	type panelUpdate struct {
+		Current, Prev string
+		Guard         bool
+		Result        *struct{ To, Outcome, Reason string }
+	}
+	panelUpdateState := func() (u panelUpdate) {
+		one.API(t, "GET", "/api/update", nil, &u)
+		return
+	}
+	onDisk := func(v string) {
+		t.Helper()
+		if got := strings.TrimSpace(one.Run(t, "/usr/local/bin/yawl version", nil)); got != v {
+			t.Fatalf("box one's /usr/local/bin/yawl is v%s while the panel runs v%s", got, v)
+		}
+	}
+	accepted := func(path string, body any) {
+		t.Helper()
+		var code int
+		var raw json.RawMessage
+		defer func() {
+			if t.Failed() {
+				t.Logf("%s: last answer %d %s", path, code, raw)
+			}
+		}()
+		waitFor(t, 3*time.Minute, path+" accepted", func() bool {
+			raw = nil
+			code = one.API(t, "POST", path, body, &raw)
+			var r struct{ Guard bool }
+			json.Unmarshal(raw, &r)
+			if code == 202 && !r.Guard {
+				t.Fatalf("%s started no guard: %s", path, raw)
+			}
+			return code == 202
+		})
+	}
+	panelOn := func(v, prev string) {
+		t.Helper()
+		waitFor(t, 4*time.Minute, "the panel on "+v+" with "+prev+" to go back to", func() bool {
+			u := panelUpdateState()
+			return u.Current == v && u.Prev == prev
+		})
+		onDisk(v)
+	}
+	rolledBackFrom := func(to string) string {
+		t.Helper()
+		start := time.Now()
+		accepted("/api/update", map[string]string{"version": to})
+		var u panelUpdate
+		waitFor(t, 4*time.Minute, "the panel back on "+bv+" after "+to, func() bool {
+			u = panelUpdateState()
+			return u.Current == bv && u.Result != nil && u.Result.To == to && u.Result.Outcome == "rolled_back"
+		})
+		onDisk(bv)
+		t.Logf("update to %s: back on %s by itself in %s: %s", to, bv, time.Since(start).Round(time.Second), u.Result.Reason)
+		return u.Result.Reason
+	}
+	rolledBackNotices := func(want string) {
+		t.Helper()
+		n := ""
+		defer func() {
+			if t.Failed() {
+				t.Logf("panel.update.rolled_back notifications: %s, want %s", n, want)
+			}
+		}()
+		waitFor(t, time.Minute, want+" panel.update.rolled_back notifications", func() bool {
+			n = strings.TrimSpace(one.Run(t, `python3 -c "import sqlite3; print(sqlite3.connect('/var/lib/yawl/yawl.db').execute(`+
+				`\"SELECT count(*) FROM outbox o JOIN events e ON e.id = o.event_id WHERE e.kind = 'panel.update.rolled_back'\").fetchone()[0])"`, nil))
+			return n == want
+		})
+	}
+	neverFollowed := func(versions ...string) {
+		t.Helper()
+		journal := two.Run(t, "journalctl -u yawl-agent --no-pager", nil)
+		_, disk := two.Try("/usr/local/bin/yawl version")
+		for _, v := range versions {
+			if strings.Contains(journal, "to="+v) || strings.Contains(disk, v) {
+				t.Fatalf("box two's agent followed v%s, a release still being checked; its binary says %q", v, disk)
+			}
+		}
+	}
+	agentsOn := func(v string) {
+		t.Helper()
+		start := time.Now()
+		waitFor(t, 5*time.Minute, "both agents connected on "+v, func() bool {
+			var ss []struct {
+				Offline      bool
+				AgentVersion string `json:"agent_version"`
+			}
+			one.API(t, "GET", "/api/servers", nil, &ss)
+			on := 0
+			for _, s := range ss {
+				if !s.Offline && s.AgentVersion == v {
+					on++
+				}
+			}
+			return len(ss) == 2 && on == 2
+		})
+		t.Logf("agents: both connected on %s %s later", v, time.Since(start).Round(time.Second))
+	}
+
+	if u := panelUpdateState(); !u.Guard {
+		t.Fatalf("GET /api/update says box one has no guard: %+v", u)
+	}
+	t.Log("guard: GET /api/update says guard true on box one")
+	if reason := rolledBackFrom(dead); reason != "no answer in 2 minutes" {
+		t.Fatalf("the dead release went back for %q", reason)
+	}
+	rolledBackNotices("1")
+	if code := one.API(t, "DELETE", "/api/update/result", nil, nil); code != 204 {
+		t.Fatalf("dismiss: %d", code)
+	}
+	if u := panelUpdateState(); u.Result != nil {
+		t.Fatalf("the dismissed result is still shown: %+v", *u.Result)
+	}
+
+	one.Put(t, "/usr/local/bin/yawl-crash-real", 0o755, release(crash, "yawl-real-linux-"+arch))
+	if reason := rolledBackFrom(crash); reason != "restarted while being checked" && reason != "stopped answering" {
+		t.Fatalf("the crashing release went back for %q", reason)
+	}
+	rolledBackNotices("2")
+	neverFollowed(dead, crash)
+	agentsOn(bv)
+	if got := strings.TrimSpace(two.Run(t, "/usr/local/bin/yawl version", nil)); got != bv {
+		t.Fatalf("box two's /usr/local/bin/yawl is v%s after the crash, want the panel's v%s", got, bv)
+	}
+
+	accepted("/api/update", map[string]string{"version": a})
+	panelOn(a, bv)
+	accepted("/api/update/rollback", map[string]any{})
+	panelOn(bv, a)
+	rollbackStart := time.Now()
+	accepted("/api/update/rollback", map[string]any{})
+	panelOn(a, bv)
+	t.Logf("rollback: the panel went back to %s by hand in %s", a, time.Since(rollbackStart).Round(time.Second))
+	agentsOn(a)
 }

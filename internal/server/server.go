@@ -31,9 +31,11 @@ import (
 	"github.com/behzodhalil/yawl/internal/server/notify"
 	"github.com/behzodhalil/yawl/internal/server/store"
 	"github.com/behzodhalil/yawl/internal/server/store/db"
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/server/vault"
 	"github.com/behzodhalil/yawl/internal/server/watch"
 	"github.com/behzodhalil/yawl/internal/server/workers"
+	"github.com/behzodhalil/yawl/internal/systemdbus"
 	"github.com/behzodhalil/yawl/internal/update"
 	"github.com/behzodhalil/yawl/web"
 )
@@ -104,6 +106,44 @@ func flagSet(fs *flag.FlagSet, name string) (set bool) {
 	return set
 }
 
+const (
+	guardBusTimeout = 5 * time.Second
+	guardPollEvery  = 2 * time.Second
+	guardUnit       = "yawl-update-guard.service"
+)
+
+func agentVersion(data, version string, now time.Time) string {
+	if updateguard.Checking(data, now) || rolledBack(data, version) {
+		return ""
+	}
+	return version
+}
+
+func rolledBack(data, version string) bool {
+	for _, name := range []string{updateguard.ResultFile, updateguard.SeenFile} {
+		if r, err := updateguard.ReadResult(filepath.Join(data, name)); err == nil {
+			return r.To == version && r.Outcome == updateguard.OutcomeRolledBack
+		}
+	}
+	return false
+}
+
+func afterGuard(ctx context.Context, data string, every time.Duration, cleared func()) {
+	if !updateguard.Checking(data, time.Now()) {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for updateguard.Checking(data, time.Now()) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+	cleared()
+}
+
 func ExitCode(err error) int {
 	if errors.Is(err, app.ErrClaimed) {
 		return 3
@@ -114,6 +154,9 @@ func ExitCode(err error) int {
 func Run(ctx context.Context, args []string, version string) error {
 	if len(args) > 0 && args[0] == "restore" {
 		return restoreCmd(ctx, args[1:])
+	}
+	if len(args) > 0 && args[0] == "update-guard" {
+		return updateguard.Main(ctx, args[1:])
 	}
 	o, pos, err := flags("server", args)
 	if err != nil {
@@ -216,6 +259,9 @@ func Run(ctx context.Context, args []string, version string) error {
 
 func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	ctx, stop := context.WithCancel(ctx)
+	if err := a.TakeUpdateResult(ctx, o.data); err != nil {
+		slog.Error("update result not taken", "err", err)
+	}
 	defer stop()
 	log := slog.Default()
 	ca, err := join.LoadOrCreateCA(o.etc)
@@ -240,10 +286,17 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 		}
 	}
 	gw := gateway.New(st.Q, ca, log)
-	gw.Version = o.version
+	gw.Version = func() string { return agentVersion(o.data, o.version, time.Now()) }
+	go afterGuard(ctx, o.data, guardPollEvery, func() {
+		if err := a.TakeUpdateResult(ctx, o.data); err != nil {
+			log.Error("update result not taken", "err", err)
+		}
+		gw.DropAll()
+	})
 	gh := &github.Client{API: setting(ctx, st, "github.api_url", "https://api.github.com"),
 		Web: setting(ctx, st, "github.web_url", "https://github.com"), HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
 	exe, _ := os.Executable()
+	bus := systemdbus.Bus{}
 	self := &workers.SelfBackup{St: st, V: v, Data: o.data, Etc: o.etc, Now: time.Now}
 	tokens := forgeTokens{gh: github.Tokens{C: gh, Q: st.Q, V: v}, gl: gitlab.Tokens{Q: st.Q, V: v}, gt: gitea.Tokens{Q: st.Q, V: v}}
 	mux := http.NewServeMux()
@@ -254,8 +307,30 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	apiH := api.New(api.Deps{App: a, GW: gw, PublicURL: o.publicURL, Vault: v,
 		TelegramBase: setting(ctx, st, "telegram.base_url", notify.TelegramAPI), Tokens: tokens, RunSelfBackup: self.Run, Terms: gatewayTerms{gw},
 		ImportDir: filepath.Join(o.data, "imports"), Managed: o.managed, InstallURL: o.installURL, Releases: o.releaseBase, TrustedProxy: cellGateway,
-		Version: o.version, Exe: exe, Restart: func() { time.AfterFunc(time.Second, stop) },
-		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) }})
+		Version: o.version, Exe: exe, Data: o.data, Restart: func() { time.AfterFunc(time.Second, stop) },
+		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) },
+		Listen:  o.listen,
+		GuardAvailable: func() bool {
+			if o.managed {
+				return false
+			}
+			ctx, cancel := context.WithTimeout(ctx, guardBusTimeout)
+			defer cancel()
+			return bus.Available(ctx)
+		},
+		ProbeGuard: func(bin string) int {
+			s, _ := update.Stamp(bin)
+			return s.Protocol
+		},
+		StartGuard: func(argv []string) error {
+			ctx, cancel := context.WithTimeout(ctx, guardBusTimeout)
+			defer cancel()
+			err := bus.StartTransient(ctx, guardUnit, argv)
+			if err != nil {
+				log.Error("update guard did not start", "err", err)
+			}
+			return err
+		}})
 	mux.Handle("/api/", apiH)
 	mux.Handle("/auth/sso/", apiH)
 	ghh := api.GitHub(a, v, gh, o.publicURL)
@@ -418,7 +493,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shut)
-	gw.Close()
+	gw.DropAll()
 	runner.Wait()
 	return err
 }

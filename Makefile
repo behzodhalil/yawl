@@ -47,7 +47,10 @@ release: web watch
 	for arch in amd64 arm64; do \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath \
 			-ldflags "-X main.version=$(VERSION) -X github.com/behzodhalil/yawl/internal/update.ReleaseKey=$(PUB)" \
+			-tags "yawl.version.$(subst -,_,$(VERSION)),yawl.guard.1" \
 			-o dist/v$(VERSION)/yawl-linux-$$arch ./cmd/yawl || exit 1; \
+		go version -m dist/v$(VERSION)/yawl-linux-$$arch | grep -q 'yawl.guard.1' || exit 1; \
+		go version -m dist/v$(VERSION)/yawl-linux-$$arch | grep -q 'yawl.version.$(subst -,_,$(VERSION))' || exit 1; \
 	done
 	go run ./tools/sign sums --version $(VERSION) dist/v$(VERSION) $(KEY)
 	go run ./tools/sign stamp install/install.sh $(KEY) > dist/v$(VERSION)/install.sh
@@ -68,10 +71,23 @@ github-release:
 
 HZ_A = 0.0.1-accept
 HZ_B = 0.0.2-accept
+HZ_DEAD = 0.0.3-accept-dead
+HZ_CRASH = 0.0.4-accept-crash
 accept-releases:
 	@mkdir -p dist; test -f dist/hetzner.key || go run ./tools/sign keygen dist/hetzner.key >/dev/null
 	$(MAKE) release VERSION=$(HZ_A) KEY=dist/hetzner.key
 	$(MAKE) release VERSION=$(HZ_B) KEY=dist/hetzner.key
+	rm -rf dist/v$(HZ_CRASH) dist/v$(HZ_DEAD)
+	$(MAKE) release VERSION=$(HZ_CRASH) KEY=dist/hetzner.key
+	mkdir -p dist/v$(HZ_DEAD)
+	for arch in amd64 arm64; do \
+		printf '#!/bin/sh\nexit 1\n' > dist/v$(HZ_DEAD)/yawl-linux-$$arch && \
+		mv dist/v$(HZ_CRASH)/yawl-linux-$$arch dist/v$(HZ_CRASH)/yawl-real-linux-$$arch && \
+		printf '#!/bin/sh\ntimeout 15 "$$(dirname "$$0")/yawl-crash-real" "$$@"\nexit 1\n' > dist/v$(HZ_CRASH)/yawl-linux-$$arch && \
+		chmod 755 dist/v$(HZ_DEAD)/yawl-linux-$$arch dist/v$(HZ_CRASH)/yawl-linux-$$arch || exit 1; \
+	done
+	go run ./tools/sign sums --version $(HZ_DEAD) dist/v$(HZ_DEAD) dist/hetzner.key
+	go run ./tools/sign sums --version $(HZ_CRASH) dist/v$(HZ_CRASH) dist/hetzner.key
 
 hcloud-token:
 	@test -n "$$HCLOUD_TOKEN" || { echo "hetzner needs HCLOUD_TOKEN; a run costs about an hour of a cx22." >&2; exit 1; }
@@ -84,7 +100,7 @@ hetzner: hcloud-token accept-releases
 # in Docker Desktop's VM. boxes-clean removes the boxes, their network, their
 # image caches and the box image.
 boxes: accept-releases
-	$$(command -v caffeinate >/dev/null && echo caffeinate -i) env YAWL_BOX_DIST=$(CURDIR)/dist YAWL_BOX_A=$(HZ_A) YAWL_BOX_B=$(HZ_B) go test -tags boxes -count=1 -timeout 60m -v -run TestBoxes$$ ./test/boxes/
+	$$(command -v caffeinate >/dev/null && echo caffeinate -i) env YAWL_BOX_DIST=$(CURDIR)/dist YAWL_BOX_A=$(HZ_A) YAWL_BOX_B=$(HZ_B) YAWL_BOX_DEAD=$(HZ_DEAD) YAWL_BOX_CRASH=$(HZ_CRASH) go test -tags boxes -count=1 -timeout 75m -v -run TestBoxes$$ ./test/boxes/
 
 boxes-clean:
 	-docker rm -f box-one box-two box-s3
