@@ -400,6 +400,7 @@ func TestBoxes(t *testing.T) {
 
 	type panelUpdate struct {
 		Current, Prev string
+		Guard         bool
 		Result        *struct{ To, Outcome, Reason string }
 	}
 	panelUpdateState := func() (u panelUpdate) {
@@ -497,6 +498,10 @@ func TestBoxes(t *testing.T) {
 		t.Logf("agents: both connected on %s %s later", v, time.Since(start).Round(time.Second))
 	}
 
+	if u := panelUpdateState(); !u.Guard {
+		t.Fatalf("GET /api/update says box one has no guard: %+v", u)
+	}
+	t.Log("guard: GET /api/update says guard true on box one")
 	if reason := rolledBackFrom(dead); reason != "no answer in 2 minutes" {
 		t.Fatalf("the dead release went back for %q", reason)
 	}
