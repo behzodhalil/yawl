@@ -1,0 +1,101 @@
+//go:build docker
+
+package exec
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"filippo.io/age"
+	"github.com/moby/moby/client"
+
+	"github.com/behzodhalil/yawl/internal/agent/backup"
+	"github.com/behzodhalil/yawl/internal/agent/runtime"
+	"github.com/behzodhalil/yawl/internal/proto"
+)
+
+func TestRehearseOnARealCopy(t *testing.T) {
+	ctx := context.Background()
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := "pgvector/pgvector:pg17-trixie"
+	var dump bytes.Buffer
+	exit, stderr, err := rt.RunOnce(ctx, runtime.ContainerSpec{Image: image, Cmd: []string{"sh", "-c", sourceDumpScript}}, nil, &dump)
+	if err != nil || exit != 0 {
+		t.Fatalf("source dump exit %d: %s %v", exit, stderr, err)
+	}
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	kr, sealTo := keyring(t)
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	id, err := backup.DrillKey(d.DrillDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enc bytes.Buffer
+	w, _ := age.Encrypt(&enc, id.Recipient())
+	w.Write(dump.Bytes())
+	w.Close()
+	stubHost(t, roomyDisk, 4*gb)
+	storage := proto.Storage{Endpoint: s3Serving(t, enc.Bytes()), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk", Insecure: true}
+	rehearse := func(t *testing.T, deploy, script string) (proto.Result, proto.RehearseData) {
+		t.Helper()
+		res := d.Handle(ctx, cmd(t, proto.CmdRehearse, proto.RehearseArgs{
+			Release: proto.ReleaseArgs{Project: "acme", Env: "production", Service: "api", Image: image, Kind: "worker", Deploy: deploy,
+				Cmd: []string{"sh", "-c", script}, Timeout: 2 * time.Minute,
+				Vars: []proto.SealedVar{{Key: "DATABASE_URL", Box: sealTo("postgres://app:live@acme-db:5432/app?sslmode=disable")}}},
+			Storage: storage,
+			Databases: []proto.RehearseDB{{Name: "acme-db", Version: 17, Vars: []string{"DATABASE_URL"}, Key: "k", SHA256: sumOf(enc.Bytes()),
+				DrillKey: backup.Fingerprint(id.Recipient()), SizeBytes: int64(dump.Len())}},
+		}))
+		var data proto.RehearseData
+		if res.OK {
+			json.Unmarshal(res.Data, &data)
+		}
+		left, err := rt.List(ctx, map[string]string{rehearsalDeployLabel: deploy})
+		if err != nil || len(left) != 0 {
+			t.Fatalf("containers left %+v %v", left, err)
+		}
+		if _, err := rt.C.NetworkInspect(ctx, "yawl-rehearsal-"+deploy, client.NetworkInspectOptions{}); err == nil {
+			t.Fatal("the rehearsal network was left behind")
+		}
+		return res, data
+	}
+
+	t.Run("lock", func(t *testing.T) {
+		res, data := rehearse(t, "dep_rhlock", `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "BEGIN; LOCK TABLE t IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1.5); COMMIT;"`)
+		if !res.OK || data.Skipped != "" || data.Unmeasured != "" || len(data.Locks) != 1 {
+			t.Fatalf("%+v %+v", res, data)
+		}
+		l := data.Locks[0]
+		t.Logf("restore %d ms, release %d ms, lock %+v", data.RestoreMs, data.ReleaseMs, l)
+		if l.Database != "acme-db" || l.Table != "public.t" || l.Mode != "AccessExclusiveLock" || l.HeldMs <= 1000 || l.HeldMs > 5000 {
+			t.Fatalf("lock %+v", l)
+		}
+		if data.RestoreMs <= 0 || data.ReleaseMs < 1500 {
+			t.Fatalf("%+v", data)
+		}
+	})
+
+	t.Run("failure", func(t *testing.T) {
+		res, _ := rehearse(t, "dep_rhfail", `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER TABLE missing ADD COLUMN x int"`)
+		t.Log(res.Cause)
+		if res.OK || !strings.Contains(res.Cause, "exited with code 1 on a copy of acme-db") || !strings.Contains(res.Cause, `relation "missing" does not exist`) {
+			t.Fatalf("%+v", res)
+		}
+	})
+
+	t.Run("internet", func(t *testing.T) {
+		res, _ := rehearse(t, "dep_rhnet", `psql "postgres://app:x@example.com:5432/app?connect_timeout=5" -c "SELECT 1"`)
+		t.Log(res.Cause)
+		if res.OK || !strings.Contains(res.Cause, "tried to reach the network") || !strings.Contains(res.Cause, "example.com") || !strings.Contains(res.Cause, "switch rehearsal off for api") {
+			t.Fatalf("%+v", res)
+		}
+	})
+}
