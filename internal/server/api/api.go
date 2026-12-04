@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/behzodhalil/yawl/internal/proto"
@@ -67,13 +68,14 @@ type Sender interface {
 }
 
 type handler struct {
-	a       *app.App
-	gw      Sender
-	lim     *limiter
-	d       Deps
-	cli     *cliLogins
-	tix     *tickets
-	relayUp *relayUp
+	a        *app.App
+	gw       Sender
+	lim      *limiter
+	d        Deps
+	cli      *cliLogins
+	tix      *tickets
+	relayUp  *relayUp
+	swapping sync.Mutex
 }
 
 type Deps struct {
@@ -93,6 +95,10 @@ type Deps struct {
 	Data                 string
 	Restart              func()
 	Updater              func() (update.Updater, error)
+	Listen               string
+	GuardAvailable       func() bool
+	StartGuard           func(args []string) error
+	Floor                func(ctx context.Context, current string) (string, error)
 	CloudflareBase       string
 	WatchCode            func() ([]byte, error)
 	Terms                Terminals

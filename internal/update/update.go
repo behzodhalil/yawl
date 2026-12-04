@@ -225,6 +225,29 @@ func SwapBack(exe string) error {
 	return nil
 }
 
+func SwapWithPrev(exe string) error {
+	prev, next := exe+".prev", exe+".next"
+	if _, err := os.Stat(prev); err != nil {
+		return err
+	}
+	os.Remove(next)
+	if err := os.Link(exe, next); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		if err := os.Rename(exe, next); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(prev, exe); err != nil {
+		return errors.Join(err, os.Rename(next, exe))
+	}
+	if err := os.Rename(next, prev); err != nil {
+		return errors.Join(err, os.Rename(exe, prev), os.Rename(next, exe))
+	}
+	return nil
+}
+
 func Older(a, b string) bool {
 	pa, pb := strings.Split(strings.SplitN(a, "-", 2)[0], "."), strings.Split(strings.SplitN(b, "-", 2)[0], ".")
 	for i := 0; i < len(pa) && i < len(pb); i++ {

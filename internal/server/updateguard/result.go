@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 const (
@@ -12,6 +15,8 @@ const (
 	PrevFile   = "update-prev.json"
 	LockFile   = "update-guard.lock"
 )
+
+const LockStaleAfter = 10 * time.Minute
 
 type Prev struct {
 	Version string `json:"version"`
@@ -60,4 +65,18 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func WriteLock(data string, now time.Time) error {
+	return os.WriteFile(filepath.Join(data, LockFile), []byte(strconv.FormatInt(now.UnixMilli(), 10)), 0o600)
+}
+
+func Checking(data string, now time.Time) bool {
+	b, err := os.ReadFile(filepath.Join(data, LockFile))
+	if err != nil {
+		return false
+	}
+	ms, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	age := now.Sub(time.UnixMilli(ms))
+	return err == nil && age < LockStaleAfter && age > -LockStaleAfter
 }

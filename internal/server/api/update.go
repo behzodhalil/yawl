@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/server/workers"
@@ -17,12 +20,24 @@ import (
 func (h *handler) routesUpdate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update", h.updateState)
 	mux.HandleFunc("POST /api/update", h.updateNow)
+	mux.HandleFunc("POST /api/update/rollback", h.updateRollback)
+	mux.HandleFunc("DELETE /api/update/result", h.dismissUpdateResult)
 }
+
+const guardUnit = "yawl-update-guard"
+
+const (
+	refuseCloud    = "The cloud updates this panel."
+	refuseChecking = "an update is still being checked"
+	refuseNoPrev   = "There is no earlier version to go back to."
+)
 
 var errDev = errors.New("This is a development build; it does not update itself.")
 
+func (h *handler) devBuild() bool { return h.d.Version == "" || h.d.Version == "dev" }
+
 func (h *handler) updater() (update.Updater, error) {
-	if h.d.Version == "" || h.d.Version == "dev" {
+	if h.devBuild() {
 		return update.Updater{}, errDev
 	}
 	if h.d.Updater == nil {
@@ -35,8 +50,49 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"version": h.d.Version})
 }
 
+func (h *handler) guardAvailable() bool { return h.d.GuardAvailable != nil && h.d.GuardAvailable() }
+
+func (h *handler) floor(ctx context.Context) (string, error) {
+	if h.d.Floor != nil {
+		return h.d.Floor(ctx, h.d.Version)
+	}
+	return h.a.St.Floor(ctx, h.d.Version)
+}
+
+func (h *handler) previous() string {
+	p, err := updateguard.ReadPrev(h.d.Data)
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Stat(h.d.Exe + ".prev"); err != nil {
+		return ""
+	}
+	return p.Version
+}
+
+func (h *handler) prevBlocked(ctx context.Context, prev string) (string, error) {
+	floor, err := h.floor(ctx)
+	if err != nil || floor == "" || !update.Older(prev, floor) {
+		return "", err
+	}
+	return fmt.Sprintf("A change in v%s cannot be undone by going back past v%s.", h.d.Version, floor), nil
+}
+
 func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"current": h.d.Version}
+	out := map[string]any{"current": h.d.Version, "guard": h.guardAvailable()}
+	if prev := h.previous(); prev != "" {
+		out["prev"] = prev
+		blocked, err := h.prevBlocked(r.Context(), prev)
+		if err != nil {
+			blocked = "Could not read which versions the data allows: " + err.Error()
+		}
+		if blocked != "" {
+			out["prev_blocked"] = blocked
+		}
+	}
+	if res, err := updateguard.ReadResult(filepath.Join(h.d.Data, updateguard.SeenFile)); err == nil {
+		out["result"] = res
+	}
 	u, err := h.updater()
 	if err != nil {
 		out["error"] = err.Error()
@@ -53,7 +109,7 @@ func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 	if h.d.Managed {
-		http.Error(w, "The cloud updates this panel.", http.StatusConflict)
+		http.Error(w, refuseCloud, http.StatusConflict)
 		return
 	}
 	var in struct {
@@ -64,6 +120,15 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 	u, err := h.updater()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if !h.swapping.TryLock() {
+		http.Error(w, refuseChecking, http.StatusConflict)
+		return
+	}
+	defer h.swapping.Unlock()
+	if updateguard.Checking(h.d.Data, time.Now()) {
+		http.Error(w, refuseChecking, http.StatusConflict)
 		return
 	}
 	v := strings.TrimPrefix(in.Version, "v")
@@ -86,17 +151,11 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	backup := "skipped"
-	if !in.SkipBackup && h.d.RunSelfBackup != nil {
-		if err := h.d.RunSelfBackup(r.Context()); errors.Is(err, workers.ErrNoStorage) || errors.Is(err, workers.ErrNoRecovery) {
-			backup = "none: " + err.Error()
-		} else if err != nil {
-			os.Remove(path)
-			http.Error(w, "The backup before the update failed: "+err.Error()+". Fix it, or update without a backup.", http.StatusConflict)
-			return
-		} else {
-			backup = "taken"
-		}
+	backup, err := h.backupFirst(r.Context(), in.SkipBackup)
+	if err != nil {
+		os.Remove(path)
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	}
 	if err := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: h.d.Version}); err != nil {
 		os.Remove(path)
@@ -108,8 +167,105 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	h.acceptAndRestart(w, map[string]any{"version": v, "backup": backup, "guard": h.startGuard(h.d.Version, v)})
+}
+
+func (h *handler) updateRollback(w http.ResponseWriter, r *http.Request) {
+	if h.d.Managed {
+		http.Error(w, refuseCloud, http.StatusConflict)
+		return
+	}
+	if h.devBuild() {
+		http.Error(w, errDev.Error(), http.StatusConflict)
+		return
+	}
+	var in struct {
+		SkipBackup bool `json:"skip_backup"`
+	}
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+	if !h.swapping.TryLock() {
+		http.Error(w, refuseChecking, http.StatusConflict)
+		return
+	}
+	defer h.swapping.Unlock()
+	if updateguard.Checking(h.d.Data, time.Now()) {
+		http.Error(w, refuseChecking, http.StatusConflict)
+		return
+	}
+	prev := h.previous()
+	if prev == "" {
+		http.Error(w, refuseNoPrev, http.StatusConflict)
+		return
+	}
+	blocked, err := h.prevBlocked(r.Context(), prev)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if blocked != "" {
+		http.Error(w, blocked, http.StatusConflict)
+		return
+	}
+	backup, err := h.backupFirst(r.Context(), in.SkipBackup)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if err := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: h.d.Version}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := update.SwapWithPrev(h.d.Exe); err != nil {
+		if back := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: prev}); back != nil {
+			err = errors.Join(err, back)
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.acceptAndRestart(w, map[string]any{"version": prev, "backup": backup, "guard": h.startGuard(h.d.Version, prev)})
+}
+
+func (h *handler) dismissUpdateResult(w http.ResponseWriter, r *http.Request) {
+	if err := os.Remove(filepath.Join(h.d.Data, updateguard.SeenFile)); err != nil && !os.IsNotExist(err) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) backupFirst(ctx context.Context, skip bool) (string, error) {
+	if skip || h.d.RunSelfBackup == nil {
+		return "skipped", nil
+	}
+	err := h.d.RunSelfBackup(ctx)
+	switch {
+	case errors.Is(err, workers.ErrNoStorage) || errors.Is(err, workers.ErrNoRecovery):
+		return "none: " + err.Error(), nil
+	case err != nil:
+		return "", errors.New("The backup before the update failed: " + err.Error() + ". Fix it, or update without a backup.")
+	}
+	return "taken", nil
+}
+
+func (h *handler) startGuard(from, to string) bool {
+	if !h.guardAvailable() || h.d.StartGuard == nil {
+		return false
+	}
+	if err := updateguard.WriteLock(h.d.Data, time.Now()); err != nil {
+		return false
+	}
+	err := h.d.StartGuard([]string{"--unit", guardUnit, "--collect", h.d.Exe + ".prev", "server", "update-guard",
+		"--exe", h.d.Exe, "--data", h.d.Data, "--listen", h.d.Listen, "--from", from, "--to", to})
+	if err != nil {
+		os.Remove(filepath.Join(h.d.Data, updateguard.LockFile))
+		return false
+	}
+	return true
+}
+
+func (h *handler) acceptAndRestart(w http.ResponseWriter, body map[string]any) {
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, map[string]string{"version": v, "backup": backup})
+	writeJSON(w, body)
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}

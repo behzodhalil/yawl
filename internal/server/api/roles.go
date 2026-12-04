@@ -208,6 +208,8 @@ var adminWrites = map[string]string{
 	"PUT /api/recovery-key":                                      "change the recovery key",
 	"PUT /api/recovery-key/backup-key":                           "change the recovery key",
 	"POST /api/update":                                           "update Yawl",
+	"POST /api/update/rollback":                                  "update Yawl",
+	"DELETE /api/update/result":                                  "update Yawl",
 	"POST /api/adopt":                                            "adopt a restored panel",
 	"POST /api/invites":                                          "manage members",
 	"DELETE /api/invites/{id}":                                   "manage members",

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -259,7 +260,19 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 		TelegramBase: setting(ctx, st, "telegram.base_url", notify.TelegramAPI), Tokens: tokens, RunSelfBackup: self.Run, Terms: gatewayTerms{gw},
 		ImportDir: filepath.Join(o.data, "imports"), Managed: o.managed, InstallURL: o.installURL, Releases: o.releaseBase, TrustedProxy: cellGateway,
 		Version: o.version, Exe: exe, Data: o.data, Restart: func() { time.AfterFunc(time.Second, stop) },
-		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) }})
+		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) },
+		Listen:  o.listen,
+		GuardAvailable: func() bool {
+			_, err := exec.LookPath("systemd-run")
+			return err == nil && !o.managed
+		},
+		StartGuard: func(args []string) error {
+			out, err := exec.Command("systemd-run", args...).CombinedOutput()
+			if err != nil {
+				log.Error("update guard did not start", "err", err, "out", strings.TrimSpace(string(out)))
+			}
+			return err
+		}})
 	mux.Handle("/api/", apiH)
 	mux.Handle("/auth/sso/", apiH)
 	ghh := api.GitHub(a, v, gh, o.publicURL)
