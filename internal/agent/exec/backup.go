@@ -60,7 +60,15 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 		if cause != "" {
 			return proto.Result{Cause: cause}
 		}
-		size, sum, err = backup.DumpVolume(ctx, d.rt, volume, rec, target(a.Storage), a.Key)
+		var extra []age.Recipient
+		if a.Drill {
+			extra, drillKey, stats = d.drillExtras(ctx, valkeyBaseline(image, network, a.Name, string(pw)), a.Name)
+		}
+		var count *backup.TarCount
+		size, sum, count, err = backup.DumpVolumeCounted(ctx, d.rt, volume, rec, target(a.Storage), a.Key, extra...)
+		if stats != nil && count != nil {
+			stats.SizeBytes = count.Bytes
+		}
 		resume()
 	}
 	if err != nil {

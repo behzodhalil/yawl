@@ -72,7 +72,7 @@ type liveDB struct {
 	rt                         *runtime.Docker
 	d                          *Dispatcher
 	kind, host, network, image string
-	pw                         string
+	pw, volume                 string
 }
 
 func ensureLive(t *testing.T, kind string, version int) liveDB {
@@ -102,7 +102,7 @@ func ensureLive(t *testing.T, kind string, version int) liveDB {
 	var data proto.EnsureDatabaseData
 	json.Unmarshal(res.Data, &data)
 	pw, _ := kr.Open(data.PasswordBox)
-	return liveDB{t: t, rt: rt, d: d, kind: kind, host: a.Name, network: network, image: image, pw: string(pw)}
+	return liveDB{t: t, rt: rt, d: d, kind: kind, host: a.Name, network: network, image: image, pw: string(pw), volume: volume}
 }
 
 func (l liveDB) run(stdin []byte, args ...string) []byte {
@@ -241,4 +241,27 @@ CREATE MATERIALIZED VIEW per_id ENGINE = SummingMergeTree ORDER BY id AS SELECT 
 	}
 	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "clickhouse", Version: 25, DBSizeBytes: base.SizeBytes}, dump)
 	wantRows(t, "clickhouse", res, data, base, map[string]int64{"app.events": 3, "app.empty": 0, `app.we"ird`: 1})
+}
+
+func TestDrillRestoresRealValkey(t *testing.T) {
+	ctx := context.Background()
+	l := ensureLive(t, "valkey", 8)
+	set := time.Now()
+	var reply bytes.Buffer
+	exit, stderr, err := l.rt.RunOnce(ctx, runtime.ContainerSpec{Image: l.image, Network: l.network, Cmd: []string{"valkey-cli", "-h", l.host, "-a", l.pw, "--no-auth-warning",
+		"EVAL", "for i = 1, 60 do server.call('SET', 'k' .. i, 'v') end for i = 1, 40 do server.call('SET', 's' .. i, 'v', 'PX', 20000) end return 1", "0"}}, nil, &reply)
+	if err != nil || exit != 0 || strings.TrimSpace(reply.String()) != "1" {
+		t.Fatalf("EVAL %q exit %d %s %v", reply.String(), exit, stderr, err)
+	}
+	base := l.d.baseline(ctx, valkeyBaseline(l.image, l.network, l.host, l.pw), l.host)
+	if base == nil || base.Tables["keys"] != 100 || base.UsedMemory <= 0 {
+		t.Fatalf("baseline %+v", base)
+	}
+	var tarball bytes.Buffer
+	if exit, stderr, err := l.rt.RunOnce(ctx, backup.VolumeDumpSpec(l.volume), nil, &tarball); err != nil || exit != 0 {
+		t.Fatalf("tar exit %d %s %v", exit, stderr, err)
+	}
+	time.Sleep(time.Until(set.Add(22 * time.Second)))
+	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "valkey", Version: 8, UsedMemoryBytes: base.UsedMemory, DBSizeBytes: int64(tarball.Len())}, tarball.Bytes())
+	wantRows(t, "valkey", res, data, base, map[string]int64{"keys": 100})
 }

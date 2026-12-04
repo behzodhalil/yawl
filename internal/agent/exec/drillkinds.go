@@ -99,6 +99,13 @@ up $! pong
 valkey-cli -s /tmp/yawl-drill.sock info keyspace | awk -F'[:=,]' '/^db[0-9]+:/ {n += $3} END {printf "{\"keys\":%.0f}\n", n}'
 `
 
+const valkeyBaselineScript = `valkey-cli -h "$1" -a "$2" --no-auth-warning info | awk -F'[:=,]' '/^used_memory:/ {m = $2 + 0} /^db[0-9]+:/ {n += $3} ` +
+	`END {if (!m) exit 1; printf "{\"size\":0,\"tables\":{\"keys\":%.0f},\"used_memory\":%.0f}\n", n, m}'`
+
+func valkeyBaseline(image, network, host, pw string) runtime.ContainerSpec {
+	return runtime.ContainerSpec{Image: image, Network: network, Cmd: []string{"sh", "-c", valkeyBaselineScript, "sh", host, pw}}
+}
+
 const volumeDrillScript = "mkdir -p /drill && tar -C /drill -xf -"
 
 type drillRecipe struct {

@@ -1,10 +1,12 @@
 package exec
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -182,5 +184,58 @@ func TestEnsureRecreatesOnCommandChange(t *testing.T) {
 	}
 	if l := rt.Started[1].Labels["yawl.cmd"]; l == "" || strings.Contains(l, "--requirepass") {
 		t.Fatalf("label %q", l)
+	}
+}
+
+func tarOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	w.WriteHeader(&tar.Header{Name: "./", Typeflag: tar.TypeDir, Mode: 0o755})
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		w.WriteHeader(&tar.Header{Name: "./" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(files[name]))})
+		io.WriteString(w, files[name])
+	}
+	w.Close()
+	return b.Bytes()
+}
+
+func TestBackupValkeyWithDrill(t *testing.T) {
+	volume := tarOf(t, map[string]string{"appendonlydir/appendonly.aof.1.base.rdb": "REDIS0011", "appendonlydir/appendonly.aof.manifest": "file x"})
+	rt := &runtime.Fake{OnRun: func(s runtime.ContainerSpec, _ []byte) (string, int, string, error) {
+		joined := strings.Join(s.Cmd, " ")
+		switch {
+		case strings.Contains(joined, "used_memory"):
+			return `{"size":0,"tables":{"keys":100},"used_memory":5000000}`, 0, "", nil
+		case slices.Contains(s.Cmd, "INFO"):
+			return "aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n", 0, "", nil
+		case s.Cmd[0] == "tar":
+			return string(volume), 0, "", nil
+		}
+		return "", 0, "", nil
+	}}
+	kr, sealTo := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	pub, _, _ := seal.GenerateKey()
+	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: "valkey", Project: "acme", Env: "production", Name: "cache", Version: 8,
+		Password: sealTo("pw-123456"), Key: "k", RecoveryPubkey: pub.String(), Drill: true,
+		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+	var data proto.BackupData
+	json.Unmarshal(res.Data, &data)
+	id, _ := backup.DrillKey(d.DrillDir)
+	if !res.OK || data.DrillKey != backup.Fingerprint(id.Recipient()) || data.Stats == nil {
+		t.Fatalf("%+v %+v", res, data)
+	}
+	if s := data.Stats; s.SizeBytes != 15 || s.Tables["keys"] != 100 || len(s.Tables) != 1 || s.UsedMemory != 5000000 {
+		t.Fatalf("stats %+v", s)
+	}
+	var order []string
+	for _, r := range rt.Ran {
+		order = append(order, r.Spec.Cmd[0])
+	}
+	if b, dump := slices.Index(order, "sh"), slices.Index(order, "tar"); b < 0 || dump < b {
+		t.Fatalf("baseline after the dump: %v", order)
 	}
 }
