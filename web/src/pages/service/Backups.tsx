@@ -216,6 +216,7 @@ export function VolumeBackups({ project, env, service, volumes }: { project: str
               <Button aria-label={`Back up ${v.name} now`} disabled={backing.includes(v.name)} onClick={() => backUp(v.name)}>Back up now</Button>
             </div>
             {rows.length === 0 ? <p className="text-kumo-subtle">No backups of {v.name} yet.</p> : <BackupRows rows={rows} onRestore={(b) => (setRestoring(b), setTyped(""), setSource(""))} />}
+            <Drill project={project} env={env} service={service} volume={v.name} />
           </section>
         );
       })}

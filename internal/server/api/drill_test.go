@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
 
 const pgYAML = "project: acme\nenvironment: production\nserver: hel1\nservices:\n  - {name: db, kind: postgres}\n  - {name: my, kind: mysql}\n"
@@ -193,5 +195,24 @@ func TestDrillRunNowOnUndeployedOrBackuplessTarget(t *testing.T) {
 	testDB.Exec(`UPDATE services SET backup = 1 WHERE name = 'cache'`)
 	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/cache/drills", ""); res.StatusCode != 200 {
 		t.Fatalf("cache with backups on: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestDrillViewCountsPerKind(t *testing.T) {
+	for _, c := range []struct {
+		kind, volume, rows, want string
+	}{
+		{"postgres", "", `{"public.a":3,"public.b":0}`, `"tables":2`},
+		{"mysql", "", `{"app.keys":1}`, `"tables":1`},
+		{"valkey", "", `{"keys":100}`, `"keys":100`},
+		{"valkey", "", `{"keys":0}`, `"keys":0`},
+		{"web", "uploads", `{"files":4,"bytes":100}`, `"files":4`},
+		{"web", "uploads", `{"files":0,"bytes":0}`, `"files":0`},
+	} {
+		b, _ := json.Marshal(drillView(db.Drill{ID: "drl_1", State: "ok", Volume: c.volume, TablesJson: c.rows}, c.kind))
+		got := string(b)
+		if !strings.Contains(got, c.want) || c.want[1:5] != "tabl" && strings.Contains(got, `"tables"`) {
+			t.Errorf("%s %s %s: %s, want %s", c.kind, c.volume, c.rows, got, c.want)
+		}
 	}
 }

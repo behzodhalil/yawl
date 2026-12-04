@@ -20,6 +20,8 @@ type DrillView struct {
 	Cause      string `json:"cause,omitempty"`
 	RestoreMs  int64  `json:"restore_ms,omitempty"`
 	Tables     int64  `json:"tables,omitempty"`
+	Keys       *int64 `json:"keys,omitempty"`
+	Files      *int64 `json:"files,omitempty"`
 	CreatedAt  int64  `json:"created_at"`
 	FinishedAt int64  `json:"finished_at,omitempty"`
 }
@@ -46,11 +48,17 @@ func (h *handler) routesDrill(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings/drill", h.setDrillSetting)
 }
 
-func drillView(d db.Drill) DrillView {
-	var tables map[string]int64
-	json.Unmarshal([]byte(d.TablesJson), &tables)
-	return DrillView{ID: d.ID, BackupID: d.BackupID, State: d.State, Cause: d.Cause, RestoreMs: d.RestoreMs, Tables: int64(len(tables)),
+func drillView(d db.Drill, kind string) DrillView {
+	var rows map[string]int64
+	json.Unmarshal([]byte(d.TablesJson), &rows)
+	v := DrillView{ID: d.ID, BackupID: d.BackupID, State: d.State, Cause: d.Cause, RestoreMs: d.RestoreMs, Tables: int64(len(rows)),
 		CreatedAt: d.CreatedAt, FinishedAt: d.FinishedAt.Int64}
+	if n, ok := rows["files"]; ok && d.Volume != "" {
+		v.Tables, v.Files = 0, &n
+	} else if n, ok := rows["keys"]; ok && kind == "valkey" {
+		v.Tables, v.Keys = 0, &n
+	}
+	return v
 }
 
 func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
@@ -77,10 +85,10 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, d := range rows {
-		out.Drills = append(out.Drills, drillView(d))
+		out.Drills = append(out.Drills, drillView(d, full.Kind))
 	}
 	if d, err := q.LatestOKDrill(r.Context(), db.LatestOKDrillParams{ServiceID: svc.ID, Volume: volume}); err == nil {
-		v := drillView(d)
+		v := drillView(d, full.Kind)
 		out.LastOK = &v
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

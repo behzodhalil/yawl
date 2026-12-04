@@ -172,6 +172,43 @@ describe("Backups, restore to a time", () => {
 
 const A = "/api/services/acme/production/api";
 
+describe("drill lines", () => {
+  const NOW = Date.now();
+  const ok = { id: "drl_1", backup_id: "bak_1", state: "ok", restore_ms: 2_000, created_at: NOW - 60_000, finished_at: NOW - 60_000 };
+  const status = (last: object) => ({ supported: true, enabled: true, panel_enabled: true, last_ok: last, drills: [last], rpo_ms: 0, rto_ms: 0 });
+
+  it("a MySQL database shows its drill line", async () => {
+    const M = "/api/services/acme/production/acme-my";
+    fakeApi({
+      "GET /api/me": { role: "admin" },
+      [`GET ${M}/backups`]: [],
+      [`GET ${M}`]: { form: { kind: "mysql", backup: true } },
+      [`GET ${M}/pitr`]: { pitr: false, from: 0, to: 0, shipped: 0 },
+      [`GET ${M}/drills`]: status({ ...ok, tables: 2 }),
+    });
+    render(<Backups project="acme" env="production" service="acme-my" />);
+    expect(await screen.findByText(/^Last verified restore: .* · 2 tables$/)).toBeTruthy();
+    expect(screen.queryByText("No restore drill for this kind yet.")).toBeNull();
+  });
+
+  it("a web service with two volumes shows a drill line for each and runs uploads' drill", async () => {
+    const calls = fakeApi({
+      "GET /api/me": { role: "admin" },
+      [`GET ${A}/backups`]: [],
+      [`GET ${A}/drills?volume=uploads`]: status({ ...ok, files: 4 }),
+      [`GET ${A}/drills?volume=index`]: status({ ...ok, files: 1 }),
+      [`POST ${A}/drills`]: { id: "drl_2" },
+    });
+    render(<VolumeBackups project="acme" env="production" service="api" volumes={[{ name: "uploads", path: "/app/uploads" }, { name: "index", path: "/i" }]} />);
+    expect(await screen.findByText(/^Last verified restore: .* · 4 files$/)).toBeTruthy();
+    expect(await screen.findByText(/^Last verified restore: .* · 1 file$/)).toBeTruthy();
+    const runs = screen.getAllByRole("button", { name: "Run drill now" });
+    expect(runs).toHaveLength(2);
+    fireEvent.click(runs[0]);
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => [c.url, c.body])).toEqual([[`${A}/drills`, { volume: "uploads" }]]));
+  });
+});
+
 describe("VolumeBackups", () => {
   it("lists each volume, backs one up, and restores it in place with the name typed", async () => {
     await sodium.ready;

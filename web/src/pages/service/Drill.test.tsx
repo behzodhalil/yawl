@@ -135,6 +135,30 @@ describe("Drill", () => {
     expect(screen.queryByText(/No verified restore yet/)).toBeNull();
   });
 
+  it("counts keys for Valkey and files for a volume", async () => {
+    const keys = { ...ok, tables: undefined, keys: 100 };
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: keys, drills: [keys] } });
+    show();
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 100 keys")).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Started", "State", "Restore time", "Restored"]);
+    expect(screen.getByText("100 keys", { selector: "td" })).toBeTruthy();
+  });
+
+  it("reads one volume's drills and counts its files", async () => {
+    const files = { ...ok, tables: undefined, files: 1 };
+    const calls = fakeApi({ ...admin, [`GET ${D}/drills?volume=up%20loads`]: { ...status, last_ok: files, drills: [files] }, [`POST ${D}/drills`]: { id: "drl_3" } });
+    render(<Drill project="acme" env="production" service="acme-db" volume="up loads" />);
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 1 file")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run drill now" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ volume: "up loads" }));
+  });
+
+  it("says a volume's drill is off for the service", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills?volume=uploads`]: { ...status, enabled: false } });
+    render(<Drill project="acme" env="production" service="acme-db" volume="uploads" />);
+    expect(await screen.findByText("Restore drill off for this service.")).toBeTruthy();
+  });
+
   it("says table for one table", async () => {
     const one = { ...ok, tables: 1 };
     fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: one, drills: [one] } });
