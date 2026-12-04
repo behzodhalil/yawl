@@ -57,9 +57,9 @@ func TestDrillSwitchesStampOnAt(t *testing.T) {
 	st, a, now := drillApp(t)
 	ctx := context.Background()
 	setting := func(k string) string { v, _ := st.Q.GetSetting(ctx, k); return v }
-	stamp := strconv.FormatInt(now.UnixMilli(), 10)
+	stamp, released := strconv.FormatInt(now.UnixMilli(), 10), setting("drill.on_at")
 
-	if err := a.SetDrills(ctx, true); err != nil || setting("drill.on_at") != "" || !DrillsOn(ctx, st.Q) {
+	if err := a.SetDrills(ctx, true); err != nil || released == "" || setting("drill.on_at") != released || !DrillsOn(ctx, st.Q) {
 		t.Fatalf("on while on: %v %q", err, setting("drill.on_at"))
 	}
 	a.SetDrills(ctx, false)

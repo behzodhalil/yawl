@@ -372,6 +372,7 @@ func missedRows(t *testing.T, st *store.Store) []db.Outbox {
 func TestDrillMissedAfter8Days(t *testing.T) {
 	d, st, _, c := drillWorld(t)
 	ctx := context.Background()
+	st.DB.Exec(`DELETE FROM settings WHERE key = 'drill.on_at'`)
 	st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-8*24*time.Hour-time.Hour).UnixMilli())
 	d.Tick(ctx)
 	rows := missedRows(t, st)
@@ -390,6 +391,7 @@ func TestDrillMissedAfter8Days(t *testing.T) {
 	}
 
 	d, st, _, c = drillWorld(t)
+	st.DB.Exec(`DELETE FROM settings WHERE key = 'drill.on_at'`)
 	st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-7*24*time.Hour).UnixMilli())
 	d.Tick(ctx)
 	if rows := missedRows(t, st); len(rows) != 0 {
@@ -407,6 +409,16 @@ func TestDrillMissedCountsFromSwitchOn(t *testing.T) {
 		if rows := missedRows(t, st); len(rows) != 0 {
 			t.Fatalf("%s: missed right after drills came back on: %+v", key, rows)
 		}
+	}
+}
+
+func TestNoDrillMissedOnReleaseDay(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	c.t = time.Now()
+	st.DB.Exec(`UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-30*24*time.Hour).UnixMilli())
+	d.Tick(context.Background())
+	if rows := missedRows(t, st); len(rows) != 0 {
+		t.Fatalf("a database older than drills missed one on release day: %+v", rows)
 	}
 }
 

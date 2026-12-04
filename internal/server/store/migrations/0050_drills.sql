@@ -7,8 +7,10 @@ CREATE TABLE drills (
   state TEXT NOT NULL DEFAULT 'queued', cause TEXT NOT NULL DEFAULT '', restore_ms BIGINT NOT NULL DEFAULT 0, tables_json TEXT NOT NULL DEFAULT '',
   started_at BIGINT, finished_at BIGINT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE INDEX drills_service ON drills(service_id, created_at);
+INSERT OR IGNORE INTO settings (key, value) VALUES ('drill.on_at', CAST(strftime('%s','now') AS INTEGER) * 1000);
 
 -- +goose Down
+DELETE FROM settings WHERE key = 'drill.on_at';
 DROP TABLE drills;
 ALTER TABLE services DROP COLUMN drill;
 ALTER TABLE backups DROP COLUMN stats_json;
