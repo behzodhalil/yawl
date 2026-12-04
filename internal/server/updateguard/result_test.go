@@ -23,7 +23,7 @@ func TestPrevRoundTrip(t *testing.T) {
 
 func TestResultRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	want := Result{From: "0.1.26", To: "0.1.27", Outcome: "rolled_back", Reason: "stopped answering", Journal: "boom", At: 1700000000}
+	want := Result{From: "0.1.26", To: "0.1.27", Outcome: "rolled_back", Reason: "stopped answering", At: 1700000000}
 	if err := WriteResult(dir, want); err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +32,13 @@ func TestResultRoundTrip(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, ResultFile))
-	for _, key := range []string{`"from"`, `"to"`, `"outcome"`, `"reason"`, `"journal"`, `"at"`} {
+	for _, key := range []string{`"from"`, `"to"`, `"outcome"`, `"reason"`, `"at"`} {
 		if !strings.Contains(string(b), key) {
 			t.Fatalf("%s missing in %s", key, b)
 		}
+	}
+	if strings.Contains(string(b), "journal") {
+		t.Fatalf("journal written: %s", b)
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
 	if len(left) != 0 {

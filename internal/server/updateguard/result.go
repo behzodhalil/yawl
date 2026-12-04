@@ -27,7 +27,6 @@ type Result struct {
 	To      string `json:"to"`
 	Outcome string `json:"outcome"`
 	Reason  string `json:"reason"`
-	Journal string `json:"journal"`
 	At      int64  `json:"at"`
 }
 

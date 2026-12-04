@@ -41,7 +41,7 @@ describe("Updates", () => {
   });
 
   it("shows the result when the update goes back, not an older one", async () => {
-    const old = { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "an earlier try", journal: "", at: 1 };
+    const old = { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "an earlier try", at: 1 };
     const now = { ...old, reason: "no answer in 2 minutes", at: 2 };
     let n = 0;
     fakeApi({
@@ -118,40 +118,44 @@ describe("Updates timeout", () => {
 });
 
 const admin = { "GET /api/me": { role: "admin" } };
+const JOURNAL_HINT = "See journalctl -u yawl-server on the server for the failed run.";
 
 describe("Updates rollback", () => {
-  it("says a rolled-back update did not come up, shows the journal, and dismisses it", async () => {
+  it("says a rolled-back update did not come up, points at the journal, and dismisses it", async () => {
     let dismissed = false;
     const calls = fakeApi({
       ...admin,
-      "GET /api/update": () => ({ current: "1.1.0", guard: true, result: dismissed ? undefined : { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "no answer in 2 minutes", journal: "line one", at: 1 } }),
+      "GET /api/update": () => ({ current: "1.1.0", guard: true, result: dismissed ? undefined : { from: "1.1.0", to: "1.2.0", outcome: "rolled_back", reason: "no answer in 2 minutes", at: 1 } }),
       "DELETE /api/update/result": () => { dismissed = true; return null; },
     });
     render(<Updates />);
     expect(await screen.findByText("The update to v1.2.0 did not come up")).toBeTruthy();
     expect(screen.getByText("The panel went back to v1.1.0: no answer in 2 minutes.")).toBeTruthy();
-    expect(screen.getByText("line one").closest("details")).toBeTruthy();
+    expect(screen.getByText("journalctl -u yawl-server").tagName).toBe("CODE");
+    expect(screen.getByText("journalctl -u yawl-server").closest("p")?.textContent).toBe(JOURNAL_HINT);
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText("The update to v1.2.0 did not come up")).toBeNull());
     expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/update/result")).toBe(true);
   });
 
   it("says what a blocked result cannot do, and shows nothing for ok", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "the data needs v1.1.0 or newer", journal: "", at: 1 } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.1.0", result: { from: "1.0.0", to: "1.2.0", outcome: "blocked", reason: "the data needs v1.1.0 or newer", at: 1 } } });
     render(<Updates />);
     expect(await screen.findByText("It could not go back: the data needs v1.1.0 or newer.")).toBeTruthy();
+    expect(screen.getByText("journalctl -u yawl-server").closest("p")?.textContent).toBe(JOURNAL_HINT);
     expect(document.querySelector("details")).toBeNull();
   });
 
   it("shows nothing for an ok result", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "ok", reason: "", journal: "", at: 1 } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "ok", reason: "", at: 1 } } });
     render(<Updates />);
     await screen.findByText("This is the latest release.");
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(screen.queryByText("journalctl -u yawl-server")).toBeNull();
   });
 
   it("calls a stopped check not confirmed", async () => {
-    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "blocked", reason: "check stopped before it finished", journal: "", at: 1 } } });
+    fakeApi({ ...admin, "GET /api/update": { current: "1.2.0", result: { from: "1.1.0", to: "1.2.0", outcome: "blocked", reason: "check stopped before it finished", at: 1 } } });
     render(<Updates />);
     expect(await screen.findByText("The update to v1.2.0 was not confirmed")).toBeTruthy();
     expect(screen.getByText("The check stopped before it finished. Check that the panel is working.")).toBeTruthy();
@@ -160,7 +164,7 @@ describe("Updates rollback", () => {
   it("notes when there is no automatic rollback", async () => {
     fakeApi({ "GET /api/update": { current: "1.1.0", guard: false } });
     render(<Updates />);
-    expect(await screen.findByText("No automatic rollback on this server: systemd-run is not available.")).toBeTruthy();
+    expect(await screen.findByText("No automatic rollback on this server: systemd is not available.")).toBeTruthy();
   });
 
   it("goes back after a confirm, then waits for the older version", async () => {

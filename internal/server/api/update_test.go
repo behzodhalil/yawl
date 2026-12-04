@@ -289,7 +289,7 @@ func TestUpdateStartsGuard(t *testing.T) {
 	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":true`) || !strings.Contains(string(b), `"version":"1.2.0"`) {
 		t.Fatalf("%d %s", res.StatusCode, b)
 	}
-	want := []string{"--unit", "yawl-update-guard", "--collect", g.exe + ".prev", "server", "update-guard",
+	want := []string{g.exe + ".prev", "server", "update-guard",
 		"--exe", g.exe, "--data", g.data, "--listen", "127.0.0.1:7000", "--from", "1.1.0", "--to", "1.2.0"}
 	if len(g.starts) != 1 || !slices.Equal(g.starts[0], want) {
 		t.Fatalf("started %q", g.starts)
@@ -411,7 +411,7 @@ func TestUpdateWithoutSystemdRun(t *testing.T) {
 func TestUpdateGoesOnWhenGuardWillNotStart(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.1.0", rel, key, false)
-	g.startErr = errors.New("systemd-run: unit exists")
+	g.startErr = errors.New("systemd StartTransientUnit yawl-update-guard.service: unit exists")
 	res, b := call(t, g.srv, g.tok, "POST", "/api/update", `{"version":"1.2.0"}`)
 	if res.StatusCode != 202 || !strings.Contains(string(b), `"guard":false`) {
 		t.Fatalf("%d %s", res.StatusCode, b)
@@ -438,7 +438,7 @@ func TestRollbackSwapsRoles(t *testing.T) {
 	if p, err := updateguard.ReadPrev(g.data); err != nil || p.Version != "1.2.0" {
 		t.Fatalf("%+v %v", p, err)
 	}
-	want := []string{"--unit", "yawl-update-guard", "--collect", g.exe + ".prev", "server", "update-guard",
+	want := []string{g.exe + ".prev", "server", "update-guard",
 		"--exe", g.exe, "--data", g.data, "--listen", "127.0.0.1:7000", "--from", "1.2.0", "--to", "1.1.0"}
 	if len(g.starts) != 1 || !slices.Equal(g.starts[0], want) || !g.locked(t) {
 		t.Fatalf("started %q", g.starts)
@@ -641,21 +641,18 @@ func TestNoSecondSwapBeforeRestart(t *testing.T) {
 	}
 }
 
-func TestUpdateJournalForAdminsOnly(t *testing.T) {
+func TestUpdateResultCarriesNoJournal(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.2.0", rel, key, false)
-	seen := updateguard.Result{From: "1.1.0", To: "1.2.0", Outcome: "rolled_back", Reason: "stopped answering", Journal: "panic: db password wrong", At: 1700000000}
-	b, _ := json.Marshal(seen)
-	os.WriteFile(filepath.Join(g.data, updateguard.SeenFile), b, 0o600)
+	os.WriteFile(filepath.Join(g.data, updateguard.SeenFile), []byte(`{"from":"1.1.0","to":"1.2.0","outcome":"rolled_back","reason":"stopped answering","journal":"panic: db password wrong","at":1700000000}`), 0o600)
 	viewer := memberToken(t, g.srv, g.tok, "view@acme.uz", "viewer")
-	for tok, journal := range map[string]string{g.tok: seen.Journal, viewer: ""} {
+	want := updateguard.Result{From: "1.1.0", To: "1.2.0", Outcome: "rolled_back", Reason: "stopped answering", At: 1700000000}
+	for _, tok := range []string{g.tok, viewer} {
 		res, b := call(t, g.srv, tok, "GET", "/api/update", "")
 		var out struct{ Result updateguard.Result }
 		json.Unmarshal(b, &out)
-		want := seen
-		want.Journal = journal
-		if res.StatusCode != 200 || out.Result != want {
-			t.Fatalf("%d %s, want journal %q", res.StatusCode, b, journal)
+		if res.StatusCode != 200 || out.Result != want || strings.Contains(string(b), "journal") || strings.Contains(string(b), "panic") {
+			t.Fatalf("%d %s", res.StatusCode, b)
 		}
 	}
 }

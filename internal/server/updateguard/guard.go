@@ -9,13 +9,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/behzodhalil/yawl/internal/server/store"
+	"github.com/behzodhalil/yawl/internal/systemdbus"
 	"github.com/behzodhalil/yawl/internal/update"
 )
 
@@ -25,22 +24,10 @@ const (
 	steadyFor      = 30 * time.Second
 	finalPollTries = 3
 	healthTimeout  = 5 * time.Second
-	journalLines   = "50"
-	panelUnit      = "yawl-server"
+	panelUnit      = "yawl-server.service"
 )
 
 const GuardProtocol = 1
-
-const probeAnswer = "ok"
-
-func ParseProbe(out string) int {
-	word, n, _ := strings.Cut(strings.TrimSpace(out), " ")
-	protocol, err := strconv.Atoi(n)
-	if word != probeAnswer || err != nil || protocol < 0 {
-		return 0
-	}
-	return protocol
-}
 
 const (
 	OutcomeOK         = "ok"
@@ -60,7 +47,6 @@ type Guard struct {
 	Health                      func(ctx context.Context) (string, error)
 	Unit                        func(ctx context.Context) (pid string, restarts int, err error)
 	Restart                     func(ctx context.Context) error
-	Journal                     func(ctx context.Context) string
 	Now                         func() time.Time
 	Sleep                       func(ctx context.Context, d time.Duration) error
 }
@@ -101,14 +87,13 @@ func (g *Guard) verdict(ctx context.Context) (r Result, restart bool) {
 	if reason == "" {
 		return Result{Outcome: OutcomeOK}, false
 	}
-	journal := g.Journal(ctx)
 	if why := g.staysForward(); why != "" {
-		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why), Journal: journal}, false
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why)}, false
 	}
 	if err := update.SwapBack(g.Exe); err != nil {
-		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err), Journal: journal}, false
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err)}, false
 	}
-	return Result{Outcome: OutcomeRolledBack, Reason: reason, Journal: journal}, true
+	return Result{Outcome: OutcomeRolledBack, Reason: reason}, true
 }
 
 func (g *Guard) staysForward() string {
@@ -199,20 +184,21 @@ func wrongVersion(answered, to string) string {
 }
 
 func Main(ctx context.Context, args []string) error {
-	g := &Guard{Now: time.Now, Sleep: sleep, Unit: systemdUnit, Restart: restartPanel, Journal: panelJournal}
+	bus := systemdbus.Bus{}
+	g := &Guard{Now: time.Now, Sleep: sleep,
+		Unit: func(ctx context.Context) (string, int, error) {
+			pid, restarts, err := bus.Service(ctx, panelUnit)
+			return strconv.FormatUint(uint64(pid), 10), int(restarts), err
+		},
+		Restart: func(ctx context.Context) error { return bus.Restart(ctx, panelUnit) }}
 	fs := flag.NewFlagSet("server update-guard", flag.ContinueOnError)
 	fs.StringVar(&g.Exe, "exe", "", "panel binary the update replaced")
 	fs.StringVar(&g.Data, "data", "", "panel state directory")
 	fs.StringVar(&g.Listen, "listen", "", "address the panel serves on")
 	fs.StringVar(&g.From, "from", "", "version before the update")
 	fs.StringVar(&g.To, "to", "", "version the update installed")
-	probe := fs.Bool("probe", false, "print ok and the guard protocol, then exit")
 	if err := fs.Parse(args); err != nil {
 		return err
-	}
-	if *probe {
-		fmt.Println(probeAnswer, GuardProtocol)
-		return nil
 	}
 	if g.Exe == "" || g.Data == "" || g.Listen == "" || g.From == "" || g.To == "" {
 		return errors.New("usage: yawl server update-guard --exe E --data D --listen L --from V --to V")
@@ -246,47 +232,6 @@ func httpHealth(listen string) func(ctx context.Context) (string, error) {
 		}
 		return body.Version, nil
 	}
-}
-
-func systemdUnit(ctx context.Context) (string, int, error) {
-	out, err := exec.CommandContext(ctx, "systemctl", "show", panelUnit, "-p", "MainPID", "-p", "NRestarts").Output()
-	if err != nil {
-		return "", 0, err
-	}
-	return parseUnit(string(out))
-}
-
-func parseUnit(out string) (string, int, error) {
-	var pid, restarts string
-	for _, line := range strings.Split(out, "\n") {
-		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
-		switch k {
-		case "MainPID":
-			pid = v
-		case "NRestarts":
-			restarts = v
-		}
-	}
-	n, err := strconv.Atoi(restarts)
-	if pid == "" || err != nil {
-		return "", 0, fmt.Errorf("systemctl show %s: %q", panelUnit, out)
-	}
-	return pid, n, nil
-}
-
-func restartPanel(ctx context.Context) error {
-	if out, err := exec.CommandContext(ctx, "systemctl", "restart", panelUnit).CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-func panelJournal(ctx context.Context) string {
-	out, err := exec.CommandContext(ctx, "journalctl", "-u", panelUnit, "-n", journalLines, "--no-pager").CombinedOutput()
-	if err != nil {
-		return fmt.Sprintf("%s\njournalctl: %v", out, err)
-	}
-	return string(out)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

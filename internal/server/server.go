@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -36,6 +35,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/server/vault"
 	"github.com/behzodhalil/yawl/internal/server/watch"
 	"github.com/behzodhalil/yawl/internal/server/workers"
+	"github.com/behzodhalil/yawl/internal/systemdbus"
 	"github.com/behzodhalil/yawl/internal/update"
 	"github.com/behzodhalil/yawl/web"
 )
@@ -107,8 +107,9 @@ func flagSet(fs *flag.FlagSet, name string) (set bool) {
 }
 
 const (
-	guardProbeTimeout = 5 * time.Second
-	guardPollEvery    = 2 * time.Second
+	guardBusTimeout = 5 * time.Second
+	guardPollEvery  = 2 * time.Second
+	guardUnit       = "yawl-update-guard.service"
 )
 
 func agentVersion(data, version string, now time.Time) string {
@@ -295,6 +296,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	gh := &github.Client{API: setting(ctx, st, "github.api_url", "https://api.github.com"),
 		Web: setting(ctx, st, "github.web_url", "https://github.com"), HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
 	exe, _ := os.Executable()
+	bus := systemdbus.Bus{}
 	self := &workers.SelfBackup{St: st, V: v, Data: o.data, Etc: o.etc, Now: time.Now}
 	tokens := forgeTokens{gh: github.Tokens{C: gh, Q: st.Q, V: v}, gl: gitlab.Tokens{Q: st.Q, V: v}, gt: gitea.Tokens{Q: st.Q, V: v}}
 	mux := http.NewServeMux()
@@ -309,22 +311,23 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) },
 		Listen:  o.listen,
 		GuardAvailable: func() bool {
-			_, err := exec.LookPath("systemd-run")
-			return err == nil && !o.managed
+			if o.managed {
+				return false
+			}
+			ctx, cancel := context.WithTimeout(ctx, guardBusTimeout)
+			defer cancel()
+			return bus.Available(ctx)
 		},
 		ProbeGuard: func(bin string) int {
-			ctx, cancel := context.WithTimeout(ctx, guardProbeTimeout)
-			defer cancel()
-			out, err := exec.CommandContext(ctx, bin, "server", "update-guard", "--probe").Output()
-			if err != nil {
-				return 0
-			}
-			return updateguard.ParseProbe(string(out))
+			s, _ := update.Stamp(bin)
+			return s.Protocol
 		},
-		StartGuard: func(args []string) error {
-			out, err := exec.Command("systemd-run", args...).CombinedOutput()
+		StartGuard: func(argv []string) error {
+			ctx, cancel := context.WithTimeout(ctx, guardBusTimeout)
+			defer cancel()
+			err := bus.StartTransient(ctx, guardUnit, argv)
 			if err != nil {
-				log.Error("update guard did not start", "err", err, "out", strings.TrimSpace(string(out)))
+				log.Error("update guard did not start", "err", err)
 			}
 			return err
 		}})

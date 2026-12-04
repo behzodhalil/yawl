@@ -3,7 +3,7 @@ import { Button, Loader } from "@cloudflare/kumo";
 import { api } from "../../api";
 import { Callout, Loading, Modal, errText, useBusy, useLoad, Card } from "../../ui";
 
-type Result = { from: string; to: string; outcome: "ok" | "rolled_back" | "blocked"; reason: string; journal: string; at: number };
+type Result = { from: string; to: string; outcome: "ok" | "rolled_back" | "blocked"; reason: string; at: number };
 type State = { current: string; guard?: boolean; checking?: boolean; prev?: string; prev_blocked?: string; result?: Result; latest?: string; error?: string };
 type Kind = "update" | "rollback";
 
@@ -116,16 +116,11 @@ export function Updates() {
         </>
       )}
       {!phase && !newer && !s.error && <p className="text-kumo-subtle">This is the latest release.</p>}
-      {s.guard === false && <p className="text-kumo-subtle">No automatic rollback on this server: systemd-run is not available.</p>}
+      {s.guard === false && <p className="text-kumo-subtle">No automatic rollback on this server: systemd is not available.</p>}
       {result && (
         <Callout tone={unconfirmed ? "warn" : "bad"} title={resultTitle}>
           <p>{resultBody}</p>
-          {result.journal && (
-            <details>
-              <summary>Journal</summary>
-              <pre className="font-mono text-xs whitespace-pre-wrap">{result.journal}</pre>
-            </details>
-          )}
+          <p>See <code>journalctl -u yawl-server</code> on the server for the failed run.</p>
           {admin && <Button variant="secondary" disabled={dismissing} onClick={dismiss}>Dismiss</Button>}
         </Callout>
       )}

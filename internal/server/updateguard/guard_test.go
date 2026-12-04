@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +16,6 @@ import (
 const (
 	fromVersion = "0.1.26"
 	toVersion   = "0.1.27"
-	failedRun   = "panic: first line"
 )
 
 var errNoAnswer = errors.New("connection refused")
@@ -53,7 +51,6 @@ func newGuard(t *testing.T, health func(time.Duration) (string, error), unit fun
 			return pid, n, nil
 		},
 		Restart: func(context.Context) error { h.restarts++; return nil },
-		Journal: func(context.Context) string { return failedRun },
 		Now:     func() time.Time { return h.now },
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			h.now = h.now.Add(d)
@@ -98,8 +95,8 @@ func kept(t *testing.T, h *host) {
 func rolledBack(t *testing.T, g *Guard, h *host, r Result, reason string, after time.Duration) {
 	t.Helper()
 	finished(t, g, h, r, "rolled_back", after)
-	if r.Reason != reason || r.Journal != failedRun {
-		t.Fatalf("reason %q journal %q, want %q", r.Reason, r.Journal, reason)
+	if r.Reason != reason {
+		t.Fatalf("reason %q, want %q", r.Reason, reason)
 	}
 	if read(t, h.exe) != "old" || read(t, h.exe+".failed") != "new" || h.restarts != 1 {
 		t.Fatalf("exe %q failed %q restarts %d", read(t, h.exe), read(t, h.exe+".failed"), h.restarts)
@@ -115,7 +112,7 @@ func TestGuardHealthy(t *testing.T) {
 	}, steadyUnit)
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "ok", 2*pollEvery+steadyFor)
-	if r.Reason != "" || r.Journal != "" {
+	if r.Reason != "" {
 		t.Fatalf("%+v", r)
 	}
 	kept(t, h)
@@ -242,7 +239,7 @@ func TestGuardBlockedByFloor(t *testing.T) {
 	os.WriteFile(filepath.Join(g.Data, "update-floor.json"), []byte(`{"floor":"0.1.30"}`), 0o644)
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "blocked", answerWithin)
-	if !strings.Contains(r.Reason, "0.1.30") || !strings.Contains(r.Reason, "no answer in 2 minutes") || r.Journal != failedRun {
+	if !strings.Contains(r.Reason, "0.1.30") || !strings.Contains(r.Reason, "no answer in 2 minutes") {
 		t.Fatalf("%+v", r)
 	}
 	kept(t, h)
@@ -270,7 +267,7 @@ func TestGuardSwapBackFails(t *testing.T) {
 	os.Remove(h.exe + ".prev")
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "blocked", answerWithin)
-	if !strings.HasPrefix(r.Reason, "could not put v0.1.26 back: ") || r.Journal != failedRun {
+	if !strings.HasPrefix(r.Reason, "could not put v0.1.26 back: ") {
 		t.Fatalf("%+v", r)
 	}
 	if read(t, h.exe) != "new" || h.restarts != 0 {
@@ -350,39 +347,14 @@ func TestHTTPHealth(t *testing.T) {
 	}
 }
 
-func TestParseUnit(t *testing.T) {
-	pid, n, err := parseUnit("NRestarts=3\nMainPID=4242\n")
-	if err != nil || pid != "4242" || n != 3 {
-		t.Fatalf("%q %d %v", pid, n, err)
-	}
-	if _, _, err := parseUnit("MainPID=4242\n"); err == nil {
-		t.Fatal("want an error without NRestarts")
-	}
-}
-
 func TestMainRefusesMissingFlags(t *testing.T) {
 	if err := Main(context.Background(), []string{"--exe", "/usr/local/bin/yawl", "--data", t.TempDir()}); err == nil {
 		t.Fatal("want a usage error")
 	}
 }
 
-func TestMainProbe(t *testing.T) {
-	r, w, _ := os.Pipe()
-	stdout := os.Stdout
-	os.Stdout = w
-	err := Main(context.Background(), []string{"--probe"})
-	os.Stdout = stdout
-	w.Close()
-	out, _ := io.ReadAll(r)
-	if err != nil || string(out) != "ok 1\n" || ParseProbe(string(out)) != GuardProtocol {
-		t.Fatalf("%q %v", out, err)
-	}
-}
-
-func TestParseProbe(t *testing.T) {
-	for out, want := range map[string]int{"ok 1\n": 1, "ok 2": 2, "ok\n": 0, "": 0, "ok x": 0, "unknown server command": 0, "ok -1": 0} {
-		if got := ParseProbe(out); got != want {
-			t.Errorf("%q: %d, want %d", out, got, want)
-		}
+func TestMainHasNoProbe(t *testing.T) {
+	if err := Main(context.Background(), []string{"--probe"}); err == nil {
+		t.Fatal("want --probe refused")
 	}
 }

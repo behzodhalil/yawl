@@ -24,8 +24,6 @@ func (h *handler) routesUpdate(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/update/result", h.dismissUpdateResult)
 }
 
-const guardUnit = "yawl-update-guard"
-
 const (
 	refuseCloud    = "The cloud updates this panel."
 	refuseChecking = "an update is still being checked"
@@ -91,9 +89,6 @@ func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if res, err := updateguard.ReadResult(filepath.Join(h.d.Data, updateguard.SeenFile)); err == nil {
-		if m, _ := member(r); m.Role != "admin" {
-			res.Journal = ""
-		}
 		out["result"] = res
 	}
 	u, err := h.updater()
@@ -276,7 +271,7 @@ func (h *handler) startGuard(from, to string) bool {
 	if err := updateguard.WriteLock(data, time.Now()); err != nil {
 		return false
 	}
-	err = h.d.StartGuard([]string{"--unit", guardUnit, "--collect", h.d.Exe + ".prev", "server", "update-guard",
+	err = h.d.StartGuard([]string{h.d.Exe + ".prev", "server", "update-guard",
 		"--exe", h.d.Exe, "--data", data, "--listen", h.d.Listen, "--from", from, "--to", to})
 	if err != nil {
 		os.Remove(filepath.Join(data, updateguard.LockFile))
