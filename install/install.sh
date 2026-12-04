@@ -171,7 +171,7 @@ fi
 
 if ! command -v docker >/dev/null 2>&1; then
   apt-get update -q
-  apt-get install -y -q ca-certificates curl gnupg dbus
+  apt-get install -y -q ca-certificates curl gnupg
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
@@ -182,6 +182,7 @@ if ! command -v docker >/dev/null 2>&1; then
   systemctl enable --now docker
 fi
 command -v curl >/dev/null 2>&1 || { apt-get update -q && apt-get install -y -q curl; }
+command -v dbus-daemon >/dev/null 2>&1 || { apt-get update -q && apt-get install -y -q dbus; }
 install -m 0755 "$YAWL_BINARY" /usr/local/bin/yawl
 
 say "installed $(/usr/local/bin/yawl version)"

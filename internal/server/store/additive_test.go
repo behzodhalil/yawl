@@ -35,3 +35,10 @@ func TestAdditiveCheckIgnoresDownSection(t *testing.T) {
 		t.Fatalf("%v %v", bad, err)
 	}
 }
+
+func TestAdditiveCheckIgnoresLowercaseDownSection(t *testing.T) {
+	fsys := fstest.MapFS{"migrations/0009_x.sql": {Data: []byte("-- +goose up\nALTER TABLE x ADD COLUMN y;\n-- +goose down\nALTER TABLE x DROP COLUMN y;\n")}}
+	if bad, err := destructiveUps(fsys); err != nil || len(bad) != 0 {
+		t.Fatalf("%v %v", bad, err)
+	}
+}

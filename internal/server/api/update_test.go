@@ -576,6 +576,23 @@ func TestUpdateStateSaysWhileChecking(t *testing.T) {
 	}
 }
 
+func TestUpdateStateCheckingUntilResultTaken(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.2.0", rel, key, false)
+	if err := updateguard.WriteResult(g.data, updateguard.Result{From: "1.1.0", To: "1.2.0", Outcome: updateguard.OutcomeOK}); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := call(t, g.srv, g.tok, "GET", "/api/update", ""); !strings.Contains(string(b), `"checking":true`) {
+		t.Fatalf("unseen result: %s", b)
+	}
+	if err := os.Rename(filepath.Join(g.data, updateguard.ResultFile), filepath.Join(g.data, updateguard.SeenFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := call(t, g.srv, g.tok, "GET", "/api/update", ""); !strings.Contains(string(b), `"checking":false`) {
+		t.Fatalf("result taken: %s", b)
+	}
+}
+
 func TestOneSwapAtATime(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.1.0", rel, key, false)
@@ -632,7 +649,8 @@ func TestNoSecondSwapBeforeRestart(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 	for _, path := range []string{"/api/update", "/api/update/rollback"} {
-		if res, b := call(t, g.srv, g.tok, "POST", path, `{"version":"1.2.0"}`); res.StatusCode != 409 {
+		if res, b := call(t, g.srv, g.tok, "POST", path, `{"version":"1.2.0"}`); res.StatusCode != 409 ||
+			strings.TrimSpace(string(b)) != "the panel is restarting" {
 			t.Fatalf("%s after a swap: %d %s", path, res.StatusCode, b)
 		}
 	}

@@ -45,3 +45,31 @@ func TestResultRoundTrip(t *testing.T) {
 		t.Fatalf("temp files left: %v", left)
 	}
 }
+
+func TestRewriteResultLeavesTakenResultAlone(t *testing.T) {
+	dir := t.TempDir()
+	taken, err := rewriteResult(dir, Result{To: "0.1.27", Outcome: "rolled_back", Reason: "x; restart failed: masked"})
+	if err != nil || !taken {
+		t.Fatalf("taken %v err %v", taken, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ResultFile)); !os.IsNotExist(err) {
+		t.Fatalf("result made again after it was taken: %v", err)
+	}
+}
+
+func TestRewriteResultReplacesInPlace(t *testing.T) {
+	dir := t.TempDir()
+	long := Result{From: "0.1.26", To: "0.1.27", Outcome: "rolled_back", Reason: "no answer in 2 minutes; restart failed: masked", At: 1}
+	short := Result{To: "0.1.27", Outcome: "ok"}
+	for _, r := range []Result{short, long, short} {
+		if err := WriteResult(dir, Result{To: "0.1.27", Outcome: "rolled_back", Reason: "stopped answering"}); err != nil {
+			t.Fatal(err)
+		}
+		if taken, err := rewriteResult(dir, r); err != nil || taken {
+			t.Fatalf("taken %v err %v", taken, err)
+		}
+		if got, err := ReadResult(filepath.Join(dir, ResultFile)); err != nil || got != r {
+			t.Fatalf("%+v %v, want %+v", got, err, r)
+		}
+	}
+}

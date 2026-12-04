@@ -25,9 +25,10 @@ func (h *handler) routesUpdate(mux *http.ServeMux) {
 }
 
 const (
-	refuseCloud    = "The cloud updates this panel."
-	refuseChecking = "an update is still being checked"
-	refuseNoPrev   = "There is no earlier version to go back to."
+	refuseCloud      = "The cloud updates this panel."
+	refuseChecking   = "an update is still being checked"
+	refuseRestarting = "the panel is restarting"
+	refuseNoPrev     = "There is no earlier version to go back to."
 )
 
 var errDev = errors.New("This is a development build; it does not update itself.")
@@ -76,8 +77,24 @@ func (h *handler) prevBlocked(ctx context.Context, prev string) (string, error) 
 	return fmt.Sprintf("A change in v%s cannot be undone by going back past v%s.", h.d.Version, floor), nil
 }
 
+func (h *handler) refuseBusy(w http.ResponseWriter) {
+	if h.restarting.Load() {
+		http.Error(w, refuseRestarting, http.StatusConflict)
+		return
+	}
+	http.Error(w, refuseChecking, http.StatusConflict)
+}
+
+func (h *handler) checking() bool {
+	if updateguard.Checking(h.d.Data, time.Now()) {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(h.d.Data, updateguard.ResultFile))
+	return err == nil
+}
+
 func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"current": h.d.Version, "guard": h.guardAvailable(), "checking": updateguard.Checking(h.d.Data, time.Now())}
+	out := map[string]any{"current": h.d.Version, "guard": h.guardAvailable(), "checking": h.checking()}
 	if prev := h.previous(); prev != "" {
 		out["prev"] = prev
 		blocked, err := h.prevBlocked(r.Context(), prev)
@@ -121,7 +138,7 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.swapping.TryLock() {
-		http.Error(w, refuseChecking, http.StatusConflict)
+		h.refuseBusy(w)
 		return
 	}
 	swapped := false
@@ -171,6 +188,7 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	swapped = true
+	h.restarting.Store(true)
 	h.acceptAndRestart(w, map[string]any{"version": v, "backup": backup, "guard": h.startGuard(h.d.Version, v)})
 }
 
@@ -188,7 +206,7 @@ func (h *handler) updateRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
 	if !h.swapping.TryLock() {
-		http.Error(w, refuseChecking, http.StatusConflict)
+		h.refuseBusy(w)
 		return
 	}
 	swapped := false
@@ -232,6 +250,7 @@ func (h *handler) updateRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	swapped = true
+	h.restarting.Store(true)
 	h.acceptAndRestart(w, map[string]any{"version": prev, "backup": backup, "guard": h.startGuard(h.d.Version, prev)})
 }
 

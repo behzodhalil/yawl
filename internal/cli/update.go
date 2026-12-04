@@ -47,7 +47,9 @@ func updateCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	var before updateState
-	c.do(ctx, "GET", "/api/update", nil, &before)
+	if err := c.do(ctx, "GET", "/api/update", nil, &before); err != nil {
+		return err
+	}
 	body, _ := json.Marshal(map[string]string{"version": strings.TrimPrefix(*version, "v")})
 	var out struct{ Version string }
 	if err := c.do(ctx, "POST", "/api/update", body, &out); err != nil {

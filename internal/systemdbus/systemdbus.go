@@ -13,6 +13,7 @@ const (
 	managerPath  = "/org/freedesktop/systemd1"
 	manager      = "org.freedesktop.systemd1.Manager"
 	serviceIface = "org.freedesktop.systemd1.Service"
+	unitIface    = "org.freedesktop.systemd1.Unit"
 	propsGet     = "org.freedesktop.DBus.Properties.Get"
 )
 
@@ -95,6 +96,30 @@ func (b Bus) Restart(ctx context.Context, unit string) error {
 		var job dbus.ObjectPath
 		return wrap("RestartUnit", unit, c.Object(dest, managerPath).CallWithContext(ctx, manager+".RestartUnit", 0, unit, "replace").Store(&job))
 	})
+}
+
+func (b Bus) Start(ctx context.Context, unit string) error {
+	return b.call(ctx, func(c *dbus.Conn) error {
+		var job dbus.ObjectPath
+		return c.Object(dest, managerPath).CallWithContext(ctx, manager+".StartUnit", 0, unit, "replace").Store(&job)
+	})
+}
+
+func (b Bus) State(ctx context.Context, unit string) string {
+	var state string
+	b.call(ctx, func(c *dbus.Conn) error {
+		var path dbus.ObjectPath
+		if err := c.Object(dest, managerPath).CallWithContext(ctx, manager+".LoadUnit", 0, unit).Store(&path); err != nil {
+			return err
+		}
+		var v dbus.Variant // GetProperty takes no context: a hung systemd would hold the command
+		err := c.Object(dest, path).CallWithContext(ctx, propsGet, 0, unitIface, "ActiveState").Store(&v)
+		if err == nil {
+			state, _ = v.Value().(string)
+		}
+		return err
+	})
+	return state
 }
 
 func (b Bus) Service(ctx context.Context, unit string) (mainPID uint32, restarts uint32, err error) {

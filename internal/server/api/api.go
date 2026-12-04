@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/behzodhalil/yawl/internal/proto"
@@ -68,14 +69,15 @@ type Sender interface {
 }
 
 type handler struct {
-	a        *app.App
-	gw       Sender
-	lim      *limiter
-	d        Deps
-	cli      *cliLogins
-	tix      *tickets
-	relayUp  *relayUp
-	swapping sync.Mutex
+	a          *app.App
+	gw         Sender
+	lim        *limiter
+	d          Deps
+	cli        *cliLogins
+	tix        *tickets
+	relayUp    *relayUp
+	swapping   sync.Mutex
+	restarting atomic.Bool
 }
 
 type Deps struct {

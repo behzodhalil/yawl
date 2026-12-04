@@ -50,7 +50,7 @@ func destructiveUps(fsys fs.FS) ([]int64, error) {
 			return nil, err
 		}
 		up := string(b)
-		if i := strings.Index(up, "-- +goose Down"); i >= 0 {
+		if i := strings.Index(strings.ToLower(up), "-- +goose down"); i >= 0 {
 			up = up[:i]
 		}
 		if !destructiveUp.MatchString(up) {
@@ -93,11 +93,22 @@ func writeFloorIfPending(dir string, pending []int64) error {
 	if floor == "" {
 		return nil
 	}
-	b, err := json.Marshal(struct {
-		Floor string `json:"floor"`
-	}{floor})
+	var existing floorFile
+	if b, err := os.ReadFile(FloorFile(dir)); err == nil && json.Unmarshal(b, &existing) == nil &&
+		existing.Floor != "" && update.Older(floor, existing.Floor) {
+		floor = existing.Floor
+	}
+	b, err := json.Marshal(floorFile{floor})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(FloorFile(dir), b, 0o644)
+	tmp := FloorFile(dir) + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, FloorFile(dir))
+}
+
+type floorFile struct {
+	Floor string `json:"floor"`
 }

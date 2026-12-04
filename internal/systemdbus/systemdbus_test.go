@@ -65,3 +65,13 @@ func TestConnectErrorsPropagate(t *testing.T) {
 		t.Fatal("Service without bus succeeded")
 	}
 }
+
+func TestStartAndStateWithoutBus(t *testing.T) {
+	b := Bus{Connect: func(context.Context) (*dbus.Conn, error) { return nil, errors.New("no bus") }}
+	if err := b.Start(context.Background(), "apt-daily-upgrade.service"); err == nil {
+		t.Fatal("start without bus succeeded")
+	}
+	if s := b.State(context.Background(), "apt-daily-upgrade.service"); s != "" {
+		t.Fatalf("state without bus = %q", s)
+	}
+}

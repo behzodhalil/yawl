@@ -87,7 +87,7 @@ func TestCLINotServer(t *testing.T) {
 }
 
 func TestAdaptersNoProto(t *testing.T) {
-	for _, a := range []string{"internal/agent/runtime", "internal/agent/proxy", "internal/agent/build", "internal/agent/backup", "internal/agent/systemd"} {
+	for _, a := range []string{"internal/agent/runtime", "internal/agent/proxy", "internal/agent/build", "internal/agent/backup", "internal/systemdbus"} {
 		forbid(t, a, func(im string) bool { return im == mod+"internal/proto" })
 	}
 }

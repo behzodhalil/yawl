@@ -302,16 +302,26 @@ func TestAgentsSeeNoVersionWhileUpdateChecked(t *testing.T) {
 	if v := agentVersion(data, "1.3.0", now); v != "" {
 		t.Fatalf("while checked: %q", v)
 	}
-	os.Remove(filepath.Join(data, updateguard.LockFile))
+	if err := os.Remove(filepath.Join(data, updateguard.LockFile)); err != nil {
+		t.Fatal(err)
+	}
 	if v := agentVersion(data, "1.3.0", now); v != "1.3.0" {
 		t.Fatalf("after: %q", v)
 	}
-	updateguard.WriteResult(data, updateguard.Result{From: "1.2.0", To: "1.3.0", Outcome: updateguard.OutcomeRolledBack})
+	if err := updateguard.WriteResult(data, updateguard.Result{From: "1.2.0", To: "1.3.0", Outcome: updateguard.OutcomeRolledBack}); err != nil {
+		t.Fatal(err)
+	}
 	if v := agentVersion(data, "1.3.0", now); v != "" {
 		t.Fatalf("rolled back release: %q", v)
 	}
 	if v := agentVersion(data, "1.2.0", now); v != "1.2.0" {
 		t.Fatalf("release put back: %q", v)
+	}
+	if err := os.Rename(filepath.Join(data, updateguard.ResultFile), filepath.Join(data, updateguard.SeenFile)); err != nil {
+		t.Fatal(err)
+	}
+	if v := agentVersion(data, "1.3.0", now); v != "1.3.0" {
+		t.Fatalf("same release reinstalled after the result was seen: %q", v)
 	}
 }
 

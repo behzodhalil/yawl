@@ -73,3 +73,26 @@ func TestOpenWritesFloorFileForPendingFloor(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+func TestFloorFileKeepsHigherExistingFloor(t *testing.T) {
+	withFloors(t, rollbackFloor{Migration: 51, NoOlderThan: "0.1.28"}, rollbackFloor{Migration: 52, NoOlderThan: "0.1.40"})
+	dir := t.TempDir()
+	if err := os.WriteFile(FloorFile(dir), []byte(`{"floor":"0.1.30"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		pending []int64
+		want    string
+	}{{[]int64{51}, `{"floor":"0.1.30"}`}, {[]int64{52}, `{"floor":"0.1.40"}`}} {
+		if err := writeFloorIfPending(dir, c.pending); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(FloorFile(dir))
+		if err != nil || string(b) != c.want {
+			t.Fatalf("pending %v: %s %v, want %s", c.pending, b, err, c.want)
+		}
+	}
+	if _, err := os.Stat(FloorFile(dir) + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temp file left: %v", err)
+	}
+}
