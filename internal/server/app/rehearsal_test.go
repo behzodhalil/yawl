@@ -56,3 +56,29 @@ func TestCopyKeepsRehearsalOff(t *testing.T) {
 		t.Fatal("the copy rehearses although the original does not")
 	}
 }
+
+func TestRehearseAskedSurvivesASupersedingPush(t *testing.T) {
+	st, _ := seed(t)
+	a, ctx := New(st), context.Background()
+	if _, err := a.Apply(ctx, parse(t, rehearsedFile), "owner", false); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := st.Q.GetServiceByName(ctx, dbName("acme", "production", "api"))
+	first, err := a.DeployWith(ctx, s.ID, "", "owner", DeployFlags{Rehearse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := a.Deploy(ctx, s.ID, "abc", "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, _ := st.Q.GetDeploy(ctx, first)
+	d2, _ := st.Q.GetDeploy(ctx, second)
+	if d1.Rehearse != 1 || d2.Rehearse != 1 || d2.NoCache != 0 {
+		t.Fatalf("first %d, second %d, no cache %d", d1.Rehearse, d2.Rehearse, d2.NoCache)
+	}
+	third, _ := a.Deploy(ctx, s.ID, "def", "github")
+	if d, _ := st.Q.GetDeploy(ctx, third); d.Rehearse != 1 {
+		t.Fatal("the request was lost on the second supersede")
+	}
+}

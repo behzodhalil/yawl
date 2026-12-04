@@ -299,6 +299,7 @@ func deployCmd(ctx context.Context, args []string) error {
 	file := fs.String("f", "yawl.yaml", "spec file naming the project and environment")
 	commit := fs.String("commit", "", "commit to deploy (default: the branch head)")
 	noCache := fs.Bool("no-cache", false, "build every step again")
+	rehearse := fs.Bool("rehearse", false, "rehearse the release on a copy of the database first, whatever its size")
 	tag := fs.String("tag", "", "deploy every service with this tag, one after another")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -351,7 +352,11 @@ func deployCmd(ctx context.Context, args []string) error {
 			return fmt.Errorf("no service in %s/%s has the tag %q", f.Project, f.Environment, *tag)
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"commit": *commit, "no_cache": *noCache})
+	ask := map[string]any{"commit": *commit, "no_cache": *noCache}
+	if *rehearse {
+		ask["rehearse"] = true
+	}
+	body, _ := json.Marshal(ask)
 	for _, name := range names {
 		var out struct {
 			DeployID string `json:"deploy_id"`
