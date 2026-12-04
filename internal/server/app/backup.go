@@ -22,7 +22,10 @@ func (a *App) Backup(ctx context.Context, serviceID, actor string) (id string, e
 	return id, err
 }
 
-var ErrNotCreated = errors.New("has not been created yet; deploy it first")
+var (
+	ErrNotCreated  = errors.New("has not been created yet; deploy it first")
+	ErrNotDeployed = errors.New("has not been deployed yet; deploy it first")
+)
 
 func (a *App) queueBackup(ctx context.Context, q *db.Queries, serviceID, actor string) (string, error) {
 	svc, err := q.GetService(ctx, serviceID)
@@ -163,7 +166,7 @@ func (a *App) backupVolume(ctx context.Context, serviceID, volume, actor string,
 
 func (a *App) queueVolumeBackup(ctx context.Context, q *db.Queries, svc db.GetServiceRow, volume, actor string) (string, error) {
 	if !svc.CurrentDeployID.Valid {
-		return "", fmt.Errorf("%s has not been deployed yet; deploy it first", svc.Name)
+		return "", fmt.Errorf("%s %w", svc.Name, ErrNotDeployed)
 	}
 	id, now := store.NewID("bak_"), a.Now()
 	key := fmt.Sprintf("yawl/%s/%s/%s/volumes/%s/%s-%s.tar.age", svc.Project, svc.Env, svc.Name, volume, now.UTC().Format("20060102T150405Z"), id)

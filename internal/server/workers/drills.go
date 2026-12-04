@@ -249,11 +249,11 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 	if data.Skipped != "" {
 		return d.finish(ctx, r, svc, "skipped", data.Skipped, 0, nil)
 	}
-	state, cause := judge(svc.Kind, r.Volume, base, data.Rows)
+	state, cause := judge(r.Volume, base, data.Rows)
 	return d.finish(ctx, r, svc, state, cause, data.RestoreMs, data.Rows)
 }
 
-func judge(kind, volume string, base *proto.DBStats, rows map[string]int64) (state, cause string) {
+func judge(volume string, base *proto.DBStats, rows map[string]int64) (state, cause string) {
 	if base == nil {
 		return "ok", ""
 	}

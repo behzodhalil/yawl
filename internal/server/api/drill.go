@@ -117,7 +117,7 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 
 func drillError(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
-	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrNoDrillTarget) || errors.Is(err, app.ErrNotCreated) {
+	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrNoDrillTarget) || errors.Is(err, app.ErrNotCreated) || errors.Is(err, app.ErrNotDeployed) {
 		code = http.StatusBadRequest
 	}
 	http.Error(w, err.Error(), code)

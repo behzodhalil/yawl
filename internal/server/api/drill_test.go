@@ -164,3 +164,34 @@ func TestDrillVolumeParam(t *testing.T) {
 		t.Fatalf("bad body: %d %s", res.StatusCode, b)
 	}
 }
+
+func TestDrillRunNowOnUndeployedOrBackuplessTarget(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", "project: acme\nenvironment: production\nserver: hel1\nservices:\n  - {name: api, kind: web, repo: \"https://x/y\", volumes: [{name: uploads, path: /u}]}\n  - {name: cache, kind: valkey}\n")
+	testDB.Exec(`INSERT OR IGNORE INTO env_vars (id, environment_id, service_id, key, agent_box, recovery_box, created_at, updated_at) SELECT 'v_url', environment_id, id, 'URL', 'u', 'r', 1, 1 FROM services WHERE name = 'cache'`)
+	for _, c := range []struct{ path, body, want string }{
+		{"api", `{"volume":"uploads"}`, "api has not been deployed yet; deploy it first"},
+		{"cache", "", "restore drills are for databases and backed-up volumes; cache has backups off"},
+	} {
+		if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/"+c.path+"/drills", c.body); res.StatusCode != 400 || strings.TrimSpace(string(b)) != c.want {
+			t.Errorf("%s: %d %s", c.path, res.StatusCode, b)
+		}
+	}
+	var st DrillStatusView
+	for _, path := range []string{"api/drills?volume=uploads", "cache/drills"} {
+		st = DrillStatusView{Supported: true}
+		_, b := call(t, srv, tok, "GET", "/api/services/acme/production/"+path, "")
+		if json.Unmarshal(b, &st); st.Supported {
+			t.Errorf("%s supported: %s", path, b)
+		}
+	}
+	var n int
+	testDB.QueryRow(`SELECT COUNT(*) FROM drills`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d drills queued", n)
+	}
+	testDB.Exec(`UPDATE services SET backup = 1 WHERE name = 'cache'`)
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/cache/drills", ""); res.StatusCode != 200 {
+		t.Fatalf("cache with backups on: %d %s", res.StatusCode, b)
+	}
+}

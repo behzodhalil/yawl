@@ -116,7 +116,7 @@ func TestJudge(t *testing.T) {
 			map[string]int64{order: 7, dotted: 2, "public.Order": 1, "public.a.b": 3}, "ok", ""},
 		{"missing", &proto.DBStats{Tables: map[string]int64{"public.a": 5, "public.b": 1}}, map[string]int64{"public.a": 5}, "failed", "public.b is missing"},
 	} {
-		if state, cause := judge("postgres", "", c.base, c.rows); state != c.state || cause != c.cause {
+		if state, cause := judge("", c.base, c.rows); state != c.state || cause != c.cause {
 			t.Errorf("%s: %q %q, want %q %q", c.name, state, cause, c.state, c.cause)
 		}
 	}
@@ -609,7 +609,7 @@ func TestJudgeVolumeExact(t *testing.T) {
 		{"empty volume", &proto.DBStats{Tables: map[string]int64{"files": 0, "bytes": 0}}, map[string]int64{"files": 0, "bytes": 0}, "ok", ""},
 		{"no baseline", nil, map[string]int64{"files": 0, "bytes": 0}, "ok", ""},
 	} {
-		if state, cause := judge("web", "data", c.base, c.rows); state != c.state || cause != c.cause {
+		if state, cause := judge("data", c.base, c.rows); state != c.state || cause != c.cause {
 			t.Errorf("%s: %q %q, want %q %q", c.name, state, cause, c.state, c.cause)
 		}
 	}

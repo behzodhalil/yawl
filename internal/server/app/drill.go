@@ -93,8 +93,14 @@ func CheckDrillTarget(svc db.GetServiceRow, volume string) error {
 	if volume != "" && !hasVolume(svc.VolumesJson, volume) {
 		return fmt.Errorf("%w; %s has no volume %s", ErrNoDrillTarget, svc.Name, volume)
 	}
+	if volume != "" && !svc.CurrentDeployID.Valid {
+		return fmt.Errorf("%s %w", svc.Name, ErrNotDeployed)
+	}
 	if volume == "" && !spec.IsDatabase(spec.Kind(svc.Kind)) {
 		return fmt.Errorf("%w; %s is %s", ErrNoDrillTarget, svc.Name, svc.Kind)
+	}
+	if on := svc.Backup == 1; volume == "" && !(spec.Service{Kind: spec.Kind(svc.Kind), Backup: &on}).BackupOn() {
+		return fmt.Errorf("%w; %s has backups off", ErrNoDrillTarget, svc.Name)
 	}
 	return nil
 }
