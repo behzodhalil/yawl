@@ -218,4 +218,8 @@ func TestSharesExeWith(t *testing.T) {
 	if sharesExeWith(filepath.Join(dir, "missing.service"), exe) {
 		t.Fatal("missing unit shared")
 	}
+	os.WriteFile(exe+".prev", nil, 0o755)
+	if !sharesExeWith(filepath.Join(dir, "missing.service"), link) {
+		t.Fatal("exe with a .prev beside it not shared")
+	}
 }

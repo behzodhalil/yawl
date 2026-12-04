@@ -230,6 +230,11 @@ const (
 )
 
 func sharesExeWith(unitPath, exe string) bool {
+	if self, err := filepath.EvalSymlinks(exe); err == nil {
+		if _, err := os.Stat(self + ".prev"); err == nil {
+			return true
+		}
+	}
 	b, err := os.ReadFile(unitPath)
 	if err != nil {
 		return false
