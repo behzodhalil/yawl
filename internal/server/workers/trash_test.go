@@ -298,3 +298,37 @@ func TestDeleteSupersedesQueuedFinishesStarted(t *testing.T) {
 		t.Fatalf("a deleted service's queued deploy runs: %v", run)
 	}
 }
+
+func TestPurgeRemovesDrills(t *testing.T) {
+	st, _ := seed(t, "web")
+	ctx := context.Background()
+	dbID := addDB(t, st)
+	deployOnce(t, st, dbID, &fakeSender{})
+	watched(st)
+	st.DB.Exec(`INSERT INTO backups (id, service_id, object_key, state, created_at, updated_at) VALUES ('bk_1', ?, 'k1', 'ok', 1, 1)`, dbID)
+	st.Q.InsertDrill(ctx, db.InsertDrillParams{ID: "drl_1", ServiceID: dbID, BackupID: "bk_1", ServerID: "srv_1", CreatedAt: 1, UpdatedAt: 1})
+	now := tDel
+	a := app.New(st)
+	a.Now = func() time.Time { return now }
+	w := &Trash{St: st, GW: &fakeSender{}, App: a, Now: func() time.Time { return now }}
+	a.Delete(ctx, "service", dbID, "owner")
+	w.Tick(ctx)
+	now = tDel.Add(49 * time.Hour)
+	w.Tick(ctx)
+	var rows int
+	st.DB.QueryRow(`SELECT (SELECT count(*) FROM services WHERE id = ?) + (SELECT count(*) FROM drills WHERE service_id = ?)`, dbID, dbID).Scan(&rows)
+	if rows != 0 {
+		t.Fatalf("%d rows left", rows)
+	}
+	var closes []string
+	for _, k := range keyed(t, st) {
+		if f := strings.Split(k, "|"); f[1] == "close" {
+			closes = append(closes, f[0])
+		}
+	}
+	for _, want := range []string{"drill:" + dbID, "drill:" + dbID + ":failed"} {
+		if !slices.Contains(closes, want) {
+			t.Fatalf("%s not closed: %v", want, closes)
+		}
+	}
+}
