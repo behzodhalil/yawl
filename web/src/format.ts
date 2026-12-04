@@ -15,7 +15,7 @@ export function stateKind(state: string): BadgeKind {
       return "ok";
     case "failed":
       return "bad";
-    case "queued": case "building": case "pulling": case "built": case "snapshotting": case "releasing":
+    case "queued": case "building": case "pulling": case "built": case "snapshotting": case "rehearsing": case "releasing":
     case "starting": case "checking": case "switching": case "draining":
       return "busy";
   }
@@ -141,7 +141,7 @@ export function deployWord(state: string, live: boolean, rolledBack = false, cau
 const STEP: Record<string, string> = {
   build: "Build", start: "Start", check: "Health check", switch: "Route traffic", drain: "Stop old version", stop_old: "Stop old version",
   ensure: "Start database", restore: "Restore backup", restore_volume: "Restore volume", snapshot: "Snapshot database",
-  release: "Release command", schedule: "Schedule job",
+  rehearse: "Rehearse release", release: "Release command", schedule: "Schedule job",
 };
 
 export function stepName(step: string): string {

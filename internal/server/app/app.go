@@ -29,24 +29,34 @@ type App struct {
 
 func New(st *store.Store) *App { return &App{St: st, Now: time.Now} }
 
+type DeployFlags struct{ NoCache, Rehearse bool }
+
 func (a *App) Deploy(ctx context.Context, serviceID, commit, actor string) (string, error) {
-	return a.deploy(ctx, serviceID, commit, actor, false)
+	return a.DeployWith(ctx, serviceID, commit, actor, DeployFlags{})
 }
 
 func (a *App) DeployNoCache(ctx context.Context, serviceID, commit, actor string) (string, error) {
-	return a.deploy(ctx, serviceID, commit, actor, true)
+	return a.DeployWith(ctx, serviceID, commit, actor, DeployFlags{NoCache: true})
 }
 
-func (a *App) deploy(ctx context.Context, serviceID, commit, actor string, noCache bool) (string, error) {
+func (a *App) DeployWith(ctx context.Context, serviceID, commit, actor string, f DeployFlags) (string, error) {
 	if err := a.unpaid(ctx); err != nil {
 		return "", err
 	}
 	var id string
 	err := a.St.Tx(ctx, func(q *db.Queries) (err error) {
-		if id, err = a.queue(ctx, q, serviceID, commit, actor, actor, ""); err != nil || !noCache {
+		if id, err = a.queue(ctx, q, serviceID, commit, actor, actor, ""); err != nil {
 			return err
 		}
-		return q.SetDeployNoCache(ctx, id)
+		if f.NoCache {
+			if err := q.SetDeployNoCache(ctx, id); err != nil {
+				return err
+			}
+		}
+		if f.Rehearse {
+			return q.SetDeployRehearse(ctx, id)
+		}
+		return nil
 	})
 	return id, err
 }
@@ -54,6 +64,10 @@ func (a *App) deploy(ctx context.Context, serviceID, commit, actor string, noCac
 func (a *App) queue(ctx context.Context, q *db.Queries, serviceID, commit, actor, by, delivery string) (string, error) {
 	id, now := store.NewID("dep_"), a.Now().UnixMilli()
 	noCache, err := q.QueuedNoCache(ctx, serviceID)
+	if err != nil {
+		return "", err
+	}
+	rehearse, err := q.QueuedRehearse(ctx, serviceID)
 	if err != nil {
 		return "", err
 	}
@@ -65,6 +79,11 @@ func (a *App) queue(ctx context.Context, q *db.Queries, serviceID, commit, actor
 	}
 	if noCache > 0 {
 		if err := q.SetDeployNoCache(ctx, id); err != nil {
+			return "", err
+		}
+	}
+	if rehearse > 0 {
+		if err := q.SetDeployRehearse(ctx, id); err != nil {
 			return "", err
 		}
 	}

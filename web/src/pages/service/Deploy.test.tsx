@@ -97,6 +97,14 @@ describe("Deploy, cancel", () => {
     expect(screen.getByText("Canceled")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
+  it("cancels while it rehearses the release", async () => {
+    vi.stubGlobal("EventSource", FakeES);
+    const calls = fakeApi({ "POST /api/deploys/dep_9/cancel": null });
+    render(<Deploy project="acme" env="production" service="api" id="dep_9" />);
+    FakeES.last.push({ ...base, state: "rehearsing", steps: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/deploys/dep_9/cancel")).toBe(true));
+  });
 
 });
 

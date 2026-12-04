@@ -77,7 +77,7 @@ func open(m notify.Message, label, path string) notify.Message {
 
 var stepWords = map[string]string{"build": "Build", "start": "Start", "check": "Health check", "switch": "Route traffic",
 	"drain": "Stop old version", "stop_old": "Stop old version", "ensure": "Start database", "restore": "Restore backup",
-	"restore_volume": "Restore volume", "snapshot": "Snapshot database", "release": "Release command", "schedule": "Schedule job"}
+	"restore_volume": "Restore volume", "snapshot": "Snapshot database", "release": "Release command", "rehearse": "Rehearse release", "schedule": "Schedule job"}
 
 func stepWord(s string) string {
 	if w, ok := stepWords[s]; ok || s == "" {

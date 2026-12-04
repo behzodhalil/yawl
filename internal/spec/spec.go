@@ -42,6 +42,8 @@ func BackupChosen(k Kind) bool {
 
 func (s Service) PreviewOn() bool { return s.Preview == nil || *s.Preview }
 
+func (s Service) RehearseOn() bool { return s.Rehearse == nil || *s.Rehearse }
+
 func (s Service) BackupOn() bool {
 	if _, ok := alwaysBackedUp[s.Kind]; ok {
 		return true
@@ -77,6 +79,7 @@ type Service struct {
 
 	Release        []string      `yaml:"release"`
 	ReleaseTimeout time.Duration `yaml:"release_timeout"`
+	Rehearse       *bool         `yaml:"rehearse"`
 	Domains        []string      `yaml:"domains"`
 	OutsidePort    int           `yaml:"outside_port"`
 	Allow          []string      `yaml:"allow"`

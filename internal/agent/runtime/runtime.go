@@ -66,6 +66,8 @@ func (l Listen) Loopback() bool { return l.Addr.IsLoopback() }
 
 type Runtime interface {
 	EnsureNetwork(ctx context.Context, name string) error
+	InternalNetwork(ctx context.Context, name string, labels map[string]string) error
+	RemoveNetworks(ctx context.Context, labels map[string]string) error
 	Start(ctx context.Context, s ContainerSpec) (id string, err error)
 	Stop(ctx context.Context, id string, grace time.Duration) error
 	Remove(ctx context.Context, id string) error

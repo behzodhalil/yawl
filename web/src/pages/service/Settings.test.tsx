@@ -174,6 +174,24 @@ describe("delete service", () => {
   });
 });
 
+describe("ServiceSettings, the rehearsal", () => {
+  it("switches rehearsal off with the release command, and hides it without one", async () => {
+    const calls = fakeApi({
+      [`GET ${S}`]: apiView,
+      "POST /api/environments/acme/production/services?dry=1": { changes: [{ op: "update", kind: "service", name: "api", detail: "rehearse true -> false" }] },
+    });
+    render(<ServiceSettings project="acme" env="production" service="api" />);
+    const rehearse = await screen.findByRole("switch", { name: /Rehearse on a copy of the database first/ });
+    expect(rehearse.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(rehearse);
+    fireEvent.click(screen.getByRole("button", { name: "Save only" }));
+    await screen.findByText("update service api rehearse true -> false");
+    expect(calls.find((c) => c.url.endsWith("?dry=1"))!.body).toMatchObject({ no_rehearse: true });
+    fireEvent.change(screen.getByLabelText("Release command"), { target: { value: "" } });
+    expect(screen.queryByRole("switch", { name: /Rehearse on a copy/ })).toBeNull();
+  });
+});
+
 describe("ServiceSettings, the address", () => {
   it("sets a password, turns maintenance on, and sends www and noindex with the form", async () => {
     let view = { ...apiView };

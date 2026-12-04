@@ -66,7 +66,7 @@ func (q *Queries) AdvanceDeploy(ctx context.Context, arg AdvanceDeployParams) (i
 }
 
 const cancelDeploy = `-- name: CancelDeploy :execrows
-UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling')
+UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing')
 `
 
 type CancelDeployParams struct {
@@ -382,7 +382,7 @@ func (q *Queries) FinishDeployStep(ctx context.Context, arg FinishDeployStepPara
 }
 
 const getDeploy = `-- name: GetDeploy :one
-SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage FROM deploys WHERE id = ?
+SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage, rehearse FROM deploys WHERE id = ?
 `
 
 func (q *Queries) GetDeploy(ctx context.Context, id string) (Deploy, error) {
@@ -418,6 +418,7 @@ func (q *Queries) GetDeploy(ctx context.Context, id string) (Deploy, error) {
 		&i.NoCache,
 		&i.ImportID,
 		&i.RestoreStorage,
+		&i.Rehearse,
 	)
 	return i, err
 }
@@ -453,7 +454,7 @@ func (q *Queries) InsertAdoptedDeploy(ctx context.Context, arg InsertAdoptedDepl
 }
 
 const listDeploysForService = `-- name: ListDeploysForService :many
-SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage FROM deploys WHERE service_id = ? ORDER BY created_at DESC LIMIT ?
+SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage, rehearse FROM deploys WHERE service_id = ? ORDER BY created_at DESC LIMIT ?
 `
 
 type ListDeploysForServiceParams struct {
@@ -500,6 +501,7 @@ func (q *Queries) ListDeploysForService(ctx context.Context, arg ListDeploysForS
 			&i.NoCache,
 			&i.ImportID,
 			&i.RestoreStorage,
+			&i.Rehearse,
 		); err != nil {
 			return nil, err
 		}
@@ -577,7 +579,7 @@ func (q *Queries) MarkDeployLive(ctx context.Context, arg MarkDeployLiveParams) 
 }
 
 const newestQueuedDeploy = `-- name: NewestQueuedDeploy :one
-SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage FROM deploys WHERE service_id = ? AND state = 'queued' AND move_id = '' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage, rehearse FROM deploys WHERE service_id = ? AND state = 'queued' AND move_id = '' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 func (q *Queries) NewestQueuedDeploy(ctx context.Context, serviceID string) (Deploy, error) {
@@ -613,6 +615,7 @@ func (q *Queries) NewestQueuedDeploy(ctx context.Context, serviceID string) (Dep
 		&i.NoCache,
 		&i.ImportID,
 		&i.RestoreStorage,
+		&i.Rehearse,
 	)
 	return i, err
 }
@@ -629,7 +632,7 @@ func (q *Queries) QueuedNoCache(ctx context.Context, serviceID string) (int64, e
 }
 
 const requestCancel = `-- name: RequestCancel :execrows
-UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling')
+UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing')
 `
 
 type RequestCancelParams struct {
@@ -646,7 +649,7 @@ func (q *Queries) RequestCancel(ctx context.Context, arg RequestCancelParams) (i
 }
 
 const rollbackTarget = `-- name: RollbackTarget :one
-SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage FROM deploys WHERE service_id = ?1 AND state = 'live' AND auto_rolled_back = 0 AND image <> ''
+SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage, rehearse FROM deploys WHERE service_id = ?1 AND state = 'live' AND auto_rolled_back = 0 AND image <> ''
   AND image <> ?2 AND created_at < ?3
   AND NOT (digest <> '' AND digest = ?4)
 
@@ -702,12 +705,13 @@ func (q *Queries) RollbackTarget(ctx context.Context, arg RollbackTargetParams) 
 		&i.NoCache,
 		&i.ImportID,
 		&i.RestoreStorage,
+		&i.Rehearse,
 	)
 	return i, err
 }
 
 const runnableDeploys = `-- name: RunnableDeploys :many
-SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage FROM deploys d WHERE d.state NOT IN ('live', 'failed', 'rolled_back', 'superseded')
+SELECT id, service_id, commit_sha, image, container, state, prev_deploy_id, restore_from, "rollback", auto_rolled_back, cause, started_at, finished_at, created_at, updated_at, move_id, volume, subject, actor, cpu, memory, digest, restore_at, restart, status_sent, cancel_requested, no_cache, import_id, restore_storage, rehearse FROM deploys d WHERE d.state NOT IN ('live', 'failed', 'rolled_back', 'superseded')
   AND d.created_at = (SELECT MIN(created_at) FROM deploys x WHERE x.service_id = d.service_id
     AND x.state NOT IN ('live', 'failed', 'rolled_back', 'superseded'))
   AND NOT EXISTS (SELECT 1 FROM env_moves m JOIN services s ON s.environment_id = m.environment_id
@@ -755,6 +759,7 @@ func (q *Queries) RunnableDeploys(ctx context.Context) ([]Deploy, error) {
 			&i.NoCache,
 			&i.ImportID,
 			&i.RestoreStorage,
+			&i.Rehearse,
 		); err != nil {
 			return nil, err
 		}

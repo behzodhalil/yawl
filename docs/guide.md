@@ -32,6 +32,8 @@ How to use and run Yawl, past the first deploy. Start with the [README](../READM
 
 **Deploy controls.** A push whose head commit says `[skip ci]`, `[ci skip]`, `[skip deploy]` or `[skip yawl]` deploys nothing. `watch: ["api/**", "go.mod"]` on a service deploys it only when a changed file matches (a push with too many commits to list deploys anyway). A deploy can be canceled while it is queued, building or pulling; the live version is untouched. *Deploy without cache* (or `yawl deploy --no-cache`) builds every step again.
 
+**Release rehearsal.** Before a deploy runs its `release:` command on a Postgres database the service refers to, it runs it on a copy restored from the newest backup, on a network that reaches nothing else; a failure there stops the deploy before production is touched, and tables it locked for 5 s or more are a warning. `rehearse: false` switches it off for a service; `yawl deploy --rehearse` asks for it when the database is over 2 GB.
+
 **Start, stop, restart.** *Restart* on a service's page (or `yawl restart <service>`) runs the live version again in a new container, without a build; a web service has no downtime. *Stop* takes it off until *Start*: its data, variables and backups stay, and it is not reported down while stopped. Developers and Admins may.
 
 **Preview environments.** Put `preview: true` in an environment's `yawl.yaml` and every pull request gets its own copy, `pr-<number>`, on the same server: the PR's branch, empty databases its migrations fill, the same variables, its URL posted on the PR. At most 5 run at once; a closed PR, or 7 days without a push, removes it.

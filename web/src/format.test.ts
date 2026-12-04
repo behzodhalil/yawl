@@ -124,6 +124,10 @@ describe("dates", () => {
     expect(stepName("drain")).toBe("Stop old version");
     expect(stepName("something_new")).toBe("Something new");
   });
+  it("names the rehearsal", () => {
+    expect(stepName("rehearse")).toBe("Rehearse release");
+    expect(stateKind("rehearsing")).toBe("busy");
+  });
 });
 
 describe("dayTime", () => {

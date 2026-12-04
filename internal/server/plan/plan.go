@@ -83,6 +83,7 @@ func NeedsDeploy(had, want spec.Service) bool {
 		s.Domains, s.WWW, s.NoIndex = nil, "", false
 		s.AutoDeploy, s.Watch, s.Tags, s.Preview = false, nil, nil, nil
 		s.Backup, s.BackupAt, s.PITR = nil, "", false
+		s.Rehearse = nil
 	}
 	return !reflect.DeepEqual(a, b)
 }
@@ -91,6 +92,9 @@ func norm(s spec.Service) spec.Service {
 	s.Replicas = max(s.Replicas, 1)
 	if s.PreviewOn() {
 		s.Preview = nil
+	}
+	if s.RehearseOn() {
+		s.Rehearse = nil
 	}
 	if len(s.Volumes) == 0 {
 		s.Volumes = nil
@@ -177,6 +181,7 @@ func fields(a, b spec.Service) string {
 	add("backup_at", a.BackupAt, b.BackupAt)
 	add("release", a.Release, b.Release)
 	add("release_timeout", a.ReleaseTimeout, b.ReleaseTimeout)
+	add("rehearse", a.RehearseOn(), b.RehearseOn())
 	add("domains", a.Domains, b.Domains)
 	add("outside_port", a.OutsidePort, b.OutsidePort)
 	add("allow", a.Allow, b.Allow)

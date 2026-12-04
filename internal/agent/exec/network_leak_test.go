@@ -39,7 +39,7 @@ func TestTrashCommandsLeaveEnvNetwork(t *testing.T) {
 			nets = append(nets, m.Name)
 		}
 	}
-	if !slices.Equal(nets, []string{"EnsureNetwork", "NetworkInfo"}) {
+	if !slices.Equal(nets, []string{"EnsureNetwork", "InternalNetwork", "NetworkInfo", "RemoveNetworks"}) {
 		t.Fatalf("Runtime's network methods %q", nets)
 	}
 }
