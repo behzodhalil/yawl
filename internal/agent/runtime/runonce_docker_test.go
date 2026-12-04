@@ -192,3 +192,32 @@ func TestRunOnceStopsReadingStdinBeforeItReturns(t *testing.T) {
 		t.Fatalf("stdin still read after RunOnce returned: %d in flight, %d then %d reads", busy, reads, in.reads.Load())
 	}
 }
+
+type stalledInput chan struct{}
+
+func (s stalledInput) Read([]byte) (int, error) {
+	<-s
+	return 0, io.EOF
+}
+
+func TestRunOnceStalledStdinReturnsOnCancel(t *testing.T) {
+	rt, err := NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := make(stalledInput)
+	t.Cleanup(func() { close(in) })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rt.RunOnce(ctx, ContainerSpec{Image: "alpine:3", Cmd: []string{"true"}}, in, nil)
+	}()
+	time.Sleep(5 * time.Second)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("RunOnce waited on a stalled stdin after its context was cancelled")
+	}
+}

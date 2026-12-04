@@ -252,7 +252,7 @@ func TestDrillUnknownKindSkipped(t *testing.T) {
 func TestDrillScriptsKeepExpiringDataAndLoadLikeARestore(t *testing.T) {
 	for kind, marks := range map[string][]string{
 		"mongodb": {"ttlMonitorEnabled=false", "--bind_ip 127.0.0.1"},
-		"valkey":  {"--replicaof 127.0.0.1 1", "--port 0"},
+		"valkey":  {"--replicaof 127.0.0.1 1", "--port 0", `*LOADING*) : >"$still_loading"`},
 		"mysql":   {"--skip-networking"},
 	} {
 		s, _ := drillSpecFor(proto.DrillArgs{Kind: kind, Version: 8})

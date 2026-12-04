@@ -149,7 +149,8 @@ describe("Drill", () => {
     const calls = fakeApi({ ...admin, [`GET ${D}/drills?volume=up%20loads`]: { ...status, last_ok: files, drills: [files] }, [`POST ${D}/drills`]: { id: "drl_3" } });
     render(<Drill project="acme" env="production" service="acme-db" volume="up loads" />);
     expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 1 file")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Run drill now" }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run up loads drill now" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ volume: "up loads" }));
   });
 

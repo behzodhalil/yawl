@@ -58,6 +58,29 @@ function History({ rows }: { rows: DrillView[] }) {
   );
 }
 
+export function DrillSwitch({ project, env, service, volume, onChange }: { project: string; env: string; service: string; volume: string; onChange: () => void }) {
+  const status = useLoad<DrillStatus>(`${drillsPath(project, env, service)}?volume=${encodeURIComponent(volume)}`);
+  const me = useLoad<{ role: string }>("/api/me");
+  const [err, setErr] = useState("");
+  const [busy, run] = useBusy();
+  const s = status.data;
+  if (me.data?.role !== "admin" || !s?.supported) return null;
+  const flip = () => run(async () => {
+    setErr("");
+    try {
+      await api("PUT", drillPath(project, env, service), { enabled: !s.enabled });
+      status.reload();
+      onChange();
+    } catch (e) { setErr(errText(e)); }
+  });
+  return (
+    <>
+      <Switch label="Nightly restore drill" size="sm" checked={s.enabled} disabled={busy} onClick={flip} />
+      {err && <Callout tone="bad">{err}</Callout>}
+    </>
+  );
+}
+
 export function Drill({ project, env, service, volume }: { project: string; env: string; service: string; volume?: string }) {
   const path = drillsPath(project, env, service);
   const status = useLiveLoad<DrillStatus>(volume ? `${path}?volume=${encodeURIComponent(volume)}` : path, (s) => s.drills.some((d) => d.state === "queued" || d.state === "running"));
@@ -80,10 +103,10 @@ export function Drill({ project, env, service, volume }: { project: string; env:
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h3>Restore drill</h3>
         <div className="flex flex-wrap items-center gap-2.5">
-          {me.data?.role === "admin" && (
+          {!volume && me.data?.role === "admin" && (
             <Switch label="Nightly restore drill" size="sm" checked={s.enabled} disabled={busy} onClick={() => act(() => api("PUT", drillPath(project, env, service), { enabled: !s.enabled }))} />
           )}
-          {canRun && <Button loading={busy} onClick={() => act(() => api("POST", path, volume ? { volume } : undefined))}>Run drill now</Button>}
+          {canRun && <Button aria-label={volume ? `Run ${volume} drill now` : undefined} loading={busy} onClick={() => act(() => api("POST", path, volume ? { volume } : undefined))}>Run drill now</Button>}
         </div>
       </div>
       {!s.panel_enabled && (

@@ -202,10 +202,29 @@ describe("drill lines", () => {
     render(<VolumeBackups project="acme" env="production" service="api" volumes={[{ name: "uploads", path: "/app/uploads" }, { name: "index", path: "/i" }]} />);
     expect(await screen.findByText(/^Last verified restore: .* · 4 files$/)).toBeTruthy();
     expect(await screen.findByText(/^Last verified restore: .* · 1 file$/)).toBeTruthy();
-    const runs = screen.getAllByRole("button", { name: "Run drill now" });
-    expect(runs).toHaveLength(2);
-    fireEvent.click(runs[0]);
+    expect(screen.getByRole("button", { name: "Run index drill now" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run uploads drill now" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => [c.url, c.body])).toEqual([[`${A}/drills`, { volume: "uploads" }]]));
+  });
+
+  it("one switch for the service turns every volume's drill off and refreshes each line", async () => {
+    let enabled = true;
+    const line = () => ({ ...status({ ...ok, files: 4 }), enabled });
+    const calls = fakeApi({
+      "GET /api/me": { role: "admin" },
+      [`GET ${A}/backups`]: [],
+      [`GET ${A}/drills?volume=uploads`]: line,
+      [`GET ${A}/drills?volume=index`]: line,
+      [`PUT ${A}/drill`]: (b: unknown) => { enabled = (b as { enabled: boolean }).enabled; return null; },
+    });
+    render(<VolumeBackups project="acme" env="production" service="api" volumes={[{ name: "uploads", path: "/app/uploads" }, { name: "index", path: "/i" }]} />);
+    const toggle = await screen.findByRole("switch", { name: "Nightly restore drill" });
+    await screen.findByRole("button", { name: "Run index drill now" });
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getAllByText("Restore drill off for this service.")).toHaveLength(2));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ enabled: false });
+    expect(screen.queryByRole("button", { name: /drill now/ })).toBeNull();
   });
 });
 

@@ -241,6 +241,13 @@ func TestDrillScratchServerWaitIsBounded(t *testing.T) {
 	if err != nil || exit != 1 || out.String() != "" || !strings.Contains(stderr, "booting") || !strings.Contains(stderr, "not up after 2 s") || time.Since(start) > 30*time.Second {
 		t.Fatalf("exit %d out %q stderr %q err %v after %v", exit, out.String(), stderr, err, time.Since(start))
 	}
+	loading := drillPrelude + "up_within_seconds=2\nready=$(($(date +%s) + 5))\n" +
+		"probe() { [ \"$(date +%s)\" -ge \"$ready\" ] && return 0; : >\"$still_loading\"; return 1; }\nsleep 60 &\nup $! probe\necho reached\n"
+	out.Reset()
+	exit, stderr, err = rt.RunOnce(context.Background(), runtime.ContainerSpec{Image: volumeDrillImage, Cmd: []string{"sh", "-c", loading}}, nil, &out)
+	if err != nil || exit != 0 || out.String() != "reached\n" {
+		t.Fatalf("loading: exit %d out %q stderr %q err %v", exit, out.String(), stderr, err)
+	}
 }
 
 func TestDrillRestoresRealClickHouse(t *testing.T) {

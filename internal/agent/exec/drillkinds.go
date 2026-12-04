@@ -13,12 +13,14 @@ const (
 const drillPrelude = `set -e
 log=/tmp/yawl-drill.log
 up_within_seconds=120
+still_loading=/tmp/yawl-drill.loading
 up() {
 	p=$1
 	shift
 	end=$(($(date +%s) + up_within_seconds))
 	until "$@" >/dev/null 2>&1 </dev/null; do
 		kill -0 "$p" 2>/dev/null || { cat "$log" >&2; exit 1; }
+		[ ! -e "$still_loading" ] || { rm -f "$still_loading"; end=$(($(date +%s) + up_within_seconds)); }
 		[ "$(date +%s)" -lt "$end" ] || { cat "$log" >&2; echo "the scratch server was not up after $up_within_seconds s" >&2; exit 1; }
 		sleep 1
 	done
@@ -97,7 +99,14 @@ const chBaselineSQL = `SELECT concat('{"size":', toString((SELECT sum(bytes_on_d
 const valkeyDrillScript = drillPrelude + `cd /data
 tar -xf -
 valkey-server --dir /data --appendonly yes --port 0 --unixsocket /tmp/yawl-drill.sock --replicaof 127.0.0.1 1 </dev/null >"$log" 2>&1 &
-pong() { [ "$(valkey-cli -s /tmp/yawl-drill.sock ping)" = PONG ]; }
+pong() {
+	r=$(valkey-cli -s /tmp/yawl-drill.sock ping 2>&1) || :
+	case $r in
+	PONG) return 0 ;;
+	*LOADING*) : >"$still_loading" ;;
+	esac
+	return 1
+}
 up $! pong
 valkey-cli -s /tmp/yawl-drill.sock info keyspace | awk -F'[:=,]' '/^db[0-9]+:/ {n += $3} END {printf "{\"keys\":%.0f}\n", n}'
 `

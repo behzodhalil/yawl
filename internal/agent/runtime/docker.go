@@ -391,7 +391,10 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 	stdinErr, stdinDone := make(chan error, 1), make(chan struct{})
 	defer func() {
 		att.Close()
-		<-stdinDone
+		select {
+		case <-stdinDone:
+		case <-ctx.Done():
+		}
 	}()
 	go func() {
 		defer close(stdinDone)
