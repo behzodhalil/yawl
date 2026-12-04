@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/behzodhalil/yawl/internal/server/notify"
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/spec"
 )
 
@@ -288,6 +289,12 @@ func PanelUpdateRolledBack(from, to, reason string) notify.Message {
 }
 
 func PanelUpdateBlocked(to, floor, reason string) notify.Message {
+	if reason == updateguard.ReasonCancelled {
+		text := fmt.Sprintf("Update to v%s was not confirmed: the check stopped before it finished.", to)
+		return notify.New(warn, "Update not confirmed", "Alert", "Panel update not confirmed", text).
+			Add("Panel", "this panel").Add("Tried", "v"+to).
+			Then("Check that the panel is working.").Open("Updates", "/settings/updates")
+	}
 	back := "could not go back"
 	if floor != "" {
 		back = "cannot go back past v" + floor

@@ -39,7 +39,7 @@ const (
 	reasonNoAnswer  = "no answer in 2 minutes"
 	reasonRestarted = "restarted while being checked"
 	reasonStopped   = "stopped answering"
-	reasonCancelled = "check stopped before it finished"
+	ReasonCancelled = "check stopped before it finished"
 )
 
 type Guard struct {
@@ -72,7 +72,7 @@ func (g *Guard) Run(ctx context.Context) Result {
 func (g *Guard) verdict(ctx context.Context) Result {
 	reason, err := g.check(ctx)
 	if err != nil || ctx.Err() != nil {
-		return Result{Outcome: outcomeBlocked, Reason: reasonCancelled}
+		return Result{Outcome: outcomeBlocked, Reason: ReasonCancelled}
 	}
 	if reason == "" {
 		return Result{Outcome: outcomeOK}

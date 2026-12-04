@@ -62,8 +62,10 @@ func TestTakeUpdateResult(t *testing.T) {
 			"panel.update.rolled_back", "Update to v0.1.27 did not come up; the panel went back to v0.1.26: no answer in 2 minutes."},
 		{"blocked at a floor", updateguard.Result{From: "0.1.26", To: "0.1.27", Outcome: "blocked", Reason: "stopped answering"}, "0.1.27",
 			"panel.update.blocked", "Update to v0.1.27 did not come up and cannot go back past v0.1.27: stopped answering."},
-		{"blocked without a floor", updateguard.Result{From: "0.1.26", To: "0.1.27", Outcome: "blocked", Reason: "check stopped before it finished"}, "",
-			"panel.update.blocked", "Update to v0.1.27 did not come up and could not go back: check stopped before it finished."},
+		{"blocked without a floor", updateguard.Result{From: "0.1.26", To: "0.1.27", Outcome: "blocked", Reason: "could not put v0.1.26 back: disk full"}, "",
+			"panel.update.blocked", "Update to v0.1.27 did not come up and could not go back: could not put v0.1.26 back: disk full."},
+		{"stopped check", updateguard.Result{From: "0.1.26", To: "0.1.27", Outcome: "blocked", Reason: updateguard.ReasonCancelled}, "0.1.27",
+			"panel.update.blocked", "Update to v0.1.27 was not confirmed: the check stopped before it finished."},
 		{"ok", updateguard.Result{From: "0.1.26", To: "0.1.27", Outcome: "ok"}, "", "", ""},
 	}
 	for _, c := range cases {
