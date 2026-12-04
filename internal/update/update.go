@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -161,3 +162,15 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 // A rename keeps the running process's file whole: it holds the old inode,
 // and the next start reads the new one.
 func Swap(path, exe string) error { return os.Rename(path, exe) }
+
+func Older(a, b string) bool {
+	pa, pb := strings.Split(strings.SplitN(a, "-", 2)[0], "."), strings.Split(strings.SplitN(b, "-", 2)[0], ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return len(pa) < len(pb)
+}

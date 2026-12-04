@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
-	"strconv"
 	"strings"
 
 	"github.com/behzodhalil/yawl/internal/server/workers"
@@ -47,18 +46,6 @@ func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-func older(a, b string) bool {
-	pa, pb := strings.Split(strings.SplitN(a, "-", 2)[0], "."), strings.Split(strings.SplitN(b, "-", 2)[0], ".")
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
-		if x != y {
-			return x < y
-		}
-	}
-	return len(pa) < len(pb)
-}
-
 func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 	if h.d.Managed {
 		http.Error(w, "The cloud updates this panel.", http.StatusConflict)
@@ -80,7 +67,7 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not ask for the latest release: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		if unsignedLatestIsDowngrade := older(v, h.d.Version); unsignedLatestIsDowngrade {
+		if unsignedLatestIsDowngrade := update.Older(v, h.d.Version); unsignedLatestIsDowngrade {
 			http.Error(w, "The latest release (v"+v+") is older than this panel (v"+h.d.Version+"); name the version to go back.", http.StatusConflict)
 			return
 		}

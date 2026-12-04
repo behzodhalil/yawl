@@ -234,3 +234,11 @@ func TestInstallScriptChecksSumsHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestOlder(t *testing.T) {
+	for _, c := range [][2]string{{"0.9.9", "0.10.0"}, {"1.2", "1.2.1"}, {"0.0.1-accept", "0.0.2-accept"}} {
+		if !Older(c[0], c[1]) || Older(c[1], c[0]) {
+			t.Errorf("Older(%s, %s)", c[0], c[1])
+		}
+	}
+}
