@@ -48,11 +48,9 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 		db := backup.DB{Image: image, Network: network, Host: a.Name, Password: string(pw)}
 		var extra []age.Recipient
 		if a.Drill {
-			extra, drillKey, stats, err = d.drillExtras(ctx, db)
+			extra, drillKey, stats = d.drillExtras(ctx, db)
 		}
-		if err == nil {
-			size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
-		}
+		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
 	} else {
 		resume, cause := d.pauseRewrites(ctx, image, network, a.Name, string(pw))
 		if cause != "" {

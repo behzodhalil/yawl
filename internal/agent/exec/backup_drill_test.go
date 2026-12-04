@@ -3,6 +3,8 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +17,7 @@ import (
 
 const baselineJSON = `{"size":1000,"tables":{"public.users":42}}`
 
-func runBackup(t *testing.T, baselineExit int, mutate func(*proto.BackupArgs)) (proto.BackupData, *runtime.Fake, string) {
+func runBackup(t *testing.T, baselineExit int, mutate func(*proto.BackupArgs, *Dispatcher)) (proto.BackupData, *runtime.Fake, string) {
 	t.Helper()
 	rt := &runtime.Fake{OnRun: func(s runtime.ContainerSpec, _ []byte) (string, int, string, error) {
 		if slices.Contains(s.Cmd, "psql") {
@@ -35,7 +37,7 @@ func runBackup(t *testing.T, baselineExit int, mutate func(*proto.BackupArgs)) (
 		Project: "acme", Env: "production", Name: "acme-db", Version: 17, Password: sealTo("pw-123456"),
 		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true},
 		Key:     "k", RecoveryPubkey: rec.String()}
-	mutate(&a)
+	mutate(&a, d)
 	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, a))
 	if !res.OK {
 		t.Fatalf("%+v", res)
@@ -57,7 +59,7 @@ func ranIndex(rt *runtime.Fake, program string) int {
 }
 
 func TestBackupWithDrillReturnsFingerprintAndStats(t *testing.T) {
-	data, rt, dir := runBackup(t, 0, func(a *proto.BackupArgs) { a.Drill = true })
+	data, rt, dir := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { a.Drill = true })
 	id, err := backup.DrillKey(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -78,22 +80,34 @@ func TestBackupWithDrillReturnsFingerprintAndStats(t *testing.T) {
 }
 
 func TestBackupWithoutDrillUnchanged(t *testing.T) {
-	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs) {})
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) {})
 	if ranIndex(rt, "psql") >= 0 || data.DrillKey != "" || data.Stats != nil {
 		t.Fatalf("%+v ran %+v", data, rt.Ran)
 	}
 }
 
 func TestBaseBackupIgnoresDrill(t *testing.T) {
-	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs) { a.Base, a.Drill = true, true })
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { a.Base, a.Drill = true, true })
 	if data.DrillKey != "" || data.Stats != nil || ranIndex(rt, "psql") >= 0 {
 		t.Fatalf("%+v", data)
 	}
 }
 
 func TestBaselineFailureFailsBackupNot(t *testing.T) {
-	data, _, _ := runBackup(t, 1, func(a *proto.BackupArgs) { a.Drill = true })
+	data, _, _ := runBackup(t, 1, func(a *proto.BackupArgs, _ *Dispatcher) { a.Drill = true })
 	if data.Stats != nil || data.DrillKey == "" {
 		t.Fatalf("%+v", data)
+	}
+}
+
+func TestBrokenDrillKeyFailsBackupNot(t *testing.T) {
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, d *Dispatcher) {
+		a.Drill = true
+		if err := os.WriteFile(filepath.Join(d.DrillDir, "drill.key"), []byte("not a key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if data.DrillKey != "" || data.Stats != nil || ranIndex(rt, "pg_dump") < 0 {
+		t.Fatalf("%+v ran %+v", data, rt.Ran)
 	}
 }

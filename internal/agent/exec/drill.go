@@ -65,12 +65,13 @@ var (
 	errDiskLow      = errors.New("stopped: disk below 10 % free")
 )
 
-func (d *Dispatcher) drillExtras(ctx context.Context, db backup.DB) ([]age.Recipient, string, *proto.DBStats, error) {
+func (d *Dispatcher) drillExtras(ctx context.Context, db backup.DB) ([]age.Recipient, string, *proto.DBStats) {
 	id, err := backup.DrillKey(d.DrillDir)
 	if err != nil {
-		return nil, "", nil, err
+		slog.Warn("drill key", "dir", d.DrillDir, "err", err)
+		return nil, "", nil
 	}
-	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient()), d.baseline(ctx, db), nil
+	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient()), d.baseline(ctx, db)
 }
 
 func (d *Dispatcher) baseline(ctx context.Context, db backup.DB) *proto.DBStats {
