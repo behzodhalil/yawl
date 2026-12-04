@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,8 +47,21 @@ func TestRehearseOnARealCopy(t *testing.T) {
 	w.Close()
 	stubHost(t, roomyDisk, 4*gb)
 	storage := proto.Storage{Endpoint: s3Serving(t, enc.Bytes()), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk", Insecure: true}
+	dangling := func(t *testing.T) map[string]bool {
+		t.Helper()
+		res, err := rt.C.VolumeList(ctx, client.VolumeListOptions{Filters: make(client.Filters).Add("dangling", "true")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, v := range res.Items {
+			out[v.Name] = true
+		}
+		return out
+	}
 	rehearse := func(t *testing.T, deploy, script string) (proto.Result, proto.RehearseData) {
 		t.Helper()
+		before := dangling(t)
 		res := d.Handle(ctx, cmd(t, proto.CmdRehearse, proto.RehearseArgs{
 			Release: proto.ReleaseArgs{Project: "acme", Env: "production", Service: "api", Image: image, Kind: "worker", Deploy: deploy,
 				Cmd: []string{"sh", "-c", script}, Timeout: 2 * time.Minute,
@@ -64,6 +80,11 @@ func TestRehearseOnARealCopy(t *testing.T) {
 		}
 		if _, err := rt.C.NetworkInspect(ctx, "yawl-rehearsal-"+deploy, client.NetworkInspectOptions{}); err == nil {
 			t.Fatal("the rehearsal network was left behind")
+		}
+		for v := range dangling(t) {
+			if !before[v] {
+				t.Fatalf("volume %s was left behind with a copy of the data", v)
+			}
 		}
 		return res, data
 	}
@@ -88,6 +109,32 @@ func TestRehearseOnARealCopy(t *testing.T) {
 		t.Log(res.Cause)
 		if res.OK || !strings.Contains(res.Cause, "exited with code 1 on a copy of acme-db") || !strings.Contains(res.Cause, `relation "missing" does not exist`) {
 			t.Fatalf("%+v", res)
+		}
+	})
+
+	t.Run("host", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "0.0.0.0:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		var reached atomic.Int32
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				reached.Add(1)
+				c.Close()
+			}
+		}()
+		port := ln.Addr().(*net.TCPAddr).Port
+		res, data := rehearse(t, "dep_rhhost", fmt.Sprintf(`gw=$(hostname -i | cut -d' ' -f1 | awk -F. '{print $1"."$2"."$3".1"}')
+if timeout 3 bash -c "echo > /dev/tcp/$gw/%d" 2>/dev/null; then echo "reached the host at $gw"; exit 1; fi
+echo "cut off from $gw"`, port))
+		if !res.OK || data.Skipped != "" || reached.Load() != 0 {
+			t.Fatalf("the release reached a listener on the host: %+v %+v, %d connections", res, data, reached.Load())
 		}
 	})
 

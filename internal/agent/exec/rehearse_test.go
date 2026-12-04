@@ -239,10 +239,39 @@ func TestRehearseSaysWhenTheReleaseNeedsTheNetwork(t *testing.T) {
 		return "", 2, "curl: (6) Could not resolve host: hooks.slack.com\n", nil
 	}
 	res, _ := r.run(t)
-	if res.OK || !strings.Contains(res.Cause, "tried to reach the network (curl: (6) Could not resolve host: hooks.slack.com)") ||
-		!strings.Contains(res.Cause, "switch rehearsal off for api") || !strings.Contains(res.Cause, "Production was not touched.") {
+	if res.OK || !strings.HasPrefix(res.Cause, "Rehearsal: the release exited with code 2 on a copy of acme-db: curl: (6) Could not resolve host: hooks.slack.com. It tried to reach the network:") ||
+		!strings.Contains(res.Cause, "switch rehearsal off for api") || !strings.HasSuffix(res.Cause, "Production was not touched.") {
 		t.Fatalf("%+v", res)
 	}
+}
+
+func TestRehearseQuotesTheRealErrorBeforeANetworkWarning(t *testing.T) {
+	r := rehearseSetup(t)
+	r.release = func(runtime.ContainerSpec) (string, int, string, error) {
+		return "warn: getaddrinfo EAI_AGAIN otel-collector\n== AddEmailNotNull: migrating\n", 1, "ERROR:  column \"email\" of relation \"users\" contains null values\n", nil
+	}
+	res, _ := r.run(t)
+	if res.OK || !strings.HasPrefix(res.Cause, `Rehearsal: the release exited with code 1 on a copy of acme-db: ERROR:  column "email" of relation "users" contains null values.`) ||
+		!strings.Contains(res.Cause, "It tried to reach the network (warn: getaddrinfo EAI_AGAIN otel-collector)") {
+		t.Fatalf("%q", res.Cause)
+	}
+}
+
+func TestRehearseCleansUpWhenItsContextEnds(t *testing.T) {
+	r := rehearseSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.release = func(runtime.ContainerSpec) (string, int, string, error) {
+		cancel()
+		time.Sleep(time.Second)
+		return "", 0, "", nil
+	}
+	res := r.d.Handle(ctx, cmd(t, proto.CmdRehearse, r.args))
+	var data proto.RehearseData
+	json.Unmarshal(res.Data, &data)
+	if !res.OK || !strings.Contains(data.Skipped, "context canceled") {
+		t.Fatalf("%+v %+v", res, data)
+	}
+	r.cleanedUp(t)
 }
 
 func TestRehearseReleaseTimeoutFails(t *testing.T) {

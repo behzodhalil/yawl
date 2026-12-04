@@ -253,11 +253,16 @@ func rewriteRefs(env []string, copies []scratch) []string {
 }
 
 func releaseFailed(service, copiesOf string, exit int, output string) proto.Result {
+	last := lastLine(output)
+	cause := fmt.Sprintf("Rehearsal: the release exited with code %d on a copy of %s: %s.", exit, copiesOf, strings.TrimSuffix(last, "."))
 	if line := networkLine(output); line != "" {
-		return proto.Result{Output: output, Cause: fmt.Sprintf("Rehearsal: the release tried to reach the network (%s). On a copy it reaches only %s: no internet and no other service. "+
-			"If it needs them, switch rehearsal off for %s (rehearse: false).%s", line, copiesOf, service, untouched)}
+		quoted := ""
+		if line != last {
+			quoted = " (" + line + ")"
+		}
+		cause += fmt.Sprintf(" It tried to reach the network%s: on a copy it reaches only %s, no internet and no other service. If the release needs them, switch rehearsal off for %s (rehearse: false).", quoted, copiesOf, service)
 	}
-	return proto.Result{Output: output, Cause: fmt.Sprintf("Rehearsal: the release exited with code %d on a copy of %s: %s.%s", exit, copiesOf, strings.TrimSuffix(lastLine(output), "."), untouched)}
+	return proto.Result{Output: output, Cause: cause + untouched}
 }
 
 func (d *Dispatcher) SweepRehearsals(ctx context.Context) {

@@ -62,10 +62,14 @@ func (d *Docker) EnsureNetwork(ctx context.Context, name string) error {
 	return err
 }
 
+const noHostAddress = "com.docker.network.bridge.inhibit_ipv4"
+
 func (d *Docker) InternalNetwork(ctx context.Context, name string, labels map[string]string) error {
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
-	_, err := d.C.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Internal: true, Labels: labels})
+	ipv6 := false
+	_, err := d.C.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Internal: true, EnableIPv6: &ipv6, Labels: labels,
+		Options: map[string]string{noHostAddress: "true"}})
 	return err
 }
 
