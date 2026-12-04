@@ -342,6 +342,8 @@ func (d *Docker) PruneImages(ctx context.Context, repo string, keep []string) er
 	return nil
 }
 
+var stdinJoinGrace = 10 * time.Second
+
 func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, stdout io.Writer) (int, string, error) {
 	if err := d.pullIfMissing(ctx, s.Image); err != nil {
 		return 0, "", err
@@ -394,6 +396,7 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 		select {
 		case <-stdinDone:
 		case <-ctx.Done():
+		case <-time.After(stdinJoinGrace):
 		}
 	}()
 	go func() {

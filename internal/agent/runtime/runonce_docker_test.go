@@ -221,3 +221,31 @@ func TestRunOnceStalledStdinReturnsOnCancel(t *testing.T) {
 		t.Fatal("RunOnce waited on a stalled stdin after its context was cancelled")
 	}
 }
+
+func TestRunOnceStalledStdinReturnsAfterGrace(t *testing.T) {
+	rt, err := NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := stdinJoinGrace
+	stdinJoinGrace = time.Second
+	t.Cleanup(func() { stdinJoinGrace = old })
+	in := make(stalledInput)
+	t.Cleanup(func() { close(in) })
+	done := make(chan error, 1)
+	go func() {
+		exit, _, err := rt.RunOnce(context.WithoutCancel(context.Background()), ContainerSpec{Image: "alpine:3", Cmd: []string{"true"}}, in, nil)
+		if err == nil && exit != 0 {
+			err = fmt.Errorf("exit %d", exit)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("RunOnce waited on a stalled stdin past its grace")
+	}
+}
