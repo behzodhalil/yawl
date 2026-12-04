@@ -24,6 +24,9 @@ type Follow struct {
 	Log       *slog.Logger
 	StatePath string
 
+	SharesExe   func() bool
+	DiskVersion func() (string, error)
+
 	mu   sync.Mutex
 	last time.Time
 }
@@ -61,6 +64,16 @@ func (f *Follow) Check(ctx context.Context, serverVersion string) {
 	if log == nil {
 		log = slog.Default()
 	}
+	if f.SharesExe != nil && f.SharesExe() {
+		disk, err := f.DiskVersion()
+		if err != nil || disk != serverVersion {
+			log.Info("the panel shares this binary; waiting for it to update", "panel", serverVersion, "disk", disk, "err", err)
+			return
+		}
+		log.Info("the panel's binary is updated; restarting", "from", f.Current, "to", serverVersion)
+		f.exitWhenIdle(ctx, log)
+		return
+	}
 	u, err := f.Updater()
 	if err != nil {
 		log.Warn("the panel runs another version; this agent cannot update", "panel", serverVersion, "agent", f.Current, "err", err)
@@ -76,6 +89,10 @@ func (f *Follow) Check(ctx context.Context, serverVersion string) {
 		return
 	}
 	log.Info("agent updated; restarting", "from", f.Current, "to", serverVersion)
+	f.exitWhenIdle(ctx, log)
+}
+
+func (f *Follow) exitWhenIdle(ctx context.Context, log *slog.Logger) {
 	if f.Wait != nil {
 		wctx, cancel := context.WithTimeout(ctx, exitWait)
 		if err := f.Wait(wctx); err != nil {

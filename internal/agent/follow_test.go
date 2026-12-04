@@ -117,3 +117,73 @@ func TestFollowWaitsForCommands(t *testing.T) {
 		t.Fatalf("exits %d, waited up to %s", *exits, left)
 	}
 }
+
+func sharedFollower(t *testing.T, disk string, diskErr error) (*Follow, *int, *int) {
+	f, _, exits := follower(t, "http://unused.invalid", nil, "1.1.0")
+	updaterCalls := 0
+	f.Updater = func() (update.Updater, error) {
+		updaterCalls++
+		return update.Updater{}, fmt.Errorf("must not be called")
+	}
+	f.SharesExe = func() bool { return true }
+	f.DiskVersion = func() (string, error) { return disk, diskErr }
+	return f, exits, &updaterCalls
+}
+
+func TestSharedExeExitsWhenDiskHasPanelVersion(t *testing.T) {
+	f, exits, updaterCalls := sharedFollower(t, "1.2.0", nil)
+	waited := 0
+	f.Wait = func(context.Context) error { waited++; return nil }
+	f.Check(context.Background(), "1.2.0")
+	if *exits != 1 || *updaterCalls != 0 || waited != 1 {
+		t.Fatalf("exits %d updater %d waited %d", *exits, *updaterCalls, waited)
+	}
+}
+
+func TestSharedExeWaitsWhenDiskDiffers(t *testing.T) {
+	for _, c := range []struct {
+		disk string
+		err  error
+	}{{"1.1.0", nil}, {"", fmt.Errorf("boom")}} {
+		f, exits, updaterCalls := sharedFollower(t, c.disk, c.err)
+		f.Check(context.Background(), "1.2.0")
+		if *exits != 0 || *updaterCalls != 0 {
+			t.Fatalf("disk %q: exits %d updater %d", c.disk, *exits, *updaterCalls)
+		}
+	}
+}
+
+func TestSharedExeChecksDiskOncePerInterval(t *testing.T) {
+	f, _, _ := sharedFollower(t, "1.1.0", nil)
+	calls := 0
+	f.DiskVersion = func() (string, error) { calls++; return "1.1.0", nil }
+	f.Check(context.Background(), "1.2.0")
+	f.Check(context.Background(), "1.2.0")
+	if calls != 1 {
+		t.Fatalf("disk version read %d times", calls)
+	}
+}
+
+func TestSharesExeWith(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "yawl")
+	os.WriteFile(exe, nil, 0o755)
+	link := filepath.Join(dir, "link")
+	os.Symlink(exe, link)
+	other := filepath.Join(dir, "other")
+	os.WriteFile(other, nil, 0o755)
+	unit := func(execStart string) string {
+		p := filepath.Join(dir, "unit")
+		os.WriteFile(p, []byte("[Service]\nExecStart="+execStart+"\n"), 0o644)
+		return p
+	}
+	if !sharesExeWith(unit(link+" server --listen :8080"), exe) {
+		t.Fatal("symlinked unit exe not shared")
+	}
+	if sharesExeWith(unit(other+" server"), exe) {
+		t.Fatal("other exe shared")
+	}
+	if sharesExeWith(filepath.Join(dir, "missing.service"), exe) {
+		t.Fatal("missing unit shared")
+	}
+}

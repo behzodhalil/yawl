@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -88,7 +89,9 @@ func Run(ctx context.Context, args []string, version string) error {
 	if exe, err := os.Executable(); err == nil {
 		f := &Follow{Updater: func() (update.Updater, error) { return update.Default(*releaseBase) },
 			Current: version, Exe: exe, Every: time.Hour, Exit: func() { os.Exit(0) },
-			StatePath: filepath.Join(*data, "update-attempt")}
+			StatePath:   filepath.Join(*data, "update-attempt"),
+			SharesExe:   func() bool { return sharesExeWith(panelUnitPath, exe) },
+			DiskVersion: func() (string, error) { return diskVersion(exe) }}
 		cfg.Follow = func(ctx context.Context, v string, waitIdle conn.WaitUntilNoCommandInFlight) {
 			f.Wait = waitIdle
 			f.Check(ctx, v)
@@ -219,4 +222,40 @@ func defaultIP() string {
 	}
 	defer c.Close()
 	return c.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
+const (
+	panelUnitPath      = "/etc/systemd/system/yawl-server.service"
+	diskVersionTimeout = 5 * time.Second
+)
+
+func sharesExeWith(unitPath, exe string) bool {
+	b, err := os.ReadFile(unitPath)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return false
+		}
+		unitExe, err := filepath.EvalSymlinks(fields[0])
+		if err != nil {
+			return false
+		}
+		self, err := filepath.EvalSymlinks(exe)
+		return err == nil && unitExe == self
+	}
+	return false
+}
+
+func diskVersion(exe string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), diskVersionTimeout)
+	defer cancel()
+	out, err := osexec.CommandContext(ctx, exe, "version").Output()
+	return strings.TrimSpace(string(out)), err
 }
