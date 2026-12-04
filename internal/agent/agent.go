@@ -25,9 +25,9 @@ import (
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
 	"github.com/behzodhalil/yawl/internal/agent/secrets"
 	"github.com/behzodhalil/yawl/internal/agent/state"
-	"github.com/behzodhalil/yawl/internal/agent/systemd"
 	"github.com/behzodhalil/yawl/internal/agent/wg"
 	"github.com/behzodhalil/yawl/internal/proto"
+	"github.com/behzodhalil/yawl/internal/systemdbus"
 	"github.com/behzodhalil/yawl/internal/update"
 )
 
@@ -146,7 +146,7 @@ func Run(ctx context.Context, args []string, version string) error {
 	os.MkdirAll(d.ImportDir, 0o700)
 	d.WatchFile = filepath.Join(*data, "watch.json")
 	d.StatusDir = filepath.Join(filepath.Dir(*socket), "status")
-	d.Units = systemd.Units{}
+	d.Units = systemdbus.Bus{}
 	d.DrainFile = filepath.Join(*data, "drain.json")
 	d.LoadDrain()
 	go d.RunDrain(ctx)

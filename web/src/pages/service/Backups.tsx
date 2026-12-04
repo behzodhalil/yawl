@@ -6,6 +6,7 @@ import type { Volume } from "../../types";
 import { Button, LayerCard, Table, SensitiveInput, linkVariants, Radio } from "@cloudflare/kumo";
 import { Callout, Field, Link, Loading, Modal, StatusBadge, errText, useBusy, useLiveLoad, useLoad, Input } from "../../ui";
 import { REF_KEY } from "./DbInfo";
+import { Cause } from "./Cause";
 import { Drill } from "./Drill";
 import { ImportDump } from "./Import";
 
@@ -39,17 +40,6 @@ function ReadFrom({ b, value, onChange }: { b: Backup; value: string; onChange: 
       {ok.map((c) => <Radio.Item key={c.copy} label={`Copy ${c.copy}`} value={c.copy} />)}
     </Radio.Group>
   );
-}
-
-const NO_STORAGE = /\s*backup storage is not set: run yawl server storage set\.?/i;
-
-export const saysNoStorage = (text: string) => NO_STORAGE.test(text);
-
-export function Cause({ text, muted = true }: { text: string; muted?: boolean }) {
-  const className = muted ? "text-kumo-subtle" : undefined;
-  if (!saysNoStorage(text)) return <span className={className}>{text}</span>;
-  const rest = text.replace(NO_STORAGE, "").trim();
-  return <span className={className}>{rest && `${rest} `}Backup storage is not set. <Link className={linkVariants({ variant: "inline" })} to="/settings/storage">Set up storage</Link></span>;
 }
 
 function BackupRows({ rows, onRestore }: { rows: Backup[]; onRestore: (b: Backup) => void }) {

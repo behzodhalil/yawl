@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -103,5 +104,38 @@ func TestDrillKeyConcurrentFirstCallsAgree(t *testing.T) {
 		if g != got[0] {
 			t.Fatalf("recipients differ: %v", got)
 		}
+	}
+}
+
+func TestDrillKeyTightenedOnRead(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := DrillKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "drill.key")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DrillKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
+	}
+}
+
+func TestDrillKeyCorruptReported(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "drill.key")
+	if err := os.WriteFile(path, []byte("AGE-SECRET-KEY-1NOTAKEY\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := DrillKey(dir)
+	if err == nil || !strings.Contains(err.Error(), "drill key "+path+" is corrupt") || strings.Contains(err.Error(), "NOTAKEY") {
+		t.Fatalf("%v", err)
 	}
 }

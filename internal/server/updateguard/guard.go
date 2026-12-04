@@ -70,10 +70,12 @@ func (g *Guard) Run(ctx context.Context) Result {
 	}
 	if err := g.Restart(ctx); err != nil {
 		r.Reason += "; restart failed: " + err.Error()
-		if _, statErr := os.Stat(filepath.Join(g.Data, ResultFile)); statErr != nil {
+		taken, werr := rewriteResult(g.Data, r)
+		switch {
+		case werr != nil:
+			slog.Error("update-guard: result not written", "err", werr)
+		case taken:
 			slog.Error("update-guard: restart failed after the panel took the result", "err", err)
-		} else if err := WriteResult(g.Data, r); err != nil {
-			slog.Error("update-guard: result not written", "err", err)
 		}
 	}
 	return r
@@ -142,14 +144,18 @@ func (g *Guard) awaitAnswer(ctx context.Context) (string, error) {
 func (g *Guard) holdSteady(ctx context.Context) (string, error) {
 	until := g.Now().Add(steadyFor)
 	var base *unitState
+	var unitErr error
 	for {
-		if pid, restarts, err := g.Unit(ctx); err == nil {
+		pid, restarts, err := g.Unit(ctx)
+		if err == nil {
 			now := unitState{pid, restarts}
 			if base == nil {
 				base = &now
 			} else if now != *base {
 				return reasonRestarted, nil
 			}
+		} else {
+			unitErr = err
 		}
 		if !g.Now().Before(until) {
 			break
@@ -157,6 +163,9 @@ func (g *Guard) holdSteady(ctx context.Context) (string, error) {
 		if err := g.Sleep(ctx, pollEvery); err != nil {
 			return "", err
 		}
+	}
+	if base == nil {
+		slog.Warn("update-guard: panel unit state never read; restarts went unnoticed", "unit", panelUnit, "err", unitErr)
 	}
 	return g.finalAnswer(ctx)
 }
@@ -229,6 +238,9 @@ func httpHealth(listen string) func(ctx context.Context) (string, error) {
 		}
 		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 			return "", err
+		}
+		if body.Version == "" {
+			return "", errors.New("health: no version in the answer")
 		}
 		return body.Version, nil
 	}

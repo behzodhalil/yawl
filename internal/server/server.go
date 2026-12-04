@@ -120,12 +120,8 @@ func agentVersion(data, version string, now time.Time) string {
 }
 
 func rolledBack(data, version string) bool {
-	for _, name := range []string{updateguard.ResultFile, updateguard.SeenFile} {
-		if r, err := updateguard.ReadResult(filepath.Join(data, name)); err == nil {
-			return r.To == version && r.Outcome == updateguard.OutcomeRolledBack
-		}
-	}
-	return false
+	r, err := updateguard.ReadResult(filepath.Join(data, updateguard.ResultFile))
+	return err == nil && r.To == version && r.Outcome == updateguard.OutcomeRolledBack
 }
 
 func afterGuard(ctx context.Context, data string, every time.Duration, cleared func()) {

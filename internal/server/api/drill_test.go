@@ -95,3 +95,39 @@ func TestDrillSwitchesAreAdminOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestDrillRunNowDBErrorIs500(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", pgYAML)
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/db/drills", ""); res.StatusCode != 400 || strings.TrimSpace(string(b)) != "db has not been created yet; deploy it first" {
+		t.Fatalf("not created: %d %s", res.StatusCode, b)
+	}
+	testDB.Exec(`INSERT OR IGNORE INTO env_vars (id, environment_id, service_id, key, agent_box, recovery_box, created_at, updated_at) SELECT 'v_url', environment_id, id, 'URL', 'u', 'r', 1, 1 FROM services WHERE name = 'db'`)
+	if _, err := testDB.Exec(`CREATE TRIGGER drills_broken BEFORE INSERT ON drills BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/db/drills", ""); res.StatusCode != 500 || !strings.Contains(string(b), "disk I/O error") {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if res, b := call(t, srv, tok, "POST", "/api/services/acme/production/my/drills", ""); res.StatusCode != 400 ||
+		!strings.HasPrefix(string(b), "restore drills are for Postgres only; my is mysql") {
+		t.Fatalf("mysql: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestDrillsUnreadableLastOKIs500(t *testing.T) {
+	srv, tok := setup(t)
+	call(t, srv, tok, "POST", "/api/apply", pgYAML)
+	if _, err := testDB.Exec(`INSERT INTO drills (id, service_id, backup_id, server_id, state, restore_ms, created_at, updated_at)
+		SELECT 'drl_bad', id, 'bak_1', 'srv_1', 'ok', 'not a number', 1, 1 FROM services WHERE name = 'db'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+		INSERT INTO drills (id, service_id, backup_id, server_id, state, created_at, updated_at)
+		SELECT 'drl_' || i, s.id, 'bak_1', 'srv_1', 'failed', 100 + i, 100 + i FROM n, services s WHERE s.name = 'db'`); err != nil {
+		t.Fatal(err)
+	}
+	if res, b := call(t, srv, tok, "GET", "/api/services/acme/production/db/drills", ""); res.StatusCode != 500 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -14,10 +15,17 @@ import (
 
 func DrillsOn(ctx context.Context, q *db.Queries) bool {
 	v, err := q.GetSetting(ctx, "drill.enabled")
-	return err != nil || v != "0"
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	if err != nil {
+		slog.Warn("drill switch not read; drills count as off for now", "err", err)
+		return false
+	}
+	return v != "0"
 }
 
-func DrilledDatabases(ctx context.Context, q *db.Queries) ([]db.ListBackupCandidatesRow, error) {
+func DrilledDatabases(ctx context.Context, q *db.Queries) ([]db.GetServiceRow, error) {
 	if !DrillsOn(ctx, q) {
 		return nil, nil
 	}
@@ -25,7 +33,7 @@ func DrilledDatabases(ctx context.Context, q *db.Queries) ([]db.ListBackupCandid
 	if err != nil {
 		return nil, err
 	}
-	var out []db.ListBackupCandidatesRow
+	var out []db.GetServiceRow
 	for _, s := range dbs {
 		if s.Kind != "postgres" {
 			continue
@@ -35,16 +43,21 @@ func DrilledDatabases(ctx context.Context, q *db.Queries) ([]db.ListBackupCandid
 			return nil, err
 		}
 		if svc.Drill == 1 {
-			out = append(out, s)
+			out = append(out, svc)
 		}
 	}
 	return out, nil
 }
 
+var (
+	ErrDrillsOff          = errors.New("restore drills are off")
+	ErrDrillsPostgresOnly = errors.New("restore drills are for Postgres only")
+)
+
 func (a *App) postgres(ctx context.Context, serviceID string) (db.GetServiceRow, error) {
 	svc, err := a.St.Q.GetService(ctx, serviceID)
 	if err == nil && svc.Kind != "postgres" {
-		err = fmt.Errorf("restore drills are for Postgres only; %s is %s", svc.Name, svc.Kind)
+		err = fmt.Errorf("%w; %s is %s", ErrDrillsPostgresOnly, svc.Name, svc.Kind)
 	}
 	return svc, err
 }
@@ -55,7 +68,7 @@ func (a *App) QueueDrill(ctx context.Context, serviceID, actor string) (string, 
 		return "", err
 	}
 	if svc.Drill != 1 || !DrillsOn(ctx, a.St.Q) {
-		return "", errors.New("restore drills are off")
+		return "", ErrDrillsOff
 	}
 	var id string
 	err = a.St.Tx(ctx, func(q *db.Queries) error {

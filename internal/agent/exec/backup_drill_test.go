@@ -1,8 +1,10 @@
 package exec
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,9 +96,16 @@ func TestBaseBackupIgnoresDrill(t *testing.T) {
 }
 
 func TestBaselineFailureFailsBackupNot(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	data, _, _ := runBackup(t, 1, func(a *proto.BackupArgs, _ *Dispatcher) { a.Drill = true })
 	if data.Stats != nil || data.DrillKey == "" {
 		t.Fatalf("%+v", data)
+	}
+	if !strings.Contains(logs.String(), "drill baseline not read") || !strings.Contains(logs.String(), "db=acme-db") ||
+		strings.Contains(logs.String(), "pw-123456") {
+		t.Fatalf("%s", logs.String())
 	}
 }
 

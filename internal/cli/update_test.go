@@ -93,3 +93,25 @@ func TestCLIUpdateSaysItWentBack(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 }
+
+func TestCLIUpdateStopsWhenStateUnreadable(t *testing.T) {
+	posted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/update":
+			posted = true
+			w.WriteHeader(202)
+			io.WriteString(w, `{"version":"1.2.0"}`)
+		case "GET /api/update":
+			http.Error(w, "database is locked", 500)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("YAWL_CONFIG", filepath.Join(t.TempDir(), "c.json"))
+	SetIO(&bytes.Buffer{}, strings.NewReader(""))
+	Run(context.Background(), "login", []string{srv.URL, "--token", "tok"})
+	err := Run(context.Background(), "update", []string{"--version", "v1.2.0"})
+	if err == nil || !strings.Contains(err.Error(), "database is locked") || posted {
+		t.Fatalf("err %v posted %v", err, posted)
+	}
+}

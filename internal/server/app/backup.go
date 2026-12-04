@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -21,6 +22,8 @@ func (a *App) Backup(ctx context.Context, serviceID, actor string) (id string, e
 	return id, err
 }
 
+var ErrNotCreated = errors.New("has not been created yet; deploy it first")
+
 func (a *App) queueBackup(ctx context.Context, q *db.Queries, serviceID, actor string) (string, error) {
 	svc, err := q.GetService(ctx, serviceID)
 	if err != nil {
@@ -30,7 +33,7 @@ func (a *App) queueBackup(ctx context.Context, q *db.Queries, serviceID, actor s
 		return "", fmt.Errorf("%s is not a database", svc.Name)
 	}
 	if _, err := DatabaseVar(ctx, q, svc.EnvironmentID, svc.ID, "URL"); err != nil {
-		return "", fmt.Errorf("%s has not been created yet; deploy it first", svc.Name)
+		return "", fmt.Errorf("%s %w", svc.Name, ErrNotCreated)
 	}
 	id, now := store.NewID("bak_"), a.Now()
 	ext := map[string]string{"postgres": "dump", "mysql": "sql", "mariadb": "sql", "mongodb": "archive"}[svc.Kind]

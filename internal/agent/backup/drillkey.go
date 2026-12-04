@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,6 +19,7 @@ import (
 const (
 	drillKeyFile         = "drill.key"
 	fingerprintHexLength = 16
+	drillKeyMode         = 0o600
 )
 
 func DrillKey(dir string) (*age.X25519Identity, error) {
@@ -60,7 +62,18 @@ func readDrillKey(path string) (*age.X25519Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return age.ParseX25519Identity(strings.TrimSpace(string(raw)))
+	if fi, err := os.Stat(path); err != nil {
+		return nil, err
+	} else if fi.Mode().Perm() != drillKeyMode {
+		if err := os.Chmod(path, drillKeyMode); err != nil {
+			return nil, err
+		}
+	}
+	id, err := age.ParseX25519Identity(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return nil, fmt.Errorf("the drill key %s is corrupt (not an age X25519 key); move it aside and the next backup makes a new one", path)
+	}
+	return id, nil
 }
 
 func Fingerprint(r *age.X25519Recipient) string {

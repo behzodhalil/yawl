@@ -2,6 +2,7 @@ package updateguard
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,6 +46,24 @@ func ReadResult(path string) (Result, error) {
 }
 
 func WriteResult(data string, r Result) error { return writeJSON(filepath.Join(data, ResultFile), r) }
+
+func rewriteResult(data string, r Result) (taken bool, err error) {
+	f, err := os.OpenFile(filepath.Join(data, ResultFile), os.O_WRONLY, 0)
+	if os.IsNotExist(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	b, err := json.Marshal(r)
+	if err == nil {
+		_, err = f.WriteAt(b, 0)
+	}
+	if err == nil {
+		err = f.Truncate(int64(len(b)))
+	}
+	return false, errors.Join(err, f.Close())
+}
 
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)

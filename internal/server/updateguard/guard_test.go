@@ -1,13 +1,16 @@
 package updateguard
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,12 +40,14 @@ func newGuard(t *testing.T, health func(time.Duration) (string, error), unit fun
 	t.Helper()
 	dir := t.TempDir()
 	data := filepath.Join(dir, "data")
-	os.MkdirAll(data, 0o700)
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	h := &host{start: time.Unix(1700000000, 0), exe: filepath.Join(dir, "yawl")}
 	h.now = h.start
-	os.WriteFile(h.exe, []byte("new"), 0o755)
-	os.WriteFile(h.exe+".prev", []byte("old"), 0o755)
-	os.WriteFile(filepath.Join(data, LockFile), []byte("1"), 0o600)
+	put(t, h.exe, "new")
+	put(t, h.exe+".prev", "old")
+	put(t, filepath.Join(data, LockFile), "1")
 	return &Guard{
 		Exe: h.exe, Data: data, Listen: "127.0.0.1:7000", From: fromVersion, To: toVersion,
 		Health: func(context.Context) (string, error) { return health(h.elapsed()) },
@@ -57,6 +62,13 @@ func newGuard(t *testing.T, health func(time.Duration) (string, error), unit fun
 			return ctx.Err()
 		},
 	}, h
+}
+
+func put(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func read(t *testing.T, path string) string {
@@ -234,9 +246,32 @@ func TestGuardToleratesUnreadableUnit(t *testing.T) {
 	kept(t, h)
 }
 
+func TestGuardLogsWhenUnitNeverRead(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	g, h := newGuard(t, answersTo, steadyUnit)
+	g.Unit = func(context.Context) (string, int, error) { return "", 0, errors.New("no bus") }
+	finished(t, g, h, g.Run(context.Background()), "ok", steadyFor)
+	if n := strings.Count(logs.String(), "panel unit state never read"); n != 1 || !strings.Contains(logs.String(), "no bus") {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
+	}
+}
+
+func TestGuardQuietWhenUnitRead(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	g, h := newGuard(t, answersTo, steadyUnit)
+	finished(t, g, h, g.Run(context.Background()), "ok", steadyFor)
+	if strings.Contains(logs.String(), "never read") {
+		t.Fatalf("%s", logs.String())
+	}
+}
+
 func TestGuardBlockedByFloor(t *testing.T) {
 	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
-	os.WriteFile(filepath.Join(g.Data, "update-floor.json"), []byte(`{"floor":"0.1.30"}`), 0o644)
+	put(t, filepath.Join(g.Data, "update-floor.json"), `{"floor":"0.1.30"}`)
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "blocked", answerWithin)
 	if !strings.Contains(r.Reason, "0.1.30") || !strings.Contains(r.Reason, "no answer in 2 minutes") {
@@ -247,13 +282,13 @@ func TestGuardBlockedByFloor(t *testing.T) {
 
 func TestGuardRollsBackOntoItsOwnFloor(t *testing.T) {
 	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
-	os.WriteFile(filepath.Join(g.Data, "update-floor.json"), []byte(`{"floor":"0.1.26"}`), 0o644)
+	put(t, filepath.Join(g.Data, "update-floor.json"), `{"floor":"0.1.26"}`)
 	rolledBack(t, g, h, g.Run(context.Background()), "no answer in 2 minutes", answerWithin)
 }
 
 func TestGuardBlockedByUnreadableFloor(t *testing.T) {
 	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
-	os.WriteFile(filepath.Join(g.Data, "update-floor.json"), []byte(`{"floor":`), 0o644)
+	put(t, filepath.Join(g.Data, "update-floor.json"), `{"floor":`)
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "blocked", answerWithin)
 	if !strings.Contains(r.Reason, "update-floor.json") {
@@ -264,7 +299,9 @@ func TestGuardBlockedByUnreadableFloor(t *testing.T) {
 
 func TestGuardSwapBackFails(t *testing.T) {
 	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
-	os.Remove(h.exe + ".prev")
+	if err := os.Remove(h.exe + ".prev"); err != nil {
+		t.Fatal(err)
+	}
 	r := g.Run(context.Background())
 	finished(t, g, h, r, "blocked", answerWithin)
 	if !strings.HasPrefix(r.Reason, "could not put v0.1.26 back: ") {
@@ -300,7 +337,9 @@ func TestGuardRestartFailsAfterResultTaken(t *testing.T) {
 	g, h := newGuard(t, func(time.Duration) (string, error) { return "", errNoAnswer }, steadyUnit)
 	g.Restart = func(context.Context) error {
 		h.restarts++
-		os.Rename(filepath.Join(g.Data, ResultFile), filepath.Join(g.Data, SeenFile))
+		if err := os.Rename(filepath.Join(g.Data, ResultFile), filepath.Join(g.Data, SeenFile)); err != nil {
+			t.Error(err)
+		}
 		return errors.New("unit masked")
 	}
 	r := g.Run(context.Background())
@@ -345,6 +384,10 @@ func TestHTTPHealth(t *testing.T) {
 	if _, err := httpHealth(strings.TrimPrefix(srv.URL, "http://"))(context.Background()); err == nil {
 		t.Fatal("want an error on 503")
 	}
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"version":""}`) })
+	if v, err := httpHealth(strings.TrimPrefix(srv.URL, "http://"))(context.Background()); err == nil {
+		t.Fatalf("empty version taken as an answer: %q", v)
+	}
 }
 
 func TestMainRefusesMissingFlags(t *testing.T) {
@@ -356,5 +399,20 @@ func TestMainRefusesMissingFlags(t *testing.T) {
 func TestMainHasNoProbe(t *testing.T) {
 	if err := Main(context.Background(), []string{"--probe"}); err == nil {
 		t.Fatal("want --probe refused")
+	}
+}
+
+func TestReleaseStampsGuardProtocol(t *testing.T) {
+	b, err := os.ReadFile("../../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, release, ok := strings.Cut(string(b), "\nrelease:")
+	if !ok {
+		t.Fatal("Makefile has no release target")
+	}
+	release, _, _ = strings.Cut(release, "\n\n")
+	if tag := "yawl.guard." + strconv.Itoa(GuardProtocol); !strings.Contains(release, tag) {
+		t.Fatalf("make release does not build with %s; GuardProtocol and the Makefile disagree", tag)
 	}
 }
