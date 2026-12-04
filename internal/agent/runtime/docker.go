@@ -69,7 +69,12 @@ func (d *Docker) InternalNetwork(ctx context.Context, name string, labels map[st
 	return err
 }
 
+var errNoNetworkLabels = errors.New("removing networks needs a label: an environment's network has none")
+
 func (d *Docker) RemoveNetworks(ctx context.Context, labels map[string]string) error {
+	if len(labels) == 0 {
+		return errNoNetworkLabels
+	}
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
 	f := make(client.Filters)

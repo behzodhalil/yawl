@@ -140,6 +140,7 @@ func Run(ctx context.Context, args []string, version string) error {
 	d.DBDir = filepath.Join(*data, "databases")
 	d.DrillDir = *data
 	d.SweepDrills(ctx)
+	d.SweepRehearsals(ctx)
 	d.SnapDir = filepath.Join(*data, "snapshots")
 	backup.SpoolDir = filepath.Join(*data, "restore")
 	d.ImportDir = filepath.Join(*data, "imports")

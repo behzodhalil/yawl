@@ -264,6 +264,13 @@ func (d *Dispatcher) handle(ctx context.Context, c proto.Command) proto.Result {
 		}
 		return d.release(ctx, a)
 
+	case proto.CmdRehearse:
+		var a proto.RehearseArgs
+		if err := json.Unmarshal(c.Args, &a); err != nil {
+			return bad(err)
+		}
+		return d.rehearse(ctx, a)
+
 	case proto.CmdEnsureDatabase:
 		var a proto.EnsureDatabaseArgs
 		if err := json.Unmarshal(c.Args, &a); err != nil {
