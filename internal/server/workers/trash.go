@@ -282,8 +282,9 @@ func (w *Trash) purge(ctx context.Context, s trashed) error {
 				return err
 			}
 		}
-		q.DeleteSettingKey(ctx, "trash.waiting."+s.ID)
-		q.DeleteSettingKey(ctx, "cron.scheduled."+s.ID)
+		for _, k := range []string{"trash.waiting.", "cron.scheduled.", "drill.on_at.", "watch.drill."} {
+			q.DeleteSettingKey(ctx, k+s.ID)
+		}
 		cps, err := q.ListStorageCopies(ctx)
 		if err != nil {
 			return err

@@ -230,7 +230,9 @@ func TestPurgeClosesPanelIncidents(t *testing.T) {
 	st, w, _, a, now := trashSetup(t, "cron")
 	ctx := context.Background()
 	watched(st)
-	st.Q.SetSetting(ctx, db.SetSettingParams{Key: "cron.scheduled.svc_1", Value: "{}"})
+	for _, k := range []string{"cron.scheduled.svc_1", "drill.on_at.svc_1", "watch.drill.svc_1"} {
+		st.Q.SetSetting(ctx, db.SetSettingParams{Key: k, Value: "1"})
+	}
 	a.Delete(ctx, "service", "svc_1", "owner")
 	w.Tick(ctx)
 	*now = tDel.Add(49 * time.Hour)
@@ -246,8 +248,10 @@ func TestPurgeClosesPanelIncidents(t *testing.T) {
 			t.Fatalf("%s not closed: %v", want, closes)
 		}
 	}
-	if v := setting(ctx, st.Q, "cron.scheduled.svc_1"); v != "" {
-		t.Fatalf("cron.scheduled kept: %q", v)
+	for _, k := range []string{"cron.scheduled.svc_1", "drill.on_at.svc_1", "watch.drill.svc_1"} {
+		if v := setting(ctx, st.Q, k); v != "" {
+			t.Fatalf("%s kept: %q", k, v)
+		}
 	}
 }
 
