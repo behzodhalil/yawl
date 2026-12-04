@@ -153,14 +153,38 @@ func TestSharedExeWaitsWhenDiskDiffers(t *testing.T) {
 	}
 }
 
-func TestSharedExeChecksDiskOncePerInterval(t *testing.T) {
-	f, _, _ := sharedFollower(t, "1.1.0", nil)
+func TestSharedExeRechecksEveryMinute(t *testing.T) {
+	f, exits, _ := sharedFollower(t, "1.1.0", nil)
+	clock := f.Now()
+	f.Now = func() time.Time { return clock }
 	calls := 0
-	f.DiskVersion = func() (string, error) { calls++; return "1.1.0", nil }
+	disk := "1.1.0"
+	f.DiskVersion = func() (string, error) { calls++; return disk, nil }
 	f.Check(context.Background(), "1.2.0")
+	clock = clock.Add(30 * time.Second)
 	f.Check(context.Background(), "1.2.0")
-	if calls != 1 {
-		t.Fatalf("disk version read %d times", calls)
+	if calls != 1 || *exits != 0 {
+		t.Fatalf("calls %d exits %d", calls, *exits)
+	}
+	disk = "1.2.0"
+	clock = clock.Add(31 * time.Second)
+	f.Check(context.Background(), "1.2.0")
+	if calls != 2 || *exits != 1 {
+		t.Fatalf("calls %d exits %d", calls, *exits)
+	}
+}
+
+func TestNotSharedStaysGatedByEvery(t *testing.T) {
+	srv, key, fetches := releaseServer(t, "1.3.0", false)
+	f, _, _ := follower(t, srv.URL, key, "1.1.0")
+	clock := f.Now()
+	f.Now = func() time.Time { return clock }
+	f.SharesExe = func() bool { return false }
+	f.Check(context.Background(), "1.3.0")
+	clock = clock.Add(2 * time.Minute)
+	f.Check(context.Background(), "1.3.0")
+	if *fetches != 1 {
+		t.Fatalf("fetches %d", *fetches)
 	}
 }
 
@@ -179,6 +203,14 @@ func TestSharesExeWith(t *testing.T) {
 	}
 	if !sharesExeWith(unit(link+" server --listen :8080"), exe) {
 		t.Fatal("symlinked unit exe not shared")
+	}
+	if !sharesExeWith(unit("-"+exe+" server"), exe) || !sharesExeWith(unit("\""+exe+"\" server"), exe) {
+		t.Fatal("prefixed or quoted unit exe not shared")
+	}
+	noExec := filepath.Join(dir, "noexec")
+	os.WriteFile(noExec, []byte("[Service]\nRestart=always\n"), 0o644)
+	if sharesExeWith(noExec, exe) {
+		t.Fatal("unit without ExecStart shared")
 	}
 	if sharesExeWith(unit(other+" server"), exe) {
 		t.Fatal("other exe shared")

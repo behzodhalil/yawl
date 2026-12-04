@@ -243,7 +243,7 @@ func sharesExeWith(unitPath, exe string) bool {
 		if len(fields) == 0 {
 			return false
 		}
-		unitExe, err := filepath.EvalSymlinks(fields[0])
+		unitExe, err := filepath.EvalSymlinks(strings.Trim(strings.TrimLeft(fields[0], "-@!+:"), `"`))
 		if err != nil {
 			return false
 		}

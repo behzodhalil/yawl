@@ -27,11 +27,15 @@ type Follow struct {
 	SharesExe   func() bool
 	DiskVersion func() (string, error)
 
-	mu   sync.Mutex
-	last time.Time
+	mu         sync.Mutex
+	last       time.Time
+	lastShared time.Time
 }
 
-const exitWait = 30 * time.Second
+const (
+	exitWait         = 30 * time.Second
+	sharedCheckEvery = time.Minute
+)
 
 func (f *Follow) Check(ctx context.Context, serverVersion string) {
 	if serverVersion == "" || serverVersion == "dev" || f.Current == "dev" || serverVersion == f.Current {
@@ -40,6 +44,27 @@ func (f *Follow) Check(ctx context.Context, serverVersion string) {
 	now := time.Now
 	if f.Now != nil {
 		now = f.Now
+	}
+	log := f.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	if f.SharesExe != nil && f.SharesExe() {
+		f.mu.Lock()
+		if !f.lastShared.IsZero() && now().Sub(f.lastShared) < sharedCheckEvery {
+			f.mu.Unlock()
+			return
+		}
+		f.lastShared = now()
+		f.mu.Unlock()
+		disk, err := f.DiskVersion()
+		if err != nil || disk != serverVersion {
+			log.Info("the panel shares this binary; waiting for it to update", "panel", serverVersion, "disk", disk, "err", err)
+			return
+		}
+		log.Info("the panel's binary is updated; restarting", "from", f.Current, "to", serverVersion)
+		f.exitWhenIdle(ctx, log)
+		return
 	}
 	f.mu.Lock()
 	if f.last.IsZero() && f.StatePath != "" {
@@ -60,20 +85,6 @@ func (f *Follow) Check(ctx context.Context, serverVersion string) {
 		os.WriteFile(f.StatePath, []byte(fmt.Sprintf("%s %d", serverVersion, f.last.UnixMilli())), 0o600)
 	}
 	f.mu.Unlock()
-	log := f.Log
-	if log == nil {
-		log = slog.Default()
-	}
-	if f.SharesExe != nil && f.SharesExe() {
-		disk, err := f.DiskVersion()
-		if err != nil || disk != serverVersion {
-			log.Info("the panel shares this binary; waiting for it to update", "panel", serverVersion, "disk", disk, "err", err)
-			return
-		}
-		log.Info("the panel's binary is updated; restarting", "from", f.Current, "to", serverVersion)
-		f.exitWhenIdle(ctx, log)
-		return
-	}
 	u, err := f.Updater()
 	if err != nil {
 		log.Warn("the panel runs another version; this agent cannot update", "panel", serverVersion, "agent", f.Current, "err", err)
