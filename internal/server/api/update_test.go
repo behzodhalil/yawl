@@ -170,3 +170,26 @@ func TestHealthWithoutSession(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }
+
+func TestUpdateRefusesWhenPrevRecordCannotBeWritten(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	_, _, a := setupApp(t)
+	exe := filepath.Join(t.TempDir(), "yawl")
+	os.WriteFile(exe, []byte("server 1.1.0"), 0o755)
+	restarts := 0
+	srv := httptest.NewServer(New(Deps{App: a, Version: "1.1.0", Exe: exe, Data: filepath.Join(t.TempDir(), "missing"), Restart: func() { restarts++ },
+		Updater: func() (update.Updater, error) {
+			return update.Updater{Base: rel.URL, Latest: rel.URL + "/latest", Key: key}, nil
+		}}))
+	t.Cleanup(srv.Close)
+	tok, _ := a.CreateToken(context.Background(), "x")
+	if res, b := call(t, srv, tok, "POST", "/api/update", `{"version":"1.2.0"}`); res.StatusCode != 500 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "server 1.1.0" || restarts != 0 {
+		t.Fatalf("%q restarts %d", b, restarts)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("prev: %v", err)
+	}
+}

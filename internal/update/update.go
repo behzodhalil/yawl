@@ -16,6 +16,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -164,21 +165,64 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 func Swap(path, exe string) error { return os.Rename(path, exe) }
 
 func SwapKeepingPrev(path, exe string) error {
-	if err := os.Rename(exe, exe+".prev"); err != nil {
-		return err
+	prev := exe + ".prev"
+	os.Remove(prev)
+	if err := os.Link(exe, prev); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		return swapByRenames(path, exe, prev)
 	}
 	if err := os.Rename(path, exe); err != nil {
-		os.Rename(exe+".prev", exe)
+		os.Remove(prev)
 		return err
 	}
 	return nil
 }
 
-func SwapBack(exe string) error {
-	if err := os.Rename(exe, exe+".failed"); err != nil {
+func swapByRenames(path, exe, prev string) error {
+	if err := os.Rename(exe, prev); err != nil {
 		return err
 	}
-	return os.Rename(exe+".prev", exe)
+	if err := os.Rename(path, exe); err != nil {
+		if back := os.Rename(prev, exe); back != nil {
+			return errors.Join(err, back)
+		}
+		return err
+	}
+	return nil
+}
+
+func linkUnsupported(err error) bool {
+	return errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSYS)
+}
+
+func SwapBack(exe string) error {
+	prev, failed := exe+".prev", exe+".failed"
+	if _, err := os.Stat(prev); err != nil {
+		return err
+	}
+	os.Remove(failed)
+	if err := os.Link(exe, failed); err != nil {
+		if !linkUnsupported(err) {
+			return err
+		}
+		if err := os.Rename(exe, failed); err != nil {
+			return err
+		}
+		if err := os.Rename(prev, exe); err != nil {
+			if back := os.Rename(failed, exe); back != nil {
+				return errors.Join(err, back)
+			}
+			return err
+		}
+		return nil
+	}
+	if err := os.Rename(prev, exe); err != nil {
+		os.Remove(failed)
+		return err
+	}
+	return nil
 }
 
 func Older(a, b string) bool {

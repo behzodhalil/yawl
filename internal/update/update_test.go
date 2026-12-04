@@ -296,3 +296,44 @@ func TestSwapBack(t *testing.T) {
 		t.Fatalf("prev left behind: %v", err)
 	}
 }
+
+func TestSwapBackWithoutPrevLeavesExe(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	if err := SwapBack(exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".failed"); !os.IsNotExist(err) {
+		t.Fatalf("failed created: %v", err)
+	}
+}
+
+func TestSwapKeepingPrevReplacesStalePrevAndKeepsExe(t *testing.T) {
+	dir, exe, nw := swapFixture(t)
+	os.WriteFile(exe+".prev", []byte("stale"), 0o755)
+	if err := SwapKeepingPrev(filepath.Join(dir, "missing"), exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("exe after failed swap: %q", b)
+	}
+	os.WriteFile(nw, []byte("B"), 0o755)
+	if err := SwapKeepingPrev(nw, exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapByRenamesRestoresExe(t *testing.T) {
+	dir, exe, _ := swapFixture(t)
+	if err := swapByRenames(filepath.Join(dir, "missing"), exe, exe+".prev"); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}

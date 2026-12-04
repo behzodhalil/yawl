@@ -98,12 +98,13 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 			backup = "taken"
 		}
 	}
-	if err := update.SwapKeepingPrev(path, h.d.Exe); err != nil {
+	if err := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: h.d.Version}); err != nil {
+		os.Remove(path)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: h.d.Version}); err != nil {
-		update.SwapBack(h.d.Exe)
+	if err := update.SwapKeepingPrev(path, h.d.Exe); err != nil {
+		os.Remove(filepath.Join(h.d.Data, updateguard.PrevFile))
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
