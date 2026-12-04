@@ -208,3 +208,19 @@ func TestDrillRestoresEmptyMySQL(t *testing.T) {
 	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "mysql", Version: 8, DBSizeBytes: base.SizeBytes}, dump)
 	wantRows(t, "mysql", res, data, base, map[string]int64{})
 }
+
+func TestDrillRestoresRealMongo(t *testing.T) {
+	l := ensureLive(t, "mongodb", 8)
+	l.run(nil, mongoShell(`const a = db.getSiblingDB("app");
+a.notes.insertMany([{n: 1}, {n: 2}, {n: 3}]);
+a.sessions.createIndex({at: 1}, {expireAfterSeconds: 3600});
+a.sessions.insertMany([{at: new Date()}, {at: new Date()}]);
+a.createView("recent", "notes", []);
+db.getSiblingDB("shop").createCollection("empty");`)...)
+	base, dump := l.baselineAndDump()
+	if base.Tables["app.notes"] != 3 || base.SizeBytes <= 0 {
+		t.Fatalf("baseline %+v", base)
+	}
+	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "mongodb", Version: 8, DBSizeBytes: base.SizeBytes}, dump)
+	wantRows(t, "mongodb", res, data, base, map[string]int64{"app.notes": 3, "app.sessions": 2, "shop.empty": 0})
+}

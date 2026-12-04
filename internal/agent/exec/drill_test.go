@@ -248,3 +248,21 @@ func TestDrillUnknownKindSkipped(t *testing.T) {
 		t.Fatalf("%+v %+v", res, data)
 	}
 }
+
+func TestDrillScriptsKeepExpiringDataAndLoadLikeARestore(t *testing.T) {
+	for kind, marks := range map[string][]string{
+		"mongodb": {"ttlMonitorEnabled=false", "--bind_ip 127.0.0.1"},
+		"valkey":  {"--replicaof 127.0.0.1 1", "--port 0"},
+		"mysql":   {"--skip-networking"},
+	} {
+		s, _ := drillSpecFor(proto.DrillArgs{Kind: kind, Version: 8})
+		for _, m := range marks {
+			if !strings.Contains(s.Cmd[2], m) {
+				t.Fatalf("%s script lacks %q", kind, m)
+			}
+		}
+		if load := engines[kind].load; load != nil && !slices.Equal(s.Cmd[4:], load("localhost")) {
+			t.Fatalf("%s loads with %v", kind, s.Cmd[4:])
+		}
+	}
+}
