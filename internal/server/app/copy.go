@@ -160,6 +160,11 @@ func (a *App) CopyService(ctx context.Context, serviceID, project, env string, b
 			CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
 		}
+		if s.Rehearse == 0 {
+			if err := q.SetServiceRehearse(ctx, db.SetServiceRehearseParams{Rehearse: 0, ID: id}); err != nil {
+				return err
+			}
+		}
 		if s.BasicAuth != "" {
 			if err := q.SetBasicAuth(ctx, db.SetBasicAuthParams{BasicAuth: s.BasicAuth, UpdatedAt: now, ID: id}); err != nil {
 				return err

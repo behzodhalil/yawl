@@ -224,6 +224,9 @@ func (a *App) applyIn(ctx context.Context, file func(*db.Queries) (spec.File, er
 			if err != nil {
 				return err
 			}
+			if err := q.SetServiceRehearse(ctx, db.SetServiceRehearseParams{Rehearse: boolInt(s.RehearseOn()), ID: id}); err != nil {
+				return err
+			}
 			if i := slices.IndexFunc(cur.Services, func(c spec.Service) bool { return c.Name == s.Name }); i >= 0 && plan.NeedsDeploy(cur.Services[i], s) {
 				if err := q.SetServiceSettingsAt(ctx, db.SetServiceSettingsAtParams{SettingsAt: now, ID: id}); err != nil {
 					return err
@@ -279,7 +282,7 @@ func ToSpec(q *db.Queries, ctx context.Context, r db.Service) (spec.Service, err
 		DrainTimeout: time.Duration(r.DrainTimeoutMs) * time.Millisecond, AutoDeploy: r.AutoDeploy == 1, Version: int(r.Version), BackupAt: r.BackupAt,
 		ReleaseTimeout: time.Duration(r.ReleaseTimeoutMs) * time.Millisecond, OutsidePort: int(r.OutsidePort),
 		Schedule: r.Schedule, Timezone: r.Timezone, Timeout: time.Duration(r.TimeoutMs) * time.Millisecond,
-		CPU: spec.Cores(r.Cpu), Memory: spec.Size(r.Memory), Image: r.Image, PITR: r.Pitr == 1, Builder: r.Builder, Root: r.Root, NoIndex: r.Noindex == 1, Preview: previewOf(r.NoPreview), WWW: r.Www, Watch: listOf(r.WatchJson), Replicas: int(r.Replicas), Tags: listOf(r.TagsJson), Keep: KeepOf(r.KeepJson), Steps: StepsOf(r.StepsJson)}
+		CPU: spec.Cores(r.Cpu), Memory: spec.Size(r.Memory), Image: r.Image, PITR: r.Pitr == 1, Builder: r.Builder, Root: r.Root, NoIndex: r.Noindex == 1, Preview: previewOf(r.NoPreview), Rehearse: rehearseOf(r.Rehearse), WWW: r.Www, Watch: listOf(r.WatchJson), Replicas: int(r.Replicas), Tags: listOf(r.TagsJson), Keep: KeepOf(r.KeepJson), Steps: StepsOf(r.StepsJson)}
 	json.Unmarshal([]byte(r.ReleaseJson), &s.Release)
 	json.Unmarshal([]byte(r.CommandJson), &s.Command)
 	json.Unmarshal([]byte(r.VolumesJson), &s.Volumes)
@@ -363,6 +366,13 @@ func sameDockerNames(ctx context.Context, q *db.Queries, f spec.File) error {
 func givesUp(f spec.File, name, host string) bool {
 	i := slices.IndexFunc(f.Services, func(s spec.Service) bool { return s.Name == name })
 	return i >= 0 && !slices.Contains(f.Services[i].Domains, host)
+}
+
+func rehearseOf(rehearse int64) *bool {
+	if rehearse == 0 {
+		return new(bool)
+	}
+	return nil
 }
 
 func previewOf(noPreview int64) *bool {
