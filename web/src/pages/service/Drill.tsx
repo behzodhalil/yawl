@@ -21,6 +21,8 @@ export function span(ms: number): string {
   return `${Math.floor(ms / HOUR_MS)} h ${minutes} min`;
 }
 
+const tables = (n: number) => `${n} ${n === 1 ? "table" : "tables"}`;
+
 export const drillsPath = (project: string, env: string, service: string) => `/api/services/${project}/${env}/${service}/drills`;
 
 export function DrillFigures({ status }: { status: DrillStatus }) {
@@ -57,7 +59,7 @@ export function Drill({ project, env, service }: { project: string; env: string;
   const status = useLiveLoad<DrillStatus>(path, (s) => s.drills.some((d) => d.state === "queued" || d.state === "running"));
   const me = useLoad<{ role: string }>("/api/me");
   const [err, setErr] = useState("");
-  const [, run] = useBusy();
+  const [busy, run] = useBusy();
   const s = status.data;
   if (!s) return status.error ? <Callout tone="bad">{status.error}</Callout> : null;
   if (!s.supported) return <p className="text-kumo-subtle">No restore drill for this kind yet.</p>;
@@ -75,19 +77,19 @@ export function Drill({ project, env, service }: { project: string; env: string;
         <h3>Restore drill</h3>
         <div className="flex flex-wrap items-center gap-2.5">
           {me.data?.role === "admin" && (
-            <Switch label="Nightly restore drill" size="sm" checked={s.enabled} onClick={() => act(() => api("PUT", path.replace(/drills$/, "drill"), { enabled: !s.enabled }))} />
+            <Switch label="Nightly restore drill" size="sm" checked={s.enabled} disabled={busy} onClick={() => act(() => api("PUT", path.replace(/drills$/, "drill"), { enabled: !s.enabled }))} />
           )}
-          {canRun && <Button onClick={() => act(() => api("POST", path))}>Run drill now</Button>}
+          {canRun && <Button loading={busy} onClick={() => act(() => api("POST", path))}>Run drill now</Button>}
         </div>
       </div>
       {!s.panel_enabled && (
         <p className="text-kumo-subtle">Restore drills are off for this panel. <Link className={linkVariants({ variant: "inline" })} to="/settings/storage">Turn them on</Link></p>
       )}
       {s.panel_enabled && !s.enabled && <p className="text-kumo-subtle">Restore drill off for this database.</p>}
-      {s.last_ok
-        ? <p>{`Last verified restore: ${ago(s.last_ok.finished_at ?? s.last_ok.created_at)} · took ${took(s.last_ok.restore_ms) || "0s"} · ${s.last_ok.tables ?? 0} tables`}</p>
-        : <p>No verified restore yet. {reason ? <Cause text={reason} /> : "It runs about an hour after the next backup."}</p>}
-      <div className="flex flex-wrap gap-x-6 gap-y-1 text-kumo-subtle"><DrillFigures status={s} /></div>
+      {canRun && (s.last_ok
+        ? <p>{`Last verified restore: ${ago(s.last_ok.finished_at ?? s.last_ok.created_at)} · took ${took(s.last_ok.restore_ms) || "0s"} · ${tables(s.last_ok.tables ?? 0)}`}</p>
+        : <p>No verified restore yet. {reason ? <Cause text={reason} /> : "It runs about an hour after the next backup."}</p>)}
+      {canRun && <div className="flex flex-wrap gap-x-6 gap-y-1 text-kumo-subtle"><DrillFigures status={s} /></div>}
       {err && <Callout tone="bad">{err}</Callout>}
       {s.drills.length > 0 && <History rows={s.drills} />}
     </section>

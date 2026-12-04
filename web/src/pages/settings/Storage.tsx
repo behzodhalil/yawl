@@ -68,14 +68,14 @@ function DrillSwitch() {
   const cur = useLoad<{ enabled: boolean }>("/api/settings/drill");
   const me = useLoad<{ role: string }>("/api/me");
   const [err, setErr] = useState("");
-  const [, run] = useBusy();
+  const [busy, run] = useBusy();
   if (!cur.data || me.data?.role !== "admin") return null;
   const enabled = cur.data.enabled;
   return (
     <Card title="Restore drill" className="max-w-[var(--w-form)]">
       <div className="flex flex-col gap-3">
         <p className="text-kumo-subtle">An hour after each backup, the newest one is restored into a scratch database on the server and checked, then thrown away.</p>
-        <Switch label="Nightly restore drill" checked={enabled} onClick={() => run(async () => {
+        <Switch label="Nightly restore drill" checked={enabled} disabled={busy} onClick={() => run(async () => {
           setErr("");
           try { await api("PUT", "/api/settings/drill", { enabled: !enabled }); cur.reload(); } catch (e) { setErr(errText(e)); }
         })} />

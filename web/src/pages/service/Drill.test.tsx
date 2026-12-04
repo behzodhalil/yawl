@@ -10,6 +10,8 @@ const ok = { id: "drl_1", backup_id: "bak_1", state: "ok", restore_ms: 83_000, t
 const status = { supported: true, enabled: true, panel_enabled: true, last_ok: ok, drills: [ok], rpo_ms: 3_600_000, rto_ms: 83_000 };
 const admin = { "GET /api/me": { email: "a@acme.uz", role: "admin" } };
 
+const off = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
+
 const show = () => render(<Drill project="acme" env="production" service="acme-db" />);
 
 describe("Drill", () => {
@@ -92,5 +94,40 @@ describe("Drill", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Run drill now" }));
     expect(await screen.findByText("restore drills are off")).toBeTruthy();
+  });
+  it("disables the run button and switch while a request is out", async () => {
+    let answer = (_: unknown) => {};
+    fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`POST ${D}/drills`]: () => new Promise((r) => { answer = r; }) });
+    show();
+    const button = await screen.findByRole("button", { name: "Run drill now" });
+    fireEvent.click(button);
+    await waitFor(() => expect(off(screen.getByRole("button", { name: /Run drill now/ }))).toBe(true));
+    expect(off(screen.getByRole("switch", { name: "Nightly restore drill" }))).toBe(true);
+    answer({ id: "drl_3" });
+    await waitFor(() => expect(off(screen.getByRole("button", { name: /Run drill now/ }))).toBe(false));
+  });
+
+  it("drops the last verified restore and figures when the database is off", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, enabled: false } });
+    show();
+    await screen.findByText("Restore drill off for this database.");
+    expect(screen.queryByText(/Last verified restore/)).toBeNull();
+    expect(screen.queryByText(/Restore time \(measured\)/)).toBeNull();
+    expect(screen.queryByText(/Data at risk now/)).toBeNull();
+  });
+
+  it("drops the last verified restore when the panel has drills off", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, panel_enabled: false } });
+    show();
+    await screen.findByRole("link", { name: "Turn them on" });
+    expect(screen.queryByText(/Last verified restore/)).toBeNull();
+    expect(screen.queryByText(/No verified restore yet/)).toBeNull();
+  });
+
+  it("says table for one table", async () => {
+    const one = { ...ok, tables: 1 };
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: one, drills: [one] } });
+    show();
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 1 table")).toBeTruthy();
   });
 });
