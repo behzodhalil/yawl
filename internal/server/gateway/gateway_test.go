@@ -15,7 +15,7 @@ import (
 )
 
 func TestChallengeCarriesVersion(t *testing.T) {
-	g := &Gateway{Version: "1.2.0"}
+	g := &Gateway{Version: func() string { return "1.2.0" }}
 	env, err := proto.Decode(g.challenge([]byte("0123456789abcdef")))
 	if err != nil {
 		t.Fatal(err)
@@ -30,12 +30,12 @@ func TestChallengeCarriesVersion(t *testing.T) {
 // A stopping server drops its agent connections, so each agent reconnects to
 // whatever serves next (an update, a restart). Hijacked WebSockets outlive
 // http.Server.Shutdown otherwise.
-func TestCloseDropsAgents(t *testing.T) {
+func TestDropAllDropsAgents(t *testing.T) {
 	g := New(nil, nil, nil)
 	n := 0
 	g.conns["srv_1"] = &agentConn{cancel: func() { n++ }}
 	g.conns["srv_2"] = &agentConn{cancel: func() { n++ }}
-	g.Close()
+	g.DropAll()
 	if n != 2 || g.Connected("srv_1") {
 		t.Fatalf("cancelled %d", n)
 	}

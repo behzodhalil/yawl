@@ -36,7 +36,7 @@ type agentConn struct {
 
 type Gateway struct {
 	PingEvery time.Duration
-	Version   string
+	Version   func() string
 
 	q   *db.Queries
 	ca  CA
@@ -58,7 +58,7 @@ func New(q *db.Queries, ca CA, log *slog.Logger) *Gateway {
 }
 
 // http.Server.Shutdown does not end hijacked WebSockets.
-func (g *Gateway) Close() {
+func (g *Gateway) DropAll() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for id, c := range g.conns {
@@ -241,7 +241,11 @@ func (g *Gateway) signalLocked() {
 }
 
 func (g *Gateway) challenge(nonce []byte) []byte {
-	b, _ := proto.Encode(proto.TypeChallenge, "", proto.Challenge{Nonce: nonce, ServerVersion: g.Version})
+	version := ""
+	if g.Version != nil {
+		version = g.Version()
+	}
+	b, _ := proto.Encode(proto.TypeChallenge, "", proto.Challenge{Nonce: nonce, ServerVersion: version})
 	return b
 }
 

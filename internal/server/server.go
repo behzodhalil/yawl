@@ -106,7 +106,42 @@ func flagSet(fs *flag.FlagSet, name string) (set bool) {
 	return set
 }
 
-const guardProbeTimeout = 5 * time.Second
+const (
+	guardProbeTimeout = 5 * time.Second
+	guardPollEvery    = 2 * time.Second
+)
+
+func agentVersion(data, version string, now time.Time) string {
+	if updateguard.Checking(data, now) || rolledBack(data, version) {
+		return ""
+	}
+	return version
+}
+
+func rolledBack(data, version string) bool {
+	for _, name := range []string{updateguard.ResultFile, updateguard.SeenFile} {
+		if r, err := updateguard.ReadResult(filepath.Join(data, name)); err == nil {
+			return r.To == version && r.Outcome == updateguard.OutcomeRolledBack
+		}
+	}
+	return false
+}
+
+func afterGuard(ctx context.Context, data string, every time.Duration, cleared func()) {
+	if !updateguard.Checking(data, time.Now()) {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for updateguard.Checking(data, time.Now()) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+	cleared()
+}
 
 func ExitCode(err error) int {
 	if errors.Is(err, app.ErrClaimed) {
@@ -250,7 +285,13 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 		}
 	}
 	gw := gateway.New(st.Q, ca, log)
-	gw.Version = o.version
+	gw.Version = func() string { return agentVersion(o.data, o.version, time.Now()) }
+	go afterGuard(ctx, o.data, guardPollEvery, func() {
+		if err := a.TakeUpdateResult(ctx, o.data); err != nil {
+			log.Error("update result not taken", "err", err)
+		}
+		gw.DropAll()
+	})
 	gh := &github.Client{API: setting(ctx, st, "github.api_url", "https://api.github.com"),
 		Web: setting(ctx, st, "github.web_url", "https://github.com"), HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now}
 	exe, _ := os.Executable()
@@ -446,7 +487,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shut)
-	gw.Close()
+	gw.DropAll()
 	runner.Wait()
 	return err
 }

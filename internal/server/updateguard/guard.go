@@ -30,9 +30,9 @@ const (
 )
 
 const (
-	outcomeOK         = "ok"
-	outcomeRolledBack = "rolled_back"
-	outcomeBlocked    = "blocked"
+	OutcomeOK         = "ok"
+	OutcomeRolledBack = "rolled_back"
+	OutcomeBlocked    = "blocked"
 )
 
 const (
@@ -72,22 +72,22 @@ func (g *Guard) Run(ctx context.Context) Result {
 func (g *Guard) verdict(ctx context.Context) Result {
 	reason, err := g.check(ctx)
 	if err != nil || ctx.Err() != nil {
-		return Result{Outcome: outcomeBlocked, Reason: ReasonCancelled}
+		return Result{Outcome: OutcomeBlocked, Reason: ReasonCancelled}
 	}
 	if reason == "" {
-		return Result{Outcome: outcomeOK}
+		return Result{Outcome: OutcomeOK}
 	}
 	journal := g.Journal(ctx)
 	if why := g.staysForward(); why != "" {
-		return Result{Outcome: outcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why), Journal: journal}
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("%s; not going back to v%s: %s", reason, g.From, why), Journal: journal}
 	}
 	if err := update.SwapBack(g.Exe); err != nil {
-		return Result{Outcome: outcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err), Journal: journal}
+		return Result{Outcome: OutcomeBlocked, Reason: fmt.Sprintf("could not put v%s back: %v", g.From, err), Journal: journal}
 	}
 	if err := g.Restart(ctx); err != nil {
 		reason += "; restart failed: " + err.Error()
 	}
-	return Result{Outcome: outcomeRolledBack, Reason: reason, Journal: journal}
+	return Result{Outcome: OutcomeRolledBack, Reason: reason, Journal: journal}
 }
 
 func (g *Guard) staysForward() string {
