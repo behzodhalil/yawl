@@ -224,3 +224,21 @@ db.getSiblingDB("shop").createCollection("empty");`)...)
 	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "mongodb", Version: 8, DBSizeBytes: base.SizeBytes}, dump)
 	wantRows(t, "mongodb", res, data, base, map[string]int64{"app.notes": 3, "app.sessions": 2, "shop.empty": 0})
 }
+
+func TestDrillRestoresRealClickHouse(t *testing.T) {
+	l := ensureLive(t, "clickhouse", 25)
+	l.run(nil, "clickhouse-client", "--host", l.host, "--user", "app", "--database", "app", "--multiquery", "--query",
+		`CREATE TABLE events (id UInt32) ENGINE = MergeTree ORDER BY id;
+INSERT INTO events VALUES (1), (2), (3);
+CREATE TABLE empty (id UInt32) ENGINE = MergeTree ORDER BY id;
+CREATE TABLE "we""ird" (id UInt32) ENGINE = ReplacingMergeTree ORDER BY id;
+INSERT INTO "we""ird" VALUES (7);
+CREATE TABLE scratch (id UInt32) ENGINE = Log;
+CREATE MATERIALIZED VIEW per_id ENGINE = SummingMergeTree ORDER BY id AS SELECT id, count() AS c FROM events GROUP BY id;`)
+	base, dump := l.baselineAndDump()
+	if base.Tables["app.events"] != 3 || base.SizeBytes <= 0 {
+		t.Fatalf("baseline %+v", base)
+	}
+	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "clickhouse", Version: 25, DBSizeBytes: base.SizeBytes}, dump)
+	wantRows(t, "clickhouse", res, data, base, map[string]int64{"app.events": 3, "app.empty": 0, `app.we"ird`: 1})
+}

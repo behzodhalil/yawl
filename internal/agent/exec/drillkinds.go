@@ -80,7 +80,7 @@ c --query "` + chDrillTables + `" >/tmp/yawl-drill-tables
 printf '{'
 sep=
 while IFS= read -r n; do
-	r=$(c --param_n="$n" --query "SELECT concat(toJSONString(concat('app.', {n:String})), ':', toString(count())) FROM app.{n:Identifier}")
+	r=$(c --param_n="$n" --query "SELECT concat(toJSONString(concat('app.', {n:String})), ':', toString(count())) FROM app.{n:Identifier} FORMAT TSVRaw")
 	printf '%s%s' "$sep" "$r"
 	sep=,
 done </tmp/yawl-drill-tables
