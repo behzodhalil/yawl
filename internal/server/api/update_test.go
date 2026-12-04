@@ -564,6 +564,18 @@ func TestUpdateStateShowsPrevGuardAndResult(t *testing.T) {
 	}
 }
 
+func TestUpdateStateSaysWhileChecking(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	g := guardedAPI(t, "1.2.0", rel, key, false)
+	if _, b := call(t, g.srv, g.tok, "GET", "/api/update", ""); !strings.Contains(string(b), `"checking":false`) {
+		t.Fatalf("%s", b)
+	}
+	g.lock(t, time.Now())
+	if _, b := call(t, g.srv, g.tok, "GET", "/api/update", ""); !strings.Contains(string(b), `"checking":true`) {
+		t.Fatalf("%s", b)
+	}
+}
+
 func TestOneSwapAtATime(t *testing.T) {
 	rel, key := updateServer(t, "1.2.0", true)
 	g := guardedAPI(t, "1.1.0", rel, key, false)

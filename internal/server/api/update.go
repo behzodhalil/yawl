@@ -79,7 +79,7 @@ func (h *handler) prevBlocked(ctx context.Context, prev string) (string, error) 
 }
 
 func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"current": h.d.Version, "guard": h.guardAvailable()}
+	out := map[string]any{"current": h.d.Version, "guard": h.guardAvailable(), "checking": updateguard.Checking(h.d.Data, time.Now())}
 	if prev := h.previous(); prev != "" {
 		out["prev"] = prev
 		blocked, err := h.prevBlocked(r.Context(), prev)
