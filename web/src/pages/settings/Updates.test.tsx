@@ -159,12 +159,13 @@ describe("Updates rollback", () => {
     render(<Updates />);
     expect(await screen.findByText("The update to v1.2.0 was not confirmed")).toBeTruthy();
     expect(screen.getByText("The check stopped before it finished. Check that the panel is working.")).toBeTruthy();
+    expect(screen.queryByText("journalctl -u yawl-server")).toBeNull();
   });
 
   it("notes when there is no automatic rollback", async () => {
     fakeApi({ "GET /api/update": { current: "1.1.0", guard: false } });
     render(<Updates />);
-    expect(await screen.findByText("No automatic rollback on this server: systemd is not available.")).toBeTruthy();
+    expect(await screen.findByText("No automatic rollback on this server: systemd did not answer on the system bus.")).toBeTruthy();
   });
 
   it("goes back after a confirm, then waits for the older version", async () => {

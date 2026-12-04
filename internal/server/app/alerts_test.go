@@ -139,3 +139,17 @@ func TestDrillFailedNamesAnyDrilledBackup(t *testing.T) {
 		t.Fatalf("next %q", m.Next)
 	}
 }
+
+func TestPanelUpdateAlertsPointAtJournalctl(t *testing.T) {
+	for _, c := range []struct {
+		m    notify.Message
+		next string
+	}{
+		{PanelUpdateRolledBack("0.1.26", "0.1.27", "no answer in 2 minutes"), "Check journalctl -u yawl-server on the server before trying again."},
+		{PanelUpdateBlocked("0.1.27", "0.1.27", "stopped answering"), "Check journalctl -u yawl-server on the server and the panel's logs."},
+	} {
+		if c.m.Next != c.next {
+			t.Errorf("%s: next %q, want %q", c.m.Head, c.m.Next, c.next)
+		}
+	}
+}

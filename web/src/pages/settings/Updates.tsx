@@ -116,11 +116,11 @@ export function Updates() {
         </>
       )}
       {!phase && !newer && !s.error && <p className="text-kumo-subtle">This is the latest release.</p>}
-      {s.guard === false && <p className="text-kumo-subtle">No automatic rollback on this server: systemd is not available.</p>}
+      {s.guard === false && <p className="text-kumo-subtle">No automatic rollback on this server: systemd did not answer on the system bus.</p>}
       {result && (
         <Callout tone={unconfirmed ? "warn" : "bad"} title={resultTitle}>
           <p>{resultBody}</p>
-          <p>See <code>journalctl -u yawl-server</code> on the server for the failed run.</p>
+          {!unconfirmed && <p>See <code>journalctl -u yawl-server</code> on the server for the failed run.</p>}
           {admin && <Button variant="secondary" disabled={dismissing} onClick={dismiss}>Dismiss</Button>}
         </Callout>
       )}
