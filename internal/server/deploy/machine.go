@@ -16,6 +16,7 @@ const (
 	Restoring    State = "restoring"
 	Snapshotting State = "snapshotting"
 	Releasing    State = "releasing"
+	Rehearsing   State = "rehearsing"
 	Live         State = "live"
 	Failed       State = "failed"
 	RolledBack   State = "rolled_back"
@@ -38,6 +39,7 @@ const (
 	StepImport        Step = "import"
 	StepSnapshot      Step = "snapshot"
 	StepRelease       Step = "release"
+	StepRehearse      Step = "rehearse"
 	StepSchedule      Step = "schedule"
 )
 
@@ -51,6 +53,11 @@ type Opts struct {
 	Rollback bool
 	Pull     bool
 	Volumes  bool
+
+	Preview     bool
+	Postgres    bool
+	RehearseOff bool
+	Rehearse    bool
 }
 
 func StepsFor(k spec.Kind, o Opts) []Step {
@@ -83,6 +90,9 @@ func StepsFor(k spec.Kind, o Opts) []Step {
 	release := o.Release && !o.Rollback
 	if !o.Rollback {
 		pre = append(pre, first)
+		if release && !o.Preview && (o.Rehearse || o.Postgres && !o.RehearseOff) {
+			pre = append(pre, StepRehearse)
+		}
 		if release && o.Snapshot {
 			pre = append(pre, StepSnapshot)
 		}
@@ -106,7 +116,7 @@ func StepsFor(k spec.Kind, o Opts) []Step {
 func After(s Step) State {
 	return map[Step]State{StepBuild: Building, StepPull: Pulling, StepStopOld: Stopping, StepStart: Starting,
 		StepCheck: Checking, StepSwitch: Switching, StepDrain: Draining, StepEnsure: Starting, StepRestore: Restoring, StepRestoreVolume: Restoring, StepImport: Restoring,
-		StepSnapshot: Snapshotting, StepRelease: Releasing, StepSchedule: Starting}[s]
+		StepSnapshot: Snapshotting, StepRelease: Releasing, StepRehearse: Rehearsing, StepSchedule: Starting}[s]
 }
 
 func OnFail(s Step) State { return OnFailFor(spec.KindWeb, s) }
