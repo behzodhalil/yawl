@@ -5,7 +5,7 @@ import { api } from "../api";
 import type { Incident, Off, ProjectView } from "../types";
 import { Pager, TableBar, useTable } from "../table";
 import { Ago, Callout, Empty, Link, Loading, StatusBadge, errText, notify, useLoad, ButtonLink, Input } from "../ui";
-import { Cause, saysNoStorage } from "./service/Backups";
+import { Cause, saysNoStorage } from "./service/Cause";
 
 const minutes = (ms: number) => {
   const m = Math.floor(ms / 60_000);

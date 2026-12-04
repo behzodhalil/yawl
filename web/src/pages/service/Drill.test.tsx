@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { fakeApi, fail } from "../../test-api";
-import { Drill } from "./Drill";
+import { Drill, drillPath } from "./Drill";
 
 process.env.TZ = "Asia/Tashkent";
 
 const D = "/api/services/acme/production/acme-db";
-const ok = { id: "drl_1", backup_id: "bak_1", state: "ok", restore_ms: 83_000, tables: 12, created_at: Date.now() - 3_600_000, finished_at: Date.now() - 3_000_000 };
+const NOW = Date.UTC(2026, 11, 4, 9, 0, 0);
+const ok = { id: "drl_1", backup_id: "bak_1", state: "ok", restore_ms: 83_000, tables: 12, created_at: NOW - 3_600_000, finished_at: NOW - 3_000_000 };
 const status = { supported: true, enabled: true, panel_enabled: true, last_ok: ok, drills: [ok], rpo_ms: 3_600_000, rto_ms: 83_000 };
 const admin = { "GET /api/me": { email: "a@acme.uz", role: "admin" } };
 
@@ -15,6 +16,12 @@ const off = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAtt
 const show = () => render(<Drill project="acme" env="production" service="acme-db" />);
 
 describe("Drill", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("says when the last restore was verified and how long it took", async () => {
     fakeApi({ ...admin, [`GET ${D}/drills`]: status });
     show();
@@ -24,11 +31,11 @@ describe("Drill", () => {
   });
 
   it("gives the reason when nothing has been verified yet", async () => {
-    const failed = { id: "drl_2", backup_id: "bak_1", state: "failed", cause: "not enough disk", created_at: Date.now() };
+    const failed = { id: "drl_2", backup_id: "bak_1", state: "failed", cause: "not enough disk", created_at: NOW };
     fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: null, drills: [failed], rpo_ms: 0, rto_ms: 0 } });
     show();
-    expect(await screen.findByText("No verified restore yet.", { exact: false })).toBeTruthy();
-    expect(screen.getAllByText("not enough disk").length).toBeGreaterThan(0);
+    expect(await screen.findByText("No verified restore yet.")).toBeTruthy();
+    expect(screen.getAllByText("not enough disk")).toHaveLength(1);
     expect(screen.getByText("Failed")).toBeTruthy();
   });
 
@@ -43,6 +50,10 @@ describe("Drill", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Run drill now" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === `${D}/drills`)).toBe(true));
+  });
+
+  it("puts the switch on the service's drill path", () => {
+    expect(drillPath("acme", "production", "drills")).toBe("/api/services/acme/production/drills/drill");
   });
 
   it("switches the database off", async () => {
@@ -75,7 +86,7 @@ describe("Drill", () => {
   });
 
   it("lists the history with state and cause", async () => {
-    const failed = { id: "drl_2", backup_id: "bak_0", state: "failed", cause: "dump is corrupt", created_at: Date.now() - 86_400_000 };
+    const failed = { id: "drl_2", backup_id: "bak_0", state: "failed", cause: "dump is corrupt", created_at: NOW - 86_400_000 };
     fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, drills: [ok, failed] } });
     show();
     expect(await screen.findByText("dump is corrupt")).toBeTruthy();

@@ -4,7 +4,7 @@ import { ago, dayTime, took } from "../../format";
 import type { BadgeKind } from "../../ui";
 import { Button, LayerCard, Switch, Table, linkVariants } from "@cloudflare/kumo";
 import { Callout, Link, StatusBadge, errText, useBusy, useLiveLoad, useLoad } from "../../ui";
-import { Cause } from "./Backups";
+import { Cause } from "./Cause";
 
 export type DrillView = { id: string; backup_id: string; state: "queued" | "running" | "ok" | "failed" | "skipped"; cause?: string;
   restore_ms?: number; tables?: number; created_at: number; finished_at?: number };
@@ -24,6 +24,8 @@ export function span(ms: number): string {
 const tables = (n: number) => `${n} ${n === 1 ? "table" : "tables"}`;
 
 export const drillsPath = (project: string, env: string, service: string) => `/api/services/${project}/${env}/${service}/drills`;
+
+export const drillPath = (project: string, env: string, service: string) => `/api/services/${project}/${env}/${service}/drill`;
 
 export function DrillFigures({ status }: { status: DrillStatus }) {
   return (
@@ -77,7 +79,7 @@ export function Drill({ project, env, service }: { project: string; env: string;
         <h3>Restore drill</h3>
         <div className="flex flex-wrap items-center gap-2.5">
           {me.data?.role === "admin" && (
-            <Switch label="Nightly restore drill" size="sm" checked={s.enabled} disabled={busy} onClick={() => act(() => api("PUT", path.replace(/drills$/, "drill"), { enabled: !s.enabled }))} />
+            <Switch label="Nightly restore drill" size="sm" checked={s.enabled} disabled={busy} onClick={() => act(() => api("PUT", drillPath(project, env, service), { enabled: !s.enabled }))} />
           )}
           {canRun && <Button loading={busy} onClick={() => act(() => api("POST", path))}>Run drill now</Button>}
         </div>
@@ -88,7 +90,7 @@ export function Drill({ project, env, service }: { project: string; env: string;
       {s.panel_enabled && !s.enabled && <p className="text-kumo-subtle">Restore drill off for this database.</p>}
       {canRun && (s.last_ok
         ? <p>{`Last verified restore: ${ago(s.last_ok.finished_at ?? s.last_ok.created_at)} · took ${took(s.last_ok.restore_ms) || "0s"} · ${tables(s.last_ok.tables ?? 0)}`}</p>
-        : <p>No verified restore yet. {reason ? <Cause text={reason} /> : "It runs about an hour after the next backup."}</p>)}
+        : <p>{reason ? "No verified restore yet." : "No verified restore yet. It runs about an hour after the next backup."}</p>)}
       {canRun && <div className="flex flex-wrap gap-x-6 gap-y-1 text-kumo-subtle"><DrillFigures status={s} /></div>}
       {err && <Callout tone="bad">{err}</Callout>}
       {s.drills.length > 0 && <History rows={s.drills} />}
