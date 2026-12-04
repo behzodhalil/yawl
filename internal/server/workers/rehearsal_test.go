@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -18,8 +19,10 @@ import (
 
 type rehearsalAgent struct {
 	fakeSender
-	data  proto.RehearseData
-	cause string
+	data    proto.RehearseData
+	cause   string
+	err     error
+	holding chan struct{}
 }
 
 func (a *rehearsalAgent) Send(ctx context.Context, id string, c proto.Command) (proto.Result, error) {
@@ -29,6 +32,14 @@ func (a *rehearsalAgent) Send(ctx context.Context, id string, c proto.Command) (
 	a.mu.Lock()
 	a.sent = append(a.sent, c)
 	a.mu.Unlock()
+	if a.holding != nil {
+		close(a.holding)
+		<-ctx.Done()
+		return proto.Result{}, ctx.Err()
+	}
+	if a.err != nil {
+		return proto.Result{}, a.err
+	}
 	if a.cause != "" {
 		return proto.Result{Key: c.Key, Cause: a.cause}, nil
 	}
@@ -197,6 +208,18 @@ func TestRehearsalSkipsAndTheDeployGoesOn(t *testing.T) {
 			w.backup(t, "bak_1", "2026-12-05 03:00", "")
 			w.gw.cause = "unknown command Rehearse"
 		}, "Skipped: the agent on hel1 cannot rehearse yet; it can once it follows the panel's update.", true},
+		"agent did not answer": {func(t *testing.T, w *rehearsalWorld, _ string) {
+			w.backup(t, "bak_1", "2026-12-05 03:00", "")
+			w.gw.err = errors.New("agent not connected")
+		}, "Skipped: the agent did not answer: agent not connected", true},
+		"drills off": {func(t *testing.T, w *rehearsalWorld, _ string) {
+			w.backup(t, "bak_1", "2026-12-05 03:00", "")
+			must(t, w.st.Q.SetSetting(context.Background(), db.SetSettingParams{Key: "drill.enabled", Value: "0"}))
+		}, "Skipped: restore drills are off for acme-db, and a rehearsal restores what a drill would.", false},
+		"drills off for the database": {func(t *testing.T, w *rehearsalWorld, _ string) {
+			w.backup(t, "bak_1", "2026-12-05 03:00", "")
+			exec(t, w.st, `UPDATE services SET drill = 0 WHERE id = 'svc_db'`)
+		}, "Skipped: restore drills are off for acme-db, and a rehearsal restores what a drill would.", false},
 		"agent guard": {func(t *testing.T, w *rehearsalWorld, _ string) {
 			w.backup(t, "bak_1", "2026-12-05 03:00", "")
 			w.gw.data.Skipped = "memory: 700 MB available, a rehearsal needs 1024 MB"
@@ -270,5 +293,42 @@ func TestRehearsalSkippedWhenResumedPastSnapshot(t *testing.T) {
 	d := w.run(t, id, "2026-12-05 12:00")
 	if s := w.step(t, id, "rehearse"); d.State != "live" || len(w.rehearsals()) != 0 || !strings.Contains(s.Output, "Skipped: this deploy had passed its snapshot before rehearsals") {
 		t.Fatalf("%s %+v %v", d.State, s, w.gw.names())
+	}
+}
+
+func TestRehearsalReportSaysNothingOfLocksItDidNotMeasure(t *testing.T) {
+	from := []rehearsedBackup{{"acme-db", utc("2026-12-05 03:00")}}
+	out := rehearsalReport(from, proto.RehearseData{RestoreMs: 1000, ReleaseMs: 2000, Unmeasured: "acme-db: the lock poller did not answer in 30s"}, nil)
+	if strings.Contains(out, "No table was locked") || !strings.Contains(out, "Locks not measured: acme-db: the lock poller did not answer in 30s.") {
+		t.Fatalf("%s", out)
+	}
+	if out := rehearsalReport(from, proto.RehearseData{}, nil); !strings.Contains(out, "No table was locked against reads or writes.") {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestRehearsalCanBeCanceled(t *testing.T) {
+	w := newRehearsalWorld(t)
+	ctx := context.Background()
+	first := w.deploy(t, "2026-12-05 10:00")
+	w.backup(t, "bak_1", "2026-12-05 03:00", "")
+	w.gw.sent = nil
+	w.gw.holding = make(chan struct{})
+	id := w.queue(t)
+	done := make(chan db.Deploy)
+	go func() { done <- w.run(t, id, "2026-12-05 12:00") }()
+	<-w.gw.holding
+	if n, err := w.st.Q.RequestCancel(ctx, db.RequestCancelParams{UpdatedAt: 1, ID: id}); err != nil || n != 1 {
+		t.Fatalf("a rehearsing deploy refused the cancel: %d %v", n, err)
+	}
+	d := <-done
+	s, _ := w.st.Q.GetService(ctx, w.svc)
+	if d.State != "superseded" || d.Cause != "Canceled." || w.step(t, id, "rehearse").State != "canceled" || s.CurrentDeployID.String != first.ID {
+		t.Fatalf("deploy %s %q step %+v", d.State, d.Cause, w.step(t, id, "rehearse"))
+	}
+	for _, n := range []string{proto.CmdSnapshot, proto.CmdRelease, proto.CmdStart} {
+		if slices.Contains(w.gw.names(), n) {
+			t.Fatalf("sent %v after a cancel", w.gw.names())
+		}
 	}
 }

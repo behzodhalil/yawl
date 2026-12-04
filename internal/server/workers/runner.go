@@ -171,7 +171,7 @@ func (r *Runner) Run(ctx context.Context, deployID string) error {
 		if j.done[step] {
 			continue
 		}
-		cancelable := step == deploy.StepBuild || step == deploy.StepPull
+		cancelable := step == deploy.StepBuild || step == deploy.StepPull || step == deploy.StepRehearse
 		if cancelable && r.cancelAsked(ctx, deployID) {
 			return r.cancel(ctx, deployID, step)
 		}

@@ -66,7 +66,7 @@ func (q *Queries) AdvanceDeploy(ctx context.Context, arg AdvanceDeployParams) (i
 }
 
 const cancelDeploy = `-- name: CancelDeploy :execrows
-UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling')
+UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing')
 `
 
 type CancelDeployParams struct {
@@ -632,7 +632,7 @@ func (q *Queries) QueuedNoCache(ctx context.Context, serviceID string) (int64, e
 }
 
 const requestCancel = `-- name: RequestCancel :execrows
-UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling')
+UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing')
 `
 
 type RequestCancelParams struct {

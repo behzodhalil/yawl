@@ -43,7 +43,7 @@ export function Deploy({ id }: { project: string; env: string; service: string; 
   const note = lost && <Callout tone="warn">Lost the live connection. Reconnecting…</Callout>;
   if (!d) return <>{note}<p className="text-kumo-subtle">Waiting for the deploy…</p></>;
   const [word, tone] = deployWord(d.state, d.live, d.auto_rolled_back, d.cause);
-  const cancelable = ["queued", "building", "pulling"].includes(d.state);
+  const cancelable = ["queued", "building", "pulling", "rehearsing"].includes(d.state);
   const failed = d.steps.find((s) => s.state === "failed");
   const why = failed || (TERMINAL.has(d.state) && d.cause);
   return (

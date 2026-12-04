@@ -79,7 +79,11 @@ func (r *Runner) rehearse(ctx context.Context, j *job) (proto.Result, error) {
 	}
 	var dbs []proto.RehearseDB
 	var from []rehearsedBackup
+	drillsOn := app.DrillsOn(ctx, r.St.Q)
 	for _, l := range j.linked {
+		if !drillsOn || l.Drill != 1 {
+			return skippedRehearsal("restore drills are off for " + l.Name + ", and a rehearsal restores what a drill would."), nil
+		}
 		b, err := r.St.Q.LatestDrillableBackup(ctx, l.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return skippedRehearsal(l.Name + " has no backup this server can restore yet; rehearsals start after its next nightly backup."), nil
@@ -115,6 +119,9 @@ func (r *Runner) rehearse(ctx context.Context, j *job) (proto.Result, error) {
 	}
 	res, err := r.send(ctx, j, string(deploy.StepRehearse), proto.CmdRehearse, proto.RehearseArgs{Release: release, Storage: storage, Databases: dbs},
 		release.Timeout+rehearsalRestoreLimit+rehearsalSendMargin)
+	if err != nil && ctx.Err() == nil {
+		return skippedRehearsal("the agent did not answer: " + err.Error()), nil
+	}
 	if err != nil || !res.OK {
 		if err == nil && res.Cause == "unknown command "+proto.CmdRehearse {
 			return skippedRehearsal("the agent on " + r.serverName(ctx, j) + " cannot rehearse yet; it can once it follows the panel's update."), nil
@@ -189,7 +196,7 @@ func rehearsalReport(from []rehearsedBackup, data proto.RehearseData, replayed [
 		lines = append(lines, "Rehearsed on copies of "+strings.Join(each, " and ")+".")
 	}
 	lines = append(lines, fmt.Sprintf("Restore %s, release %s.", secs(data.RestoreMs), secs(data.ReleaseMs)))
-	if len(data.Locks) == 0 {
+	if len(data.Locks) == 0 && data.Unmeasured == "" {
 		lines = append(lines, "No table was locked against reads or writes.")
 	}
 	width := 0
