@@ -274,7 +274,8 @@ func TestRehearseSkipsWithoutStoppingTheDeploy(t *testing.T) {
 				return "", 1, "pg_restore: error: unsupported version (1.16) in file header", nil
 			}
 		}, "the backup of acme-db did not restore: "},
-		"none": {func(_ *testing.T, r *rehearsal) { r.args.Databases = nil }, "nothing to rehearse"},
+		"none":      {func(_ *testing.T, r *rehearsal) { r.args.Databases = nil }, "nothing to rehearse"},
+		"variables": {func(_ *testing.T, r *rehearsal) { r.args.Release.Vars[1].Box = "sealed elsewhere" }, "Cannot open GREETING"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := rehearseSetup(t)

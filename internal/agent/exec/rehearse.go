@@ -104,11 +104,11 @@ func (d *Dispatcher) rehearse(ctx context.Context, a proto.RehearseArgs) proto.R
 		return rehearsalSkipped(fmt.Sprintf("disk: %d MB free, the copies need about %d MB", free>>20, need>>20))
 	}
 	if cause := checkCPU(rel.Service, rel.CPUCores, goruntime.NumCPU()); cause != "" {
-		return proto.Result{Cause: cause}
+		return rehearsalSkipped(cause)
 	}
 	env, cause := d.env(rel.Vars)
 	if cause != "" {
-		return proto.Result{Cause: cause}
+		return rehearsalSkipped(cause)
 	}
 	copies := make([]scratch, len(a.Databases))
 	for i, db := range a.Databases {
@@ -202,7 +202,7 @@ func (d *Dispatcher) rehearse(ctx context.Context, a proto.RehearseArgs) proto.R
 	exit, stderr, err := d.rt.RunOnce(releasing, runtime.ContainerSpec{Name: network + "-release", Image: rel.Image, Network: network, Env: env, Cmd: rel.Cmd,
 		Mounts: mounts, CPU: rel.CPUCores, Memory: rel.MemoryBytes, Labels: labels}, nil, out)
 	releaseMs := time.Since(began).Milliseconds()
-	timedOut := errors.Is(releasing.Err(), context.DeadlineExceeded) && run.Err() == nil
+	timedOut := errors.Is(err, context.DeadlineExceeded) && run.Err() == nil
 	stopPolling()
 	polls.Wait()
 	output := strings.TrimRight(out.String(), "\n")

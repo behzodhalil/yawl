@@ -109,7 +109,7 @@ func (r *Runner) rehearse(ctx context.Context, j *job) (proto.Result, error) {
 	}
 	release, err := r.releaseArgs(ctx, j)
 	if c, ok := err.(errCause); ok {
-		return proto.Result{Cause: string(c)}, nil
+		return skippedRehearsal(string(c)), nil
 	} else if err != nil {
 		return proto.Result{}, err
 	}
