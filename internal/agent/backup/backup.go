@@ -43,10 +43,6 @@ func VolumeDumpSpec(volume string) runtime.ContainerSpec {
 		Cmd: []string{"tar", "-C", "/data", "-cf", "-", "."}, Labels: map[string]string{"yawl.backup": "1"}}
 }
 
-func DumpVolume(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
-	return dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, nil, extra...)
-}
-
 func DumpVolumeCounted(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, *TarCount, error) {
 	c := countTar()
 	size, sum, err := dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, c, extra...)

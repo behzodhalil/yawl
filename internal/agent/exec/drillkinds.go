@@ -12,11 +12,14 @@ const (
 
 const drillPrelude = `set -e
 log=/tmp/yawl-drill.log
+up_within_seconds=120
 up() {
 	p=$1
 	shift
+	end=$(($(date +%s) + up_within_seconds))
 	until "$@" >/dev/null 2>&1 </dev/null; do
 		kill -0 "$p" 2>/dev/null || { cat "$log" >&2; exit 1; }
+		[ "$(date +%s)" -lt "$end" ] || { cat "$log" >&2; echo "the scratch server was not up after $up_within_seconds s" >&2; exit 1; }
 		sleep 1
 	done
 }
@@ -99,11 +102,11 @@ up $! pong
 valkey-cli -s /tmp/yawl-drill.sock info keyspace | awk -F'[:=,]' '/^db[0-9]+:/ {n += $3} END {printf "{\"keys\":%.0f}\n", n}'
 `
 
-const valkeyBaselineScript = `valkey-cli -h "$1" -a "$2" --no-auth-warning info | awk -F'[:=,]' '/^used_memory:/ {m = $2 + 0} /^db[0-9]+:/ {n += $3} ` +
+const valkeyBaselineScript = `valkey-cli -h "$1" info | awk -F'[:=,]' '/^used_memory:/ {m = $2 + 0} /^db[0-9]+:/ {n += $3} ` +
 	`END {if (!m) exit 1; printf "{\"size\":0,\"tables\":{\"keys\":%.0f},\"used_memory\":%.0f}\n", n, m}'`
 
 func valkeyBaseline(image, network, host, pw string) runtime.ContainerSpec {
-	return runtime.ContainerSpec{Image: image, Network: network, Cmd: []string{"sh", "-c", valkeyBaselineScript, "sh", host, pw}}
+	return clientSpec(engines["valkey"], image, network, host, pw, []string{"sh", "-c", valkeyBaselineScript, "sh", host})
 }
 
 const volumeDrillScript = "mkdir -p /drill && tar -C /drill -xf -"

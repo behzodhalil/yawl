@@ -56,20 +56,23 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 		}
 		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
 	} else {
-		resume, cause := d.pauseRewrites(ctx, image, network, a.Name, string(pw))
-		if cause != "" {
-			return proto.Result{Cause: cause}
-		}
 		var extra []age.Recipient
 		if a.Drill {
 			extra, drillKey, stats = d.drillExtras(ctx, valkeyBaseline(image, network, a.Name, string(pw)), a.Name)
 		}
+		resume, cause := d.pauseRewrites(ctx, image, network, a.Name, string(pw))
+		if cause != "" {
+			return proto.Result{Cause: cause}
+		}
 		var count *backup.TarCount
 		size, sum, count, err = backup.DumpVolumeCounted(ctx, d.rt, volume, rec, target(a.Storage), a.Key, extra...)
-		if stats != nil && count != nil {
-			stats.SizeBytes = count.Bytes
-		}
 		resume()
+		if stats != nil {
+			stats.SizeBytes = size
+			if count != nil {
+				stats.SizeBytes = count.Bytes
+			}
+		}
 	}
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
@@ -105,8 +108,7 @@ func (d *Dispatcher) deleteBackups(ctx context.Context, a proto.DeleteBackupsArg
 func (d *Dispatcher) pauseRewrites(ctx context.Context, image, network, host, pw string) (resume func(), cause string) {
 	cli := func(args ...string) (string, string) {
 		var out bytes.Buffer
-		spec := runtime.ContainerSpec{Image: image, Network: network,
-			Cmd: append([]string{"valkey-cli", "-h", host, "-a", pw, "--no-auth-warning"}, args...)}
+		spec := clientSpec(engines["valkey"], image, network, host, pw, append([]string{"valkey-cli", "-h", host}, args...))
 		exit, stderr, err := d.rt.RunOnce(context.WithoutCancel(ctx), spec, nil, &out)
 		if err != nil {
 			return "", err.Error()

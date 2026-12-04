@@ -221,6 +221,7 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey}
 	if base != nil {
 		args.DBSizeBytes = base.SizeBytes
+		args.UsedMemoryBytes = base.UsedMemory
 	}
 	cmd, err := proto.NewCommand("drill:"+r.ID, proto.CmdDrill, args)
 	if err != nil {

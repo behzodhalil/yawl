@@ -754,3 +754,26 @@ func TestDrillMissedPerTarget(t *testing.T) {
 		t.Fatalf("%d opens after a second tick", n)
 	}
 }
+
+func TestValkeyDrillCarriesUsedMemory(t *testing.T) {
+	d, st, gw, _ := drillWorld(t)
+	ctx := context.Background()
+	_, err := st.Q.UpsertService(ctx, db.UpsertServiceParams{ID: "svc_vk", EnvironmentID: "env_1", Name: "acme-vk", Kind: "valkey", Version: 8, BackupAt: "03:00", CreatedAt: 1, UpdatedAt: 1})
+	must(t, err)
+	drillableBackup(t, st, "svc_vk", "bak_vk", 1)
+	exec(t, st, `UPDATE backups SET stats_json = '{"size":15,"tables":{"keys":100},"used_memory":5000000}' WHERE id = 'bak_vk'`)
+	gw.data = proto.DrillData{RestoreMs: 10, Rows: map[string]int64{"keys": 100}}
+	queueDrill(t, st, "drl_vk", "svc_vk", "bak_vk", "srv_1")
+	tick(t, d)
+	if len(gw.sent) != 1 {
+		t.Fatalf("sent %v", gw.names())
+	}
+	var a proto.DrillArgs
+	must(t, json.Unmarshal(gw.sent[0].Args, &a))
+	if a.Kind != "valkey" || a.UsedMemoryBytes != 5000000 || a.DBSizeBytes != 15 {
+		t.Fatalf("args %+v", a)
+	}
+	if r := drillRow(t, st, "drl_vk"); r.State != "ok" {
+		t.Fatalf("row %+v", r)
+	}
+}

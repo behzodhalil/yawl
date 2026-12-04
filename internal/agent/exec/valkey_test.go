@@ -49,8 +49,20 @@ func TestEnsureValkeyFake(t *testing.T) {
 		t.Fatalf("spec %+v", s)
 	}
 	probe := rt.Ran[len(rt.Ran)-1].Spec
-	if probe.Image != "valkey/valkey:8" || strings.Join(probe.Cmd, " ") != "valkey-cli -h cache -a "+string(pw)+" --no-auth-warning ping" {
+	if probe.Image != "valkey/valkey:8" || strings.Join(probe.Cmd, " ") != "valkey-cli -h cache ping" || !slices.Equal(probe.Env, []string{"REDISCLI_AUTH=" + string(pw)}) {
 		t.Fatalf("probe %+v", probe)
+	}
+}
+
+func passwordOffArgv(t *testing.T, ran []runtime.Run, pw string) {
+	t.Helper()
+	for _, r := range ran {
+		if strings.Contains(strings.Join(r.Spec.Cmd, " "), pw) {
+			t.Fatalf("password on argv: %v", r.Spec.Cmd)
+		}
+		if r.Spec.Cmd[0] != "tar" && !slices.Contains(r.Spec.Env, "REDISCLI_AUTH="+pw) {
+			t.Fatalf("no REDISCLI_AUTH: %+v", r.Spec)
+		}
 	}
 }
 
@@ -235,8 +247,37 @@ func TestBackupValkeyWithDrill(t *testing.T) {
 	for _, r := range rt.Ran {
 		order = append(order, r.Spec.Cmd[0])
 	}
-	if b, dump := slices.Index(order, "sh"), slices.Index(order, "tar"); b < 0 || dump < b {
-		t.Fatalf("baseline after the dump: %v", order)
+	if b, pause, dump := slices.Index(order, "sh"), slices.Index(order, "valkey-cli"), slices.Index(order, "tar"); b < 0 || pause < b || dump < pause {
+		t.Fatalf("want baseline, pause, dump: %v", order)
+	}
+	passwordOffArgv(t, rt.Ran, "pw-123456")
+}
+
+func TestBackupValkeyUncountedTarKeepsSize(t *testing.T) {
+	rt := &runtime.Fake{OnRun: func(s runtime.ContainerSpec, _ []byte) (string, int, string, error) {
+		joined := strings.Join(s.Cmd, " ")
+		switch {
+		case strings.Contains(joined, "used_memory"):
+			return `{"size":0,"tables":{"keys":100},"used_memory":5000000}`, 0, "", nil
+		case slices.Contains(s.Cmd, "INFO"):
+			return "aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n", 0, "", nil
+		case s.Cmd[0] == "tar":
+			return strings.Repeat("not a tar ", 100), 0, "", nil
+		}
+		return "", 0, "", nil
+	}}
+	kr, sealTo := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	pub, _, _ := seal.GenerateKey()
+	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: "valkey", Project: "acme", Env: "production", Name: "cache", Version: 8,
+		Password: sealTo("pw-123456"), Key: "k", RecoveryPubkey: pub.String(), Drill: true,
+		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+	var data proto.BackupData
+	json.Unmarshal(res.Data, &data)
+	if !res.OK || data.Stats == nil || data.Size < 1000 || data.Stats.SizeBytes != data.Size {
+		t.Fatalf("%+v %+v", res, data.Stats)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,4 +162,33 @@ func TestRunOnceTimeoutStopsCopy(t *testing.T) {
 		t.Fatal("a run past its deadline returned no error")
 	}
 	time.Sleep(500 * time.Millisecond)
+}
+
+type endlessInput struct {
+	reading, reads atomic.Int64
+}
+
+func (e *endlessInput) Read(p []byte) (int, error) {
+	e.reading.Add(1)
+	defer e.reading.Add(-1)
+	e.reads.Add(1)
+	time.Sleep(time.Second)
+	return copy(p, bytes.Repeat([]byte("x"), min(len(p), 64))), nil
+}
+
+func TestRunOnceStopsReadingStdinBeforeItReturns(t *testing.T) {
+	rt, err := NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &endlessInput{}
+	exit, stderr, err := rt.RunOnce(context.Background(), ContainerSpec{Image: "alpine:3", Cmd: []string{"true"}}, in, nil)
+	if err != nil || exit != 0 {
+		t.Fatalf("exit %d %s %v", exit, stderr, err)
+	}
+	busy, reads := in.reading.Load(), in.reads.Load()
+	time.Sleep(1500 * time.Millisecond)
+	if busy != 0 || in.reads.Load() != reads {
+		t.Fatalf("stdin still read after RunOnce returned: %d in flight, %d then %d reads", busy, reads, in.reads.Load())
+	}
 }

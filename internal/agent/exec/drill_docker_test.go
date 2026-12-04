@@ -217,13 +217,30 @@ a.notes.insertMany([{n: 1}, {n: 2}, {n: 3}]);
 a.sessions.createIndex({at: 1}, {expireAfterSeconds: 3600});
 a.sessions.insertMany([{at: new Date()}, {at: new Date()}]);
 a.createView("recent", "notes", []);
+db.adminCommand({setParameter: 1, ttlMonitorEnabled: false});
+a.expired.createIndex({at: 1}, {expireAfterSeconds: 1});
+a.expired.insertMany([{at: new Date(0)}, {at: new Date(Date.now() - 86400000)}]);
 db.getSiblingDB("shop").createCollection("empty");`)...)
 	base, dump := l.baselineAndDump()
 	if base.Tables["app.notes"] != 3 || base.SizeBytes <= 0 {
 		t.Fatalf("baseline %+v", base)
 	}
 	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "mongodb", Version: 8, DBSizeBytes: base.SizeBytes}, dump)
-	wantRows(t, "mongodb", res, data, base, map[string]int64{"app.notes": 3, "app.sessions": 2, "shop.empty": 0})
+	wantRows(t, "mongodb", res, data, base, map[string]int64{"app.notes": 3, "app.sessions": 2, "app.expired": 2, "shop.empty": 0})
+}
+
+func TestDrillScratchServerWaitIsBounded(t *testing.T) {
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := drillPrelude + "up_within_seconds=2\necho booting >\"$log\"\nsleep 60 &\nup $! false\necho reached\n"
+	var out bytes.Buffer
+	start := time.Now()
+	exit, stderr, err := rt.RunOnce(context.Background(), runtime.ContainerSpec{Image: volumeDrillImage, Cmd: []string{"sh", "-c", script}}, nil, &out)
+	if err != nil || exit != 1 || out.String() != "" || !strings.Contains(stderr, "booting") || !strings.Contains(stderr, "not up after 2 s") || time.Since(start) > 30*time.Second {
+		t.Fatalf("exit %d out %q stderr %q err %v after %v", exit, out.String(), stderr, err, time.Since(start))
+	}
 }
 
 func TestDrillRestoresRealClickHouse(t *testing.T) {
