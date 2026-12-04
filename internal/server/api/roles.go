@@ -155,6 +155,7 @@ var outsideAuth = map[string]bool{
 	"POST /api/invites/accept":        true,
 	"POST /api/password-reset":        true,
 	"GET /api/session":                true,
+	"GET /api/health":                 true,
 	"GET /api/session/sso":            true,
 	"GET /api/cli-login/{code}":       true,
 	"POST /api/session/code":          true,

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/server/workers"
 	"github.com/behzodhalil/yawl/internal/update"
 )
@@ -53,7 +54,7 @@ func updateAPI(t *testing.T, version string, rel *httptest.Server, key ed25519.P
 	exe := filepath.Join(t.TempDir(), "yawl")
 	os.WriteFile(exe, []byte("server "+version), 0o755)
 	restarts := 0
-	srv := httptest.NewServer(New(Deps{App: a, Version: version, Exe: exe, Restart: func() { restarts++ },
+	srv := httptest.NewServer(New(Deps{App: a, Version: version, Exe: exe, Data: filepath.Dir(exe), Restart: func() { restarts++ },
 		Updater: func() (update.Updater, error) {
 			return update.Updater{Base: rel.URL, Latest: rel.URL + "/latest", Key: key}, nil
 		}}))
@@ -113,7 +114,7 @@ func TestUpdateBacksUpFirst(t *testing.T) {
 		exe := filepath.Join(t.TempDir(), "yawl")
 		os.WriteFile(exe, []byte("server 1.1.0"), 0o755)
 		ran := 0
-		srv := httptest.NewServer(New(Deps{App: a, Version: "1.1.0", Exe: exe, Restart: func() {},
+		srv := httptest.NewServer(New(Deps{App: a, Version: "1.1.0", Exe: exe, Data: filepath.Dir(exe), Restart: func() {},
 			RunSelfBackup: func(context.Context) error { ran++; return c.backup },
 			Updater: func() (update.Updater, error) {
 				return update.Updater{Base: rel.URL, Latest: rel.URL + "/latest", Key: key}, nil
@@ -143,5 +144,29 @@ func TestUpdateLatestNeverGoesBack(t *testing.T) {
 	}
 	if res, b := call(t, srv, tok, "POST", "/api/update", `{"version":"1.0.0"}`); res.StatusCode != 202 {
 		t.Fatalf("named: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestUpdateKeepsPrev(t *testing.T) {
+	rel, key := updateServer(t, "1.2.0", true)
+	srv, tok, exe, _ := updateAPI(t, "1.1.0", rel, key)
+	if res, b := call(t, srv, tok, "POST", "/api/update", `{"version":"1.2.0"}`); res.StatusCode != 202 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "server 1.1.0" {
+		t.Fatalf("%q", b)
+	}
+	p, err := updateguard.ReadPrev(filepath.Dir(exe))
+	if err != nil || p.Version != "1.1.0" {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestHealthWithoutSession(t *testing.T) {
+	rel, key := updateServer(t, "0.1.26", true)
+	srv, _, _, _ := updateAPI(t, "0.1.26", rel, key)
+	res, b := call(t, srv, "", "GET", "/api/health", "")
+	if res.StatusCode != 200 || strings.TrimSpace(string(b)) != `{"version":"0.1.26"}` {
+		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }

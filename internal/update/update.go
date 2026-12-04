@@ -163,6 +163,24 @@ func (u Updater) Fetch(ctx context.Context, version, goos, goarch, dir string) (
 // and the next start reads the new one.
 func Swap(path, exe string) error { return os.Rename(path, exe) }
 
+func SwapKeepingPrev(path, exe string) error {
+	if err := os.Rename(exe, exe+".prev"); err != nil {
+		return err
+	}
+	if err := os.Rename(path, exe); err != nil {
+		os.Rename(exe+".prev", exe)
+		return err
+	}
+	return nil
+}
+
+func SwapBack(exe string) error {
+	if err := os.Rename(exe, exe+".failed"); err != nil {
+		return err
+	}
+	return os.Rename(exe+".prev", exe)
+}
+
 func Older(a, b string) bool {
 	pa, pb := strings.Split(strings.SplitN(a, "-", 2)[0], "."), strings.Split(strings.SplitN(b, "-", 2)[0], ".")
 	for i := 0; i < len(pa) && i < len(pb); i++ {

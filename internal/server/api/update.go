@@ -9,6 +9,7 @@ import (
 	goruntime "runtime"
 	"strings"
 
+	"github.com/behzodhalil/yawl/internal/server/updateguard"
 	"github.com/behzodhalil/yawl/internal/server/workers"
 	"github.com/behzodhalil/yawl/internal/update"
 )
@@ -28,6 +29,10 @@ func (h *handler) updater() (update.Updater, error) {
 		return update.Default("")
 	}
 	return h.d.Updater()
+}
+
+func (h *handler) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]string{"version": h.d.Version})
 }
 
 func (h *handler) updateState(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +98,12 @@ func (h *handler) updateNow(w http.ResponseWriter, r *http.Request) {
 			backup = "taken"
 		}
 	}
-	if err := update.Swap(path, h.d.Exe); err != nil {
+	if err := update.SwapKeepingPrev(path, h.d.Exe); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := updateguard.WritePrev(h.d.Data, updateguard.Prev{Version: h.d.Version}); err != nil {
+		update.SwapBack(h.d.Exe)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

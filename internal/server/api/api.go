@@ -90,6 +90,7 @@ type Deps struct {
 	RunSelfBackup        func(ctx context.Context) error
 	Version              string
 	Exe                  string
+	Data                 string
 	Restart              func()
 	Updater              func() (update.Updater, error)
 	CloudflareBase       string
@@ -177,6 +178,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("PUT /api/account/password", h.changePassword)
 	outer := http.NewServeMux()
 	h.routesSession(outer)
+	outer.HandleFunc("GET /api/health", h.health)
 	outer.HandleFunc("GET /api/session/sso", h.ssoInfo)
 	outer.HandleFunc("GET /auth/sso/start", h.ssoStart)
 	outer.HandleFunc("GET /auth/sso/callback", h.ssoCallback)

@@ -254,7 +254,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	apiH := api.New(api.Deps{App: a, GW: gw, PublicURL: o.publicURL, Vault: v,
 		TelegramBase: setting(ctx, st, "telegram.base_url", notify.TelegramAPI), Tokens: tokens, RunSelfBackup: self.Run, Terms: gatewayTerms{gw},
 		ImportDir: filepath.Join(o.data, "imports"), Managed: o.managed, InstallURL: o.installURL, Releases: o.releaseBase, TrustedProxy: cellGateway,
-		Version: o.version, Exe: exe, Restart: func() { time.AfterFunc(time.Second, stop) },
+		Version: o.version, Exe: exe, Data: o.data, Restart: func() { time.AfterFunc(time.Second, stop) },
 		Updater: func() (update.Updater, error) { return update.Default(o.releaseBase) }})
 	mux.Handle("/api/", apiH)
 	mux.Handle("/auth/sso/", apiH)

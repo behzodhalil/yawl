@@ -242,3 +242,57 @@ func TestOlder(t *testing.T) {
 		}
 	}
 }
+
+func swapFixture(t *testing.T) (dir, exe, nw string) {
+	dir = t.TempDir()
+	exe = filepath.Join(dir, "yawl")
+	nw = filepath.Join(dir, ".yawl-new-1")
+	os.WriteFile(exe, []byte("A"), 0o755)
+	return
+}
+
+func TestSwapKeepingPrev(t *testing.T) {
+	_, exe, nw := swapFixture(t)
+	os.WriteFile(nw, []byte("B"), 0o755)
+	if err := SwapKeepingPrev(nw, exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "B" {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestSwapKeepingPrevRestoresOnFailure(t *testing.T) {
+	dir, exe, _ := swapFixture(t)
+	if err := SwapKeepingPrev(filepath.Join(dir, "missing"), exe); err == nil {
+		t.Fatal("want an error")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("prev left behind: %v", err)
+	}
+}
+
+func TestSwapBack(t *testing.T) {
+	_, exe, _ := swapFixture(t)
+	os.WriteFile(exe, []byte("B"), 0o755)
+	os.WriteFile(exe+".prev", []byte("A"), 0o755)
+	os.WriteFile(exe+".failed", []byte("older"), 0o755)
+	if err := SwapBack(exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "A" {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(exe + ".failed"); string(b) != "B" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatalf("prev left behind: %v", err)
+	}
+}
