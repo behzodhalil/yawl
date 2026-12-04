@@ -124,7 +124,8 @@ func (j *job) opts() deploy.Opts {
 	rollback := j.d.Rollback == 1
 	release := len(j.release) > 0 && !rollback
 	return deploy.Opts{Restore: j.d.RestoreFrom != "", Import: j.d.ImportID != "", Release: release, Snapshot: release && len(j.linked) > 0, Rollback: rollback, Pull: j.svc.Image != "",
-		Volumes: len(j.volumes()) > 0 && (j.kind == spec.KindWeb || j.kind == spec.KindWorker)}
+		Volumes: len(j.volumes()) > 0 && (j.kind == spec.KindWeb || j.kind == spec.KindWorker),
+		Preview: j.svc.PreviewOf != "", Postgres: len(j.linked) > 0, RehearseOff: j.svc.Rehearse == 0, Rehearse: j.d.Rehearse == 1}
 }
 
 func (j *job) volumes() []proto.Volume {
@@ -476,21 +477,16 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 			a.Path = imp.Ref
 		}
 		name, args, timeout = proto.CmdImport, a, 12*time.Hour
+	case deploy.StepRehearse:
+		return r.rehearse(ctx, j)
 	case deploy.StepRelease:
-		vars, err := r.vars(ctx, j)
+		ra, err := r.releaseArgs(ctx, j)
 		if c, ok := err.(errCause); ok {
 			return proto.Result{Cause: string(c)}, nil
 		} else if err != nil {
 			return proto.Result{}, err
 		}
-		rt := time.Duration(j.svc.ReleaseTimeoutMs) * time.Millisecond
-		name, timeout = proto.CmdRelease, rt+time.Minute
-		nets, err := RefNetworks(ctx, r.St.Q, j.svc.EnvironmentID, j.svc.ID)
-		if err != nil {
-			return proto.Result{}, err
-		}
-		args = proto.ReleaseArgs{CPUCores: j.svc.Cpu, MemoryBytes: j.svc.Memory, Project: j.svc.Project, Env: j.svc.Env, Service: j.svc.Name, Image: j.d.Image, Kind: j.svc.Kind, Deploy: j.d.ID,
-			Port: int(j.svc.Port), Cmd: j.release, Vars: vars, Timeout: rt, Volumes: j.volumes(), Networks: nets}
+		name, timeout, args = proto.CmdRelease, ra.Timeout+time.Minute, ra
 	case deploy.StepSchedule:
 		vars, err := r.vars(ctx, j)
 		if c, ok := err.(errCause); ok {
@@ -673,6 +669,10 @@ func (r *Runner) record(ctx context.Context, j *job, step deploy.Step, res proto
 					return err
 				}
 			} else if _, err := q.DeleteEnvVar(ctx, db.DeleteEnvVarParams{EnvironmentID: j.svc.EnvironmentID, ServiceID: j.svc.ID, Key: "OUTSIDE_URL"}); err != nil {
+				return err
+			}
+		case deploy.StepRehearse:
+			if err := rehearsalWarnings(ctx, q, now, j, res); err != nil {
 				return err
 			}
 		case deploy.StepSnapshot:
