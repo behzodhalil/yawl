@@ -203,7 +203,7 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 	case "queued", "running":
 		return nil
 	case "failed":
-		return d.finish(ctx, r, svc, "failed", "the backup it waited for failed: "+bak.Cause, 0, nil)
+		return d.finish(ctx, r, svc, "skipped", "the backup it waited for failed: "+bak.Cause, 0, nil)
 	}
 	if bak.DrillKey == "" {
 		return d.finish(ctx, r, svc, "skipped", "this backup has no drill key (made before restore drills, or by an older agent on "+d.serverName(ctx, svc)+")", 0, nil)

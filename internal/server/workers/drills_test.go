@@ -464,8 +464,11 @@ func TestRunWaitsForItsBackup(t *testing.T) {
 	st.DB.Exec(`UPDATE backups SET state = 'failed', cause = 'pg_dump: connection refused', drill_key = '' WHERE id = 'bak_2'`)
 	queueDrill(t, st, "drl_2", "svc_db", "bak_2", "srv_1")
 	d.Tick(ctx)
-	if r := drillRow(t, st, "drl_2"); r.State != "failed" || r.Cause != "the backup it waited for failed: pg_dump: connection refused" {
+	if r := drillRow(t, st, "drl_2"); r.State != "skipped" || r.Cause != "the backup it waited for failed: pg_dump: connection refused" {
 		t.Fatalf("row %+v", r)
+	}
+	if n := events(st, "drill.failed"); n != 0 {
+		t.Fatalf("a failed backup also opened %d drill incidents", n)
 	}
 }
 
