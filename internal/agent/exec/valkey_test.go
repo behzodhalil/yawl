@@ -239,3 +239,34 @@ func TestBackupValkeyWithDrill(t *testing.T) {
 		t.Fatalf("baseline after the dump: %v", order)
 	}
 }
+
+func TestBackupVolumeWithDrill(t *testing.T) {
+	for _, drill := range []bool{true, false} {
+		volume := tarOf(t, map[string]string{"a.txt": "hello", "empty": ""})
+		rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) { return string(volume), 0, "", nil }}
+		kr, _ := keyring(t)
+		d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+		d.Keys = kr
+		d.DrillDir = t.TempDir()
+		pub, _, _ := seal.GenerateKey()
+		res := d.Handle(context.Background(), cmd(t, proto.CmdBackupVolume, proto.BackupVolumeArgs{Project: "acme", Env: "production", Service: "web", Name: "uploads",
+			Key: "k", RecoveryPubkey: pub.String(), Drill: drill,
+			Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+		var data proto.BackupData
+		json.Unmarshal(res.Data, &data)
+		if !res.OK || data.Size == 0 {
+			t.Fatalf("drill %v: %+v", drill, res)
+		}
+		if !drill {
+			if data.DrillKey != "" || data.Stats != nil {
+				t.Fatalf("no drill asked: %+v", data)
+			}
+			continue
+		}
+		id, _ := backup.DrillKey(d.DrillDir)
+		if data.DrillKey != backup.Fingerprint(id.Recipient()) || data.Stats == nil || data.Stats.SizeBytes != 5 ||
+			!maps.Equal(data.Stats.Tables, map[string]int64{"files": 2, "bytes": 5}) {
+			t.Fatalf("%+v %+v", data, data.Stats)
+		}
+	}
+}

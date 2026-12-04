@@ -18,6 +18,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/agent/backup"
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
 	"github.com/behzodhalil/yawl/internal/proto"
+	"github.com/behzodhalil/yawl/internal/seal"
 )
 
 const sourceDumpScript = `set -e
@@ -264,4 +265,52 @@ func TestDrillRestoresRealValkey(t *testing.T) {
 	time.Sleep(time.Until(set.Add(22 * time.Second)))
 	res, data := drillPlain(t, l.d, proto.DrillArgs{Kind: "valkey", Version: 8, UsedMemoryBytes: base.UsedMemory, DBSizeBytes: int64(tarball.Len())}, tarball.Bytes())
 	wantRows(t, "valkey", res, data, base, map[string]int64{"keys": 100})
+}
+
+func TestDrillRestoresRealVolume(t *testing.T) {
+	ctx := context.Background()
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys, _ = keyring(t)
+	d.DrillDir = t.TempDir()
+	project := fmt.Sprintf("t%d", time.Now().UnixNano()%1_000_000)
+	for name, fill := range map[string]string{
+		"uploads": "mkdir -p a/b && printf hello >a/b/one.txt && : >empty && ln a/b/one.txt hard && ln -s a/b/one.txt soft && head -c 100000 /dev/urandom >big.bin",
+		"blank":   "true",
+	} {
+		vol, err := proto.VolumeName(project, "production", "web", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { rt.C.VolumeRemove(ctx, vol, client.VolumeRemoveOptions{Force: true}) })
+		if exit, stderr, err := rt.RunOnce(ctx, runtime.ContainerSpec{Image: "alpine:3", Mounts: []runtime.Mount{{Source: vol, Target: "/data", Volume: true}},
+			Cmd: []string{"sh", "-c", "cd /data && " + fill}}, nil, nil); err != nil || exit != 0 {
+			t.Fatalf("%s: fill exit %d %s %v", name, exit, stderr, err)
+		}
+		pub, _, _ := seal.GenerateKey()
+		res := d.Handle(ctx, cmd(t, proto.CmdBackupVolume, proto.BackupVolumeArgs{Project: project, Env: "production", Service: "web", Name: name,
+			Key: "k", RecoveryPubkey: pub.String(), Drill: true,
+			Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+		var bak proto.BackupData
+		json.Unmarshal(res.Data, &bak)
+		if !res.OK || bak.Stats == nil {
+			t.Fatalf("%s: backup %+v %+v", name, res, bak)
+		}
+		var tarball bytes.Buffer
+		if exit, stderr, err := rt.RunOnce(ctx, backup.VolumeDumpSpec(vol), nil, &tarball); err != nil || exit != 0 {
+			t.Fatalf("%s: tar exit %d %s %v", name, exit, stderr, err)
+		}
+		dres, data := drillPlain(t, d, proto.DrillArgs{Kind: "web", Volume: name, DBSizeBytes: bak.Stats.SizeBytes}, tarball.Bytes())
+		want := map[string]int64{"files": 0, "bytes": 0}
+		if name == "uploads" {
+			want = map[string]int64{"files": 3, "bytes": 100005}
+		}
+		if !maps.Equal(bak.Stats.Tables, want) {
+			t.Fatalf("%s: backup counted %v, want %v", name, bak.Stats.Tables, want)
+		}
+		wantRows(t, name, dres, data, bak.Stats, want)
+	}
 }

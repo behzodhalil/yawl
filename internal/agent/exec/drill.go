@@ -68,12 +68,20 @@ var (
 )
 
 func (d *Dispatcher) drillExtras(ctx context.Context, baseline runtime.ContainerSpec, host string) ([]age.Recipient, string, *proto.DBStats) {
+	extra, fingerprint := d.drillRecipient()
+	if extra == nil {
+		return nil, "", nil
+	}
+	return extra, fingerprint, d.baseline(ctx, baseline, host)
+}
+
+func (d *Dispatcher) drillRecipient() ([]age.Recipient, string) {
 	id, err := backup.DrillKey(d.DrillDir)
 	if err != nil {
 		slog.Warn("drill key", "dir", d.DrillDir, "err", err)
-		return nil, "", nil
+		return nil, ""
 	}
-	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient()), d.baseline(ctx, baseline, host)
+	return []age.Recipient{id.Recipient()}, backup.Fingerprint(id.Recipient())
 }
 
 func postgresBaseline(db backup.DB) runtime.ContainerSpec {
