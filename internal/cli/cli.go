@@ -446,6 +446,11 @@ func follow(ctx context.Context, c *client, id string) error {
 						}
 					}
 				}
+				if s.Step == "rehearse" && s.State == "ok" {
+					for _, l := range strings.Split(s.Output, "\n") {
+						fmt.Fprintf(stdout, "  %s\n", l)
+					}
+				}
 			}
 		}
 	}
