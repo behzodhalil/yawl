@@ -6,6 +6,7 @@ import type { Volume } from "../../types";
 import { Button, LayerCard, Table, SensitiveInput, linkVariants, Radio } from "@cloudflare/kumo";
 import { Callout, Field, Link, Loading, Modal, StatusBadge, errText, useBusy, useLiveLoad, useLoad, Input } from "../../ui";
 import { REF_KEY } from "./DbInfo";
+import { Drill } from "./Drill";
 import { ImportDump } from "./Import";
 
 type Backup = { id: string; state: string; size?: number; cause?: string; created_at: number; finished_at?: number; volume?: string;
@@ -137,6 +138,7 @@ export function Backups({ project, env, service }: { project: string; env: strin
           <Link className={linkVariants({ variant: "inline" })} to={`/p/${project}/${env}/s/${done.into}/deploys/${done.deploy}`}>Follow the restore</Link>
         </Callout>
       )}
+      <Drill project={project} env={env} service={service} />
       {!list.data ? <Loading what={list} /> : list.data.length === 0 ? <p className="text-kumo-subtle">No backups yet.</p> : (
         <BackupRows rows={list.data} onRestore={(b) => (setRestoring(b), setInto(`${service}-restored`), setSource(""))} />
       )}

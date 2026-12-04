@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { fakeApi, fail } from "../../test-api";
+import { Drill } from "./Drill";
+
+process.env.TZ = "Asia/Tashkent";
+
+const D = "/api/services/acme/production/acme-db";
+const ok = { id: "drl_1", backup_id: "bak_1", state: "ok", restore_ms: 83_000, tables: 12, created_at: Date.now() - 3_600_000, finished_at: Date.now() - 3_000_000 };
+const status = { supported: true, enabled: true, panel_enabled: true, last_ok: ok, drills: [ok], rpo_ms: 3_600_000, rto_ms: 83_000 };
+const admin = { "GET /api/me": { email: "a@acme.uz", role: "admin" } };
+
+const show = () => render(<Drill project="acme" env="production" service="acme-db" />);
+
+describe("Drill", () => {
+  it("says when the last restore was verified and how long it took", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: status });
+    show();
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 12 tables")).toBeTruthy();
+    expect(screen.getByText("Restore time (measured): 1m 23s").getAttribute("title")).toBe("download, decrypt and restore; not counting a new server or the app's redeploy");
+    expect(screen.getByText("Data at risk now: 1 h 0 min")).toBeTruthy();
+  });
+
+  it("gives the reason when nothing has been verified yet", async () => {
+    const failed = { id: "drl_2", backup_id: "bak_1", state: "failed", cause: "not enough disk", created_at: Date.now() };
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: null, drills: [failed], rpo_ms: 0, rto_ms: 0 } });
+    show();
+    expect(await screen.findByText("No verified restore yet.", { exact: false })).toBeTruthy();
+    expect(screen.getAllByText("not enough disk").length).toBeGreaterThan(0);
+    expect(screen.getByText("Failed")).toBeTruthy();
+  });
+
+  it("says when it runs next if there is no drill at all", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: null, drills: [], rpo_ms: 0, rto_ms: 0 } });
+    show();
+    expect(await screen.findByText(/It runs about an hour after the next backup\./)).toBeTruthy();
+  });
+
+  it("starts a drill now", async () => {
+    const calls = fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`POST ${D}/drills`]: { id: "drl_3" } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Run drill now" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === `${D}/drills`)).toBe(true));
+  });
+
+  it("switches the database off", async () => {
+    const calls = fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`PUT ${D}/drill`]: null });
+    show();
+    fireEvent.click(await screen.findByRole("switch", { name: "Nightly restore drill" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ enabled: false }));
+  });
+
+  it("hides the switch from anyone but an admin", async () => {
+    fakeApi({ "GET /api/me": { email: "d@acme.uz", role: "developer" }, [`GET ${D}/drills`]: status });
+    show();
+    await screen.findByText("Run drill now");
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("explains an off database and offers no run button", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, enabled: false } });
+    show();
+    expect(await screen.findByText("Restore drill off for this database.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run drill now" })).toBeNull();
+  });
+
+  it("links to the storage settings when the panel has drills off", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, panel_enabled: false } });
+    show();
+    const link = await screen.findByRole("link", { name: "Turn them on" });
+    expect(link.parentElement!.textContent).toBe("Restore drills are off for this panel. Turn them on");
+    expect(screen.queryByRole("button", { name: "Run drill now" })).toBeNull();
+  });
+
+  it("lists the history with state and cause", async () => {
+    const failed = { id: "drl_2", backup_id: "bak_0", state: "failed", cause: "dump is corrupt", created_at: Date.now() - 86_400_000 };
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, drills: [ok, failed] } });
+    show();
+    expect(await screen.findByText("dump is corrupt")).toBeTruthy();
+    expect(screen.getByText("Failed")).toBeTruthy();
+    expect(screen.getByText("Ok")).toBeTruthy();
+  });
+
+  it("says a kind without drills has none", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, supported: false } });
+    show();
+    expect(await screen.findByText("No restore drill for this kind yet.")).toBeTruthy();
+  });
+
+  it("shows the refusal when starting fails", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`POST ${D}/drills`]: fail(400, "restore drills are off") });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Run drill now" }));
+    expect(await screen.findByText("restore drills are off")).toBeTruthy();
+  });
+});

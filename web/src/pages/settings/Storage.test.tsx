@@ -88,3 +88,19 @@ describe("Storage test connection", () => {
     expect(screen.getByText("Tests the saved settings.")).toBeTruthy();
   });
 });
+
+describe("Storage restore drill", () => {
+  it("switches the nightly restore drill off for the panel", async () => {
+    const calls = fakeApi({ "GET /api/settings/storage": set, "GET /api/settings/drill": { enabled: true }, "GET /api/me": { role: "admin" }, "PUT /api/settings/drill": null });
+    render(<Toasty toastManager={toasts}><Storage /></Toasty>);
+    fireEvent.click(await screen.findByRole("switch", { name: "Nightly restore drill" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT" && c.url === "/api/settings/drill")?.body).toEqual({ enabled: false }));
+  });
+
+  it("does not offer the switch to a developer", async () => {
+    fakeApi({ "GET /api/settings/storage": set, "GET /api/settings/drill": { enabled: true }, "GET /api/me": { role: "developer" } });
+    render(<Toasty toastManager={toasts}><Storage /></Toasty>);
+    await screen.findByLabelText("Secret key");
+    expect(screen.queryByRole("switch", { name: "Nightly restore drill" })).toBeNull();
+  });
+});

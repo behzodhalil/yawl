@@ -13,6 +13,13 @@ const view = { form: { name: "acme-db", kind: "postgres", repo: "", branch: "", 
 describe("DbInfo", () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("shows the measured restore time and the data at risk", async () => {
+    fakeApi({ [`GET ${D}`]: view, [`GET ${D}/drills`]: { supported: true, enabled: true, panel_enabled: true, last_ok: null, drills: [], rpo_ms: 7_200_000, rto_ms: 95_000 } });
+    render(<DbInfo project="acme" env="production" service="acme-db" />);
+    expect(await screen.findByText("Restore time (measured): 1m 35s")).toBeTruthy();
+    expect(screen.getByText("Data at risk now: 2 h 0 min")).toBeTruthy();
+  });
+
   it("shows a connection URL for 30 seconds and hides it on request", async () => {
     vi.spyOn(seal, "reveal").mockResolvedValue("postgres://u:p@acme-db/acme");
     fakeApi({ [`GET ${D}`]: view });

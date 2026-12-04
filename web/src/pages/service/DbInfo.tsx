@@ -7,6 +7,7 @@ import { Button, ClipboardText, InlineCopyText, Switch, TagInput, linkVariants }
 import { Callout, Field, Link, Loading, errText, useLoad, useUnsaved, Input, Card } from "../../ui";
 import { ago, dateTime, urlParts } from "../../format";
 import { PlanBox } from "../NewService";
+import { DrillFigures, drillsPath, type DrillStatus } from "./Drill";
 import { useFormSave } from "./Settings";
 
 const CIDR = /^[0-9a-fA-F:.]+(\/\d{1,3})?$/;
@@ -31,6 +32,7 @@ export function DbInfo({ project, env, service }: { project: string; env: string
   useEffect(() => () => hideTimers.current.forEach(clearTimeout), []);
   const [pitrFromWarning, setPitrFromWarning] = useState(false);
   const backups = useLoad<{ state: string; created_at: number }[]>(`${svcPath}/backups`);
+  const drills = useLoad<DrillStatus>(drillsPath(project, env, service));
   const save = useFormSave(project, env, () => view.reload());
   const savePitr = useFormSave(project, env, async () => {
     try {
@@ -109,6 +111,7 @@ export function DbInfo({ project, env, service }: { project: string; env: string
           <Pair k="Reference"><InlineCopyText>{`${service}.url`}</InlineCopyText></Pair>
           <Pair k="Use as"><span className="font-mono text-sm">{`${REF_KEY[form.kind] ?? "DATABASE_URL"} → ${service}.url`}</span></Pair>
           {lastBackup !== undefined && <Pair k="Last backup"><span title={ago(lastBackup)}>{dateTime(lastBackup)}</span></Pair>}
+          {drills.data?.supported && (drills.data.rto_ms > 0 || drills.data.rpo_ms > 0) && <Pair k="Restore drill"><DrillFigures status={drills.data} /></Pair>}
           {(["URL", ...(form.outside_port ? ["OUTSIDE_URL"] : [])] as string[]).map((k) => [
             <Pair key={k} k={SECRET_LABEL[k]}>
               {shown[k] !== undefined ? <ClipboardText size="base" text={shown[k]} className="min-w-0 flex-1" /> : <span className="font-mono">••••••••</span>}
