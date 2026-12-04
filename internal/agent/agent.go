@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -224,10 +223,7 @@ func defaultIP() string {
 	return c.LocalAddr().(*net.UDPAddr).IP.String()
 }
 
-const (
-	panelUnitPath      = "/etc/systemd/system/yawl-server.service"
-	diskVersionTimeout = 5 * time.Second
-)
+const panelUnitPath = "/etc/systemd/system/yawl-server.service"
 
 func sharesExeWith(unitPath, exe string) bool {
 	if self, err := filepath.EvalSymlinks(exe); err == nil {
@@ -259,8 +255,6 @@ func sharesExeWith(unitPath, exe string) bool {
 }
 
 func diskVersion(exe string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), diskVersionTimeout)
-	defer cancel()
-	out, err := osexec.CommandContext(ctx, exe, "version").Output()
-	return strings.TrimSpace(string(out)), err
+	st, err := update.Stamp(exe)
+	return st.Version, err
 }

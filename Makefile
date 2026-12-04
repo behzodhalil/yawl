@@ -46,7 +46,7 @@ release: web watch
 	$(eval PUB := $(shell go run ./tools/sign pub $(KEY)))
 	for arch in amd64 arm64; do \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath \
-			-ldflags "-X main.version=$(VERSION) -X github.com/behzodhalil/yawl/internal/update.ReleaseKey=$(PUB)" \
+			-ldflags "-X main.version=$(VERSION) -X github.com/behzodhalil/yawl/internal/update.ReleaseKey=$(PUB) -X github.com/behzodhalil/yawl/internal/server/updateguard.Protocol=1" \
 			-o dist/v$(VERSION)/yawl-linux-$$arch ./cmd/yawl || exit 1; \
 	done
 	go run ./tools/sign sums --version $(VERSION) dist/v$(VERSION) $(KEY)

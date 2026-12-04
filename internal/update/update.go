@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -263,4 +264,52 @@ func Older(a, b string) bool {
 		}
 	}
 	return len(pa) < len(pb)
+}
+
+type Stamped struct {
+	Version  string
+	Protocol int
+}
+
+const (
+	versionSymbol  = "main.version"
+	protocolSymbol = "github.com/behzodhalil/yawl/internal/server/updateguard.Protocol"
+)
+
+func Stamp(path string) (Stamped, error) {
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return Stamped{}, err
+	}
+	for _, s := range info.Settings {
+		if s.Key == "-ldflags" {
+			return parseLdflags(s.Value), nil
+		}
+	}
+	return Stamped{}, nil
+}
+
+func parseLdflags(s string) Stamped {
+	var st Stamped
+	fields := strings.Fields(s)
+	for i, f := range fields {
+		f = strings.Trim(f, `'"`)
+		var kv string
+		switch {
+		case f == "-X" && i+1 < len(fields):
+			kv = strings.Trim(fields[i+1], `'"`)
+		case strings.HasPrefix(f, "-X="):
+			kv = strings.TrimPrefix(f, "-X=")
+		default:
+			continue
+		}
+		sym, val, _ := strings.Cut(kv, "=")
+		switch sym {
+		case versionSymbol:
+			st.Version = val
+		case protocolSymbol:
+			st.Protocol, _ = strconv.Atoi(val)
+		}
+	}
+	return st
 }

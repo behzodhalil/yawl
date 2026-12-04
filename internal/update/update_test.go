@@ -386,3 +386,40 @@ func TestSwapWithPrevUndoKeepsExe(t *testing.T) {
 		t.Fatalf("prev %q", b)
 	}
 }
+
+func TestParseLdflags(t *testing.T) {
+	const proto = "github.com/behzodhalil/yawl/internal/server/updateguard.Protocol"
+	for in, want := range map[string]Stamped{
+		"-X main.version=0.1.27 -X github.com/behzodhalil/yawl/internal/update.ReleaseKey=abc -X " + proto + "=1": {"0.1.27", 1},
+		"-X 'main.version=0.1.27'":                      {"0.1.27", 0},
+		`-X "main.version=0.1.27" -X "` + proto + `=2"`: {"0.1.27", 2},
+		"-X=main.version=0.1.27 -X=" + proto + "=3":     {"0.1.27", 3},
+		"-X main.version=0.1.27 -X " + proto + "=x":     {"0.1.27", 0},
+		"": {},
+	} {
+		if got := parseLdflags(in); got != want {
+			t.Errorf("%q: got %+v want %+v", in, got, want)
+		}
+	}
+}
+
+func TestStampOfThisBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Stamp(exe)
+	if err != nil || st.Protocol != 0 {
+		t.Fatalf("got %+v, %v", st, err)
+	}
+}
+
+func TestStampNotGo(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stamp(p); err == nil {
+		t.Fatal("want error")
+	}
+}
