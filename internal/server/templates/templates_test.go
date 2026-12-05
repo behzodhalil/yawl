@@ -55,9 +55,10 @@ func TestTemplatesParse(t *testing.T) {
 	}
 	slices.Sort(ids)
 	if !slices.Equal(ids, []string{
-		"authentik", "bookstack", "directus", "docmost", "ghost", "gitea", "glitchtip", "grafana-loki", "hasura", "hedgedoc",
-		"listmonk", "logto", "matomo", "meilisearch", "memos", "metabase", "n8n", "nocodb", "paperless-ngx", "plausible", "pocketbase",
-		"postgrest", "qdrant", "typesense", "umami", "unleash", "uptime-kuma", "vaultwarden", "wiki-js", "wordpress"}) {
+		"activepieces", "authentik", "bookstack", "directus", "docmost", "ghost", "gitea", "glitchtip", "grafana-loki", "hasura",
+		"hedgedoc", "listmonk", "logto", "matomo", "meilisearch", "memos", "metabase", "n8n", "nocodb", "node-red", "paperless-ngx",
+		"plausible", "pocketbase", "postgrest", "qdrant", "typesense", "umami", "unleash", "uptime-kuma", "vaultwarden", "wiki-js",
+		"windmill", "wordpress"}) {
 		t.Fatal(ids)
 	}
 	g, ok := Get("grafana-loki")
@@ -92,18 +93,18 @@ func TestTemplateIcons(t *testing.T) {
 
 func TestTemplateImages(t *testing.T) {
 	want := map[string]string{
-		"authentik": "ghcr.io/goauthentik/server:2026.11.0", "bookstack": "lscr.io/linuxserver/bookstack:26.09.3",
-		"directus": "directus/directus:12.6.1", "docmost": "docmost/docmost:0.98.1", "ghost": "ghost:6.75.0", "gitea": "gitea/gitea:28.3.0",
-		"glitchtip": "glitchtip/glitchtip:7.0.0", "grafana": "grafana/grafana:11.6", "hasura": "hasura/graphql-engine:v2.51.9",
-		"hedgedoc": "quay.io/hedgedoc/hedgedoc:1.12.3", "listmonk": "listmonk/listmonk:v6.2.0", "logto": "svhd/logto:1.46.0",
-		"logto-admin": "svhd/logto:1.46.0", "loki": "grafana/loki:3", "matomo": "matomo:6.0.0-apache",
+		"activepieces": "ghcr.io/activepieces/activepieces:0.94.0-hotfix.1", "authentik": "ghcr.io/goauthentik/server:2026.11.0",
+		"bookstack": "lscr.io/linuxserver/bookstack:26.09.3", "directus": "directus/directus:12.6.1", "docmost": "docmost/docmost:0.98.1",
+		"ghost": "ghost:6.75.0", "gitea": "gitea/gitea:28.3.0", "glitchtip": "glitchtip/glitchtip:7.0.0", "grafana": "grafana/grafana:11.6",
+		"hasura": "hasura/graphql-engine:v2.51.9", "hedgedoc": "quay.io/hedgedoc/hedgedoc:1.12.3", "listmonk": "listmonk/listmonk:v6.2.0",
+		"logto": "svhd/logto:1.46.0", "logto-admin": "svhd/logto:1.46.0", "loki": "grafana/loki:3", "matomo": "matomo:6.0.0-apache",
 		"meilisearch": "getmeili/meilisearch:v1.56.1", "memos": "neosmemo/memos:26.11.3", "metabase": "metabase/metabase:v0.65.3.3",
-		"n8n": "n8nio/n8n:2.46.6", "nocodb": "nocodb/nocodb:2026.10.1", "paperless-ngx": "ghcr.io/paperless-ngx/paperless-ngx:3.5.1",
-		"plausible": "ghcr.io/plausible/community-edition:v3.2.1", "pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3",
-		"postgrest": "postgrest/postgrest:v16.6", "qdrant": "qdrant/qdrant:v1.20.3", "typesense": "typesense/typesense:30.2",
-		"umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2", "unleash": "unleashorg/unleash-server:8.3.1",
-		"uptime-kuma": "louislam/uptime-kuma:2.5.9", "vaultwarden": "vaultwarden/server:1.37.5", "wiki-js": "ghcr.io/requarks/wiki:3.8.0",
-		"wordpress": "wordpress:7.1.5-apache"}
+		"n8n": "n8nio/n8n:2.46.6", "nocodb": "nocodb/nocodb:2026.10.1", "node-red": "nodered/node-red:5.0.10",
+		"paperless-ngx": "ghcr.io/paperless-ngx/paperless-ngx:3.5.1", "plausible": "ghcr.io/plausible/community-edition:v3.2.1",
+		"pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3", "postgrest": "postgrest/postgrest:v16.6", "qdrant": "qdrant/qdrant:v1.20.3",
+		"typesense": "typesense/typesense:30.2", "umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2",
+		"unleash": "unleashorg/unleash-server:8.3.1", "uptime-kuma": "louislam/uptime-kuma:2.5.9", "vaultwarden": "vaultwarden/server:1.37.5",
+		"wiki-js": "ghcr.io/requarks/wiki:3.8.0", "windmill": "ghcr.io/windmill-labs/windmill:1.898.0", "wordpress": "wordpress:7.1.5-apache"}
 	floating := []string{"", "latest", "stable", "main", "master", "nightly", "next", "beta", "edge", "dev"}
 	for _, tp := range All() {
 		for _, s := range tp.Services {
