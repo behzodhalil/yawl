@@ -38,10 +38,10 @@ func TestTemplatesParse(t *testing.T) {
 			}
 		}
 		for _, s := range tp.Services {
-			for _, arg := range s.Command {
+			for _, arg := range slices.Concat(s.Command, s.Release) {
 				for _, m := range shellVar.FindAllStringSubmatch(arg, -1) {
 					if !keys[s.Name+"/"+m[1]] && !strings.Contains(arg, m[1]+"=") {
-						t.Errorf("%s/%s: the command reads $%s, which the template does not set", tp.ID, s.Name, m[1])
+						t.Errorf("%s/%s: the command or release reads $%s, which the template does not set", tp.ID, s.Name, m[1])
 					}
 				}
 			}
