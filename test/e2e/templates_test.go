@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strconv"
@@ -97,11 +98,17 @@ var templateChecks = map[string]func(t *testing.T, v templateValues){
 		}
 	},
 	"bookstack": func(t *testing.T, v templateValues) {
+		if to := bookstackLogin(t, "admin@admin.com", "password"); !strings.HasSuffix(to, "/login") {
+			t.Fatalf("the default admin logs in: sent to %q", to)
+		}
+		if to := bookstackLogin(t, testOwnerEmail, v.generated["BOOKSTACK_ADMIN_PASSWORD"]); strings.HasSuffix(to, "/login") {
+			t.Fatalf("the seeded admin does not log in: sent to %q", to)
+		}
 		wantRows(t, v, "bookstack-db", "SELECT count(*) FROM users WHERE email = 'admin@admin.com'", "0")
 		wantRows(t, v, "bookstack-db", "SELECT count(*) FROM users WHERE email = '"+testOwnerEmail+"'", "1")
 	},
 	"authentik": func(t *testing.T, v templateValues) {
-		wantRowsWithin(t, v, "authentik-db", "SELECT email || ' ' || (password NOT LIKE '!%' AND password <> '') FROM authentik_core_user WHERE username = 'akadmin'", testOwnerEmail+" true", authentikBootstrapTimeout)
+		wantRowsWithin(t, v, "authentik-db", "SELECT u.email || ' ' || (d.password LIKE 'pbkdf2%') FROM authentik_stages_password_passworddevice d JOIN authentik_core_user u ON u.id = d.user_id WHERE u.username = 'akadmin'", testOwnerEmail+" true", authentikBootstrapTimeout)
 	},
 	"wiki-js": func(t *testing.T, v templateValues) {
 		wantRows(t, v, "wiki-js-db", "SELECT count(*) FROM wiki.users WHERE email = '"+testOwnerEmail+"'", "1")
@@ -193,6 +200,41 @@ func notServed(t *testing.T, service, path string) {
 		t.Fatalf("%s%s is still served: %d %v: %.300s", service, path, code, err, got)
 	}
 	t.Logf("%s%s answers %d", service, path, code)
+}
+
+func bookstackLogin(t *testing.T, email, password string) string {
+	t.Helper()
+	var cookies []*http.Cookie
+	send := func(method, body string) *http.Response {
+		req, _ := http.NewRequest(method, "http://127.0.0.1/login", strings.NewReader(body))
+		req.Host = sslipHost("bookstack")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		for _, c := range cookies {
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+		}
+		res, err := withoutRedirects.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := send("GET", "")
+	cookies = res.Cookies()
+	page, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	token := regexp.MustCompile(`name="_token" value="([^"]+)"`).FindSubmatch(page)
+	if token == nil {
+		t.Fatalf("no CSRF token on the login page: %.300s", page)
+	}
+	res = send("POST", url.Values{"_token": {string(token[1])}, "email": {email}, "password": {password}}.Encode())
+	res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("bookstack login as %s: %d", email, res.StatusCode)
+	}
+	t.Logf("bookstack login as %s: sent to %s", email, res.Header.Get("Location"))
+	return res.Header.Get("Location")
 }
 
 func bodyAt(t *testing.T, service, path string) string {
