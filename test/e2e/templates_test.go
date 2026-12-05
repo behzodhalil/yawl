@@ -78,7 +78,7 @@ var templateChecks = map[string]func(t *testing.T, v templateValues){
 		gated(t, "litellm", "GET", "/key/list", "", "Authorization", "Bearer "+v.generated["LITELLM_MASTER_KEY"])
 	},
 	"paperless-ngx": func(t *testing.T, v templateValues) {
-		gated(t, "paperless-ngx", "GET", "/api/", "", "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:"+v.generated["PAPERLESS_ADMIN_PASSWORD"])))
+		gated(t, "paperless-ngx", "GET", "/api/documents/", "", "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:"+v.generated["PAPERLESS_ADMIN_PASSWORD"])))
 	},
 	"ntfy": func(t *testing.T, v templateValues) {
 		wantStatus(t, "ntfy", "POST", "/yawl-e2e", "hello", nil, http.StatusForbidden)
@@ -171,6 +171,9 @@ func throughAddress(service, method, path, body string, header map[string]string
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode/100 == 3 {
+		return res.StatusCode, "Location: " + res.Header.Get("Location") + "\n" + string(b), nil
+	}
 	return res.StatusCode, string(b), nil
 }
 
