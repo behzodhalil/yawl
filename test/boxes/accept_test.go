@@ -403,8 +403,8 @@ func TestBoxes(t *testing.T) {
 			var st struct{ Drills []drillResult }
 			one.API(t, "GET", "/api/services/"+svc+"/drills?volume="+volume, nil, &st)
 			for _, x := range st.Drills {
-				if x.ID == q.ID && x.State == "failed" {
-					t.Fatalf("%s drill %s failed: %s", svc, q.ID, x.Cause)
+				if x.ID == q.ID && (x.State == "failed" || x.State == "skipped") {
+					t.Fatalf("%s drill %s %s: %s", svc, q.ID, x.State, x.Cause)
 				}
 				if x.ID == q.ID {
 					d = x
@@ -433,8 +433,8 @@ func TestBoxes(t *testing.T) {
 	one.Run(t, mysql, strings.NewReader("CREATE TABLE note (v VARCHAR(64)); INSERT INTO note VALUES ('one'), ('two'), ('three');"))
 	backedUp("acme/production/mysql", "")
 	my := drilled("acme/production/mysql", "")
-	if my.Tables < 1 {
-		t.Fatalf("the MySQL drill counted %d tables", my.Tables)
+	if my.Tables != 1 {
+		t.Fatalf("the MySQL drill counted %d tables, want 1", my.Tables)
 	}
 	t.Logf("drill: MySQL restored %d tables in %dms (deploy to verdict %s)", my.Tables, my.RestoreMs, time.Since(drillStart).Round(time.Second))
 
