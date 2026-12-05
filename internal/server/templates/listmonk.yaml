@@ -13,16 +13,16 @@ services:
     image: "listmonk/listmonk:v6.2.0"
     port: 9000
     health_path: /health
-    command: [sh, -c, "p=${DATABASE_URL#*://app:}; export LISTMONK_db__password=\"${p%%@*}\"; ./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && exec ./listmonk --config ''"]
+    command: [sh, -c, "p=${DATABASE_URL#*://app:}; export LISTMONK_DB__PASSWORD=\"${p%%@*}\"; ./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && exec ./listmonk --config ''"]
     volumes: [{name: uploads, path: /listmonk/uploads}]
     memory: 256MB
 vars:
   - {service: listmonk, key: DATABASE_URL, kind: ref, value: listmonk-db.url}
-  - {service: listmonk, key: LISTMONK_app__address, kind: fixed, value: "0.0.0.0:9000"}
-  - {service: listmonk, key: LISTMONK_db__host, kind: fixed, value: listmonk-db}
-  - {service: listmonk, key: LISTMONK_db__port, kind: fixed, value: "5432"}
-  - {service: listmonk, key: LISTMONK_db__user, kind: fixed, value: app}
-  - {service: listmonk, key: LISTMONK_db__database, kind: fixed, value: app}
-  - {service: listmonk, key: LISTMONK_db__ssl_mode, kind: fixed, value: disable}
+  - {service: listmonk, key: LISTMONK_APP__ADDRESS, kind: fixed, value: "0.0.0.0:9000"}
+  - {service: listmonk, key: LISTMONK_DB__HOST, kind: fixed, value: listmonk-db}
+  - {service: listmonk, key: LISTMONK_DB__PORT, kind: fixed, value: "5432"}
+  - {service: listmonk, key: LISTMONK_DB__USER, kind: fixed, value: app}
+  - {service: listmonk, key: LISTMONK_DB__DATABASE, kind: fixed, value: app}
+  - {service: listmonk, key: LISTMONK_DB__SSL_MODE, kind: fixed, value: disable}
   - {service: listmonk, key: LISTMONK_ADMIN_USER, kind: fixed, value: admin}
   - {service: listmonk, key: LISTMONK_ADMIN_PASSWORD, kind: generate}

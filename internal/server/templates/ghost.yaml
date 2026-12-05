@@ -3,7 +3,7 @@ title: Ghost
 line: A blog and newsletter, on MySQL 8.
 category: content
 icons: [ghost]
-note: Open /ghost on its address and create the owner account. To send newsletters and invites, set mail__transport and the mail__options__ keys in ghost's Environment.
+note: Open /ghost on its address and create the owner account. Newsletters go out through the Mailgun key you set in Ghost's settings; invites and sign-in emails need Ghost's mail__ settings, lowercase keys that Yawl's Environment does not take.
 services:
   - {name: ghost-db, kind: mysql, memory: 1GB}
   # Ghost reads its database as separate fields, so the shell takes the password out of the reference
@@ -15,13 +15,9 @@ services:
     port: 2368
     health_path: /ghost/.well-known/jwks.json
     health_timeout: 5m
-    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export database__connection__password="${p%%@*}"; exec docker-entrypoint.sh node current/index.js']
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export url="$GHOST_URL" database__client=mysql database__connection__host=ghost-db database__connection__user=app database__connection__database=app database__connection__password="${p%%@*}"; exec docker-entrypoint.sh node current/index.js']
     volumes: [{name: content, path: /var/lib/ghost/content}]
     memory: 512MB
 vars:
   - {service: ghost, key: DATABASE_URL, kind: ref, value: ghost-db.url}
-  - {service: ghost, key: database__client, kind: fixed, value: mysql}
-  - {service: ghost, key: database__connection__host, kind: fixed, value: ghost-db}
-  - {service: ghost, key: database__connection__user, kind: fixed, value: app}
-  - {service: ghost, key: database__connection__database, kind: fixed, value: app}
-  - {service: ghost, key: url, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: ghost, key: GHOST_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
