@@ -9,7 +9,7 @@ import { Cause } from "./Cause";
 export type DrillView = { id: string; backup_id: string; state: "queued" | "running" | "ok" | "failed" | "skipped"; cause?: string;
   restore_ms?: number; tables?: number; keys?: number; files?: number; created_at: number; finished_at?: number };
 
-export type DrillStatus = { supported: boolean; enabled: boolean; panel_enabled: boolean; last_ok: DrillView | null; drills: DrillView[]; rpo_ms: number; rto_ms: number };
+export type DrillStatus = { supported: boolean; reason?: string; enabled: boolean; panel_enabled: boolean; last_ok: DrillView | null; drills: DrillView[]; rpo_ms: number; rto_ms: number };
 
 const STATE_KIND: Record<DrillView["state"], BadgeKind> = { ok: "ok", failed: "bad", queued: "busy", running: "busy", skipped: "off" };
 
@@ -89,7 +89,7 @@ export function Drill({ project, env, service, volume }: { project: string; env:
   const [busy, run] = useBusy();
   const s = status.data;
   if (!s) return status.error ? <Callout tone="bad">{status.error}</Callout> : null;
-  if (!s.supported) return <p className="text-kumo-subtle">No restore drill for this kind yet.</p>;
+  if (!s.supported) return <p className="text-kumo-subtle">{s.reason || "No restore drill for this kind yet."}</p>;
 
   const act = (f: () => Promise<unknown>) => run(async () => {
     setErr("");

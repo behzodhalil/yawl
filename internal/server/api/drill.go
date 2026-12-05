@@ -28,6 +28,7 @@ type DrillView struct {
 
 type DrillStatusView struct {
 	Supported    bool        `json:"supported"`
+	Reason       string      `json:"reason,omitempty"`
 	Enabled      bool        `json:"enabled"`
 	PanelEnabled bool        `json:"panel_enabled"`
 	LastOK       *DrillView  `json:"last_ok"`
@@ -74,10 +75,12 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if out.Supported = app.CheckDrillTarget(full, volume) == nil; !out.Supported {
+	if err := app.CheckDrillTarget(full, volume); err != nil {
+		out.Reason = err.Error()
 		writeJSON(w, out)
 		return
 	}
+	out.Supported = true
 	out.Enabled = full.Drill == 1
 	rows, err := q.ListDrills(r.Context(), db.ListDrillsParams{ServiceID: svc.ID, Volume: volume, Limit: drillsShown})
 	if err != nil {

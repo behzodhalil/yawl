@@ -45,6 +45,13 @@ describe("Drill", () => {
     expect(await screen.findByText(/It runs about an hour after the next backup\./)).toBeTruthy();
   });
 
+  it("gives the server's reason when there is no drill for this target", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, supported: false, reason: "restore drills are for databases and backed-up volumes; acme-db has backups off" } });
+    show();
+    expect(await screen.findByText("restore drills are for databases and backed-up volumes; acme-db has backups off")).toBeTruthy();
+    expect(screen.queryByText("No restore drill for this kind yet.")).toBeNull();
+  });
+
   it("starts a drill now", async () => {
     const calls = fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`POST ${D}/drills`]: { id: "drl_3" } });
     show();

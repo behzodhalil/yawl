@@ -180,11 +180,14 @@ func TestDrillRunNowOnUndeployedOrBackuplessTarget(t *testing.T) {
 		}
 	}
 	var st DrillStatusView
-	for _, path := range []string{"api/drills?volume=uploads", "cache/drills"} {
+	for path, reason := range map[string]string{
+		"api/drills?volume=uploads": "api has not been deployed yet; deploy it first",
+		"cache/drills":              "restore drills are for databases and backed-up volumes; cache has backups off",
+	} {
 		st = DrillStatusView{Supported: true}
 		_, b := call(t, srv, tok, "GET", "/api/services/acme/production/"+path, "")
-		if json.Unmarshal(b, &st); st.Supported {
-			t.Errorf("%s supported: %s", path, b)
+		if json.Unmarshal(b, &st); st.Supported || st.Reason != reason {
+			t.Errorf("%s: %s", path, b)
 		}
 	}
 	var n int
