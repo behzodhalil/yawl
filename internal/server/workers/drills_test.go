@@ -477,10 +477,18 @@ func missedRows(t *testing.T, st *store.Store) []db.Outbox {
 	return out
 }
 
+func undrillableBackup(t *testing.T, st *store.Store, service, volume, id string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	must(t, st.Q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: service, Volume: volume, ObjectKey: "yawl/acme/" + id + ".age", CreatedAt: at.UnixMilli(), UpdatedAt: at.UnixMilli()}))
+	must(t, st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", Size: 10, Sha256: "abc", UpdatedAt: at.UnixMilli(), ID: id}))
+}
+
 func TestDrillMissedAfter8Days(t *testing.T) {
 	d, st, _, c := drillWorld(t)
 	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
 	exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-8*24*time.Hour-time.Hour).UnixMilli())
+	undrillableBackup(t, st, "svc_db", "", "bak_first", c.t.Add(-8*24*time.Hour-time.Hour))
 	tick(t, d)
 	rows := missedRows(t, st)
 	if len(rows) != 1 || rows[0].Action != "open" || rows[0].Body != "acme-db: no restore drill has passed in 8 days (last: never)." {
@@ -500,9 +508,46 @@ func TestDrillMissedAfter8Days(t *testing.T) {
 	d, st, _, c = drillWorld(t)
 	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
 	exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-7*24*time.Hour).UnixMilli())
+	undrillableBackup(t, st, "svc_db", "", "bak_first", c.t.Add(-7*24*time.Hour))
 	tick(t, d)
 	if rows := missedRows(t, st); len(rows) != 0 {
 		t.Fatalf("a 7-day-old service missed: %+v", rows)
+	}
+}
+
+func TestDrillMissedNeedsABackup(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
+	exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-30*24*time.Hour).UnixMilli())
+	tick(t, d)
+	if rows := missedRows(t, st); len(rows) != 0 {
+		t.Fatalf("missed with no backup at all: %+v", rows)
+	}
+}
+
+func TestDrillMissedCountsFromNewVolumesFirstBackup(t *testing.T) {
+	d, st, _, c := drillWorld(t)
+	withVolume(t, st)
+	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
+	exec(t, st, `UPDATE services SET created_at = ?`, c.t.Add(-30*24*time.Hour).UnixMilli())
+	undrillableBackup(t, st, "svc_1", "data", "bak_data", c.t.Add(-time.Hour))
+	tick(t, d)
+	opened := func() []string {
+		var out []string
+		for _, r := range outboxRows(t, st) {
+			if r.Action == "open" && strings.HasPrefix(r.Incident, "drill:") {
+				out = append(out, r.Incident)
+			}
+		}
+		return out
+	}
+	if got := opened(); len(got) != 0 {
+		t.Fatalf("a volume backed up today missed: %v", got)
+	}
+	c.t = c.t.Add(8 * 24 * time.Hour)
+	tick(t, d)
+	if got := opened(); len(got) != 1 || got[0] != "drill:svc_1:data" {
+		t.Fatalf("after 8 days without a drill: %v", got)
 	}
 }
 
@@ -511,6 +556,7 @@ func TestDrillMissedCountsFromSwitchOn(t *testing.T) {
 		d, st, _, c := drillWorld(t)
 		ctx := context.Background()
 		exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-30*24*time.Hour).UnixMilli())
+		undrillableBackup(t, st, "svc_db", "", "bak_old", c.t.Add(-30*24*time.Hour))
 		must(t, st.Q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: strconv.FormatInt(c.t.Add(-time.Hour).UnixMilli(), 10)}))
 		tick(t, d)
 		if rows := missedRows(t, st); len(rows) != 0 {
@@ -523,6 +569,7 @@ func TestNoDrillMissedOnReleaseDay(t *testing.T) {
 	d, st, _, c := drillWorld(t)
 	c.t = time.Now()
 	exec(t, st, `UPDATE services SET created_at = ? WHERE id = 'svc_db'`, c.t.Add(-30*24*time.Hour).UnixMilli())
+	undrillableBackup(t, st, "svc_db", "", "bak_old", c.t.Add(-30*24*time.Hour))
 	tick(t, d)
 	if rows := missedRows(t, st); len(rows) != 0 {
 		t.Fatalf("a database older than drills missed one on release day: %+v", rows)
@@ -725,6 +772,8 @@ func TestDrillMissedPerTarget(t *testing.T) {
 	withVolume(t, st)
 	exec(t, st, `DELETE FROM settings WHERE key = 'drill.on_at'`)
 	exec(t, st, `UPDATE services SET created_at = ?`, c.t.Add(-9*24*time.Hour).UnixMilli())
+	undrillableBackup(t, st, "svc_db", "", "bak_db", c.t.Add(-9*24*time.Hour))
+	undrillableBackup(t, st, "svc_1", "data", "bak_data", c.t.Add(-9*24*time.Hour))
 	volumeBackup(t, st, "bak_up", "uploads", 1)
 	must(t, st.Q.InsertDrill(context.Background(), db.InsertDrillParams{ID: "drl_up", ServiceID: "svc_1", Volume: "uploads", BackupID: "bak_up", ServerID: "srv_1", CreatedAt: c.t.Add(-time.Hour).UnixMilli(), UpdatedAt: 1}))
 	must(t, st.Q.FinishDrill(context.Background(), db.FinishDrillParams{State: "ok", FinishedAt: sqlNull(c.t.Add(-time.Hour).UnixMilli()), UpdatedAt: 1, ID: "drl_up"}))

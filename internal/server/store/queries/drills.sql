@@ -26,3 +26,5 @@ SELECT COUNT(*) FROM drills WHERE service_id = ? AND volume = ? AND created_at >
 DELETE FROM drills WHERE created_at < ?;
 -- name: SetServiceDrill :exec
 UPDATE services SET drill = ? WHERE id = ?;
+-- name: FirstBackupAt :one
+SELECT created_at FROM backups WHERE service_id = ? AND volume = ? ORDER BY created_at, id LIMIT 1;

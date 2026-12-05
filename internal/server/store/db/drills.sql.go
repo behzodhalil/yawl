@@ -93,6 +93,22 @@ func (q *Queries) FinishDrill(ctx context.Context, arg FinishDrillParams) error 
 	return err
 }
 
+const firstBackupAt = `-- name: FirstBackupAt :one
+SELECT created_at FROM backups WHERE service_id = ? AND volume = ? ORDER BY created_at, id LIMIT 1
+`
+
+type FirstBackupAtParams struct {
+	ServiceID string
+	Volume    string
+}
+
+func (q *Queries) FirstBackupAt(ctx context.Context, arg FirstBackupAtParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, firstBackupAt, arg.ServiceID, arg.Volume)
+	var created_at int64
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const getDrill = `-- name: GetDrill :one
 SELECT id, service_id, backup_id, server_id, state, cause, restore_ms, tables_json, started_at, finished_at, created_at, updated_at, volume FROM drills WHERE id = ?
 `

@@ -136,7 +136,14 @@ func (d *Drills) serverName(ctx context.Context, svc db.GetServiceRow) string {
 
 func (d *Drills) checkMissed(ctx context.Context, target app.DrillTarget, now time.Time) error {
 	svc := target.Svc
-	since, last, okAt := svc.CreatedAt, "never", int64(0)
+	first, err := d.St.Q.FirstBackupAt(ctx, db.FirstBackupAtParams{ServiceID: svc.ID, Volume: target.Volume})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	since, last, okAt := max(svc.CreatedAt, first), "never", int64(0)
 	for _, k := range []string{"drill.on_at", "drill.on_at." + svc.ID} {
 		if v, err := d.St.Q.GetSetting(ctx, k); err == nil {
 			if t, _ := strconv.ParseInt(v, 10, 64); t > since {
