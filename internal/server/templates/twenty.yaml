@@ -9,7 +9,7 @@ services:
   - {name: twenty-db, kind: postgres, memory: 256MB}
   - {name: twenty-cache, kind: valkey, memory: 128MB}
   - {name: twenty, kind: web, image: "twentycrm/twenty:v2.67.0", port: 3000, health_path: /healthz, health_timeout: 10m, volumes: [{name: storage, path: /app/packages/twenty-server/.local-storage}], memory: 1GB}
-  - {name: twenty-worker, kind: worker, image: "twentycrm/twenty:v2.67.0", command: [yarn, worker:prod], memory: 768MB}
+  - {name: twenty-worker, kind: worker, image: "twentycrm/twenty:v2.67.0", command: [yarn, worker:prod], memory: 1GB}
 vars:
   - {service: twenty, key: PG_DATABASE_URL, kind: ref, value: twenty-db.url}
   - {service: twenty, key: REDIS_URL, kind: ref, value: twenty-cache.url}
@@ -21,3 +21,4 @@ vars:
   - {service: twenty-worker, key: SERVER_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
   - {service: twenty-worker, key: DISABLE_DB_MIGRATIONS, kind: fixed, value: "true"}
   - {service: twenty-worker, key: DISABLE_CRON_JOBS_REGISTRATION, kind: fixed, value: "true"}
+  - {service: twenty-worker, key: NODE_OPTIONS, kind: fixed, value: "--max-old-space-size=768"}
