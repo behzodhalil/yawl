@@ -1,0 +1,14 @@
+id: hasura
+title: Hasura
+line: GraphQL and REST APIs over a Postgres database.
+category: backend
+new: true
+icons: [hasura]
+note: Open /console on its address and enter the admin secret shown below; it is kept in hasura's Environment. API requests send it as the x-hasura-admin-secret header.
+services:
+  - {name: hasura-db, kind: postgres, memory: 256MB}
+  - {name: hasura, kind: web, image: "hasura/graphql-engine:v2.51.9", port: 8080, health_path: /healthz, health_timeout: 3m, memory: 512MB}
+vars:
+  - {service: hasura, key: HASURA_GRAPHQL_DATABASE_URL, kind: ref, value: hasura-db.url}
+  - {service: hasura, key: HASURA_GRAPHQL_ADMIN_SECRET, kind: generate}
+  - {service: hasura, key: HASURA_GRAPHQL_ENABLE_CONSOLE, kind: fixed, value: "true"}

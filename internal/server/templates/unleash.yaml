@@ -1,0 +1,15 @@
+id: unleash
+title: Unleash
+line: Feature flags for your apps, over Postgres.
+category: backend
+new: true
+icons: [unleash]
+note: Log in as admin with the password shown below; it is kept in unleash's Environment.
+services:
+  - {name: unleash-db, kind: postgres, memory: 256MB}
+  - {name: unleash, kind: web, image: "unleashorg/unleash-server:8.3.1", port: 4242, health_path: /health, health_timeout: 3m, memory: 512MB}
+vars:
+  - {service: unleash, key: DATABASE_URL, kind: ref, value: unleash-db.url}
+  - {service: unleash, key: DATABASE_SSL, kind: fixed, value: "false"}
+  - {service: unleash, key: UNLEASH_DEFAULT_ADMIN_USERNAME, kind: fixed, value: admin}
+  - {service: unleash, key: UNLEASH_DEFAULT_ADMIN_PASSWORD, kind: generate}

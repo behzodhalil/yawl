@@ -54,7 +54,9 @@ func TestTemplatesParse(t *testing.T) {
 		}
 	}
 	slices.Sort(ids)
-	if !slices.Equal(ids, []string{"directus", "ghost", "gitea", "grafana-loki", "listmonk", "meilisearch", "metabase", "n8n", "nocodb", "plausible", "pocketbase", "umami", "uptime-kuma", "vaultwarden"}) {
+	if !slices.Equal(ids, []string{
+		"authentik", "directus", "ghost", "gitea", "grafana-loki", "hasura", "listmonk", "logto", "meilisearch", "metabase", "n8n",
+		"nocodb", "plausible", "pocketbase", "postgrest", "qdrant", "typesense", "umami", "unleash", "uptime-kuma", "vaultwarden"}) {
 		t.Fatal(ids)
 	}
 	g, ok := Get("grafana-loki")
@@ -88,12 +90,15 @@ func TestTemplateIcons(t *testing.T) {
 }
 
 func TestTemplateImages(t *testing.T) {
-	want := map[string]string{"grafana": "grafana/grafana:11.6", "loki": "grafana/loki:3", "n8n": "n8nio/n8n:2.46.6",
-		"uptime-kuma": "louislam/uptime-kuma:2.5.9", "umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2",
-		"plausible": "ghcr.io/plausible/community-edition:v3.2.1", "ghost": "ghost:6.75.0", "metabase": "metabase/metabase:v0.65.3.3",
-		"gitea": "gitea/gitea:28.3.0", "vaultwarden": "vaultwarden/server:1.37.5", "listmonk": "listmonk/listmonk:v6.2.0",
-		"directus": "directus/directus:12.6.1", "nocodb": "nocodb/nocodb:2026.10.1", "meilisearch": "getmeili/meilisearch:v1.56.1",
-		"pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3"}
+	want := map[string]string{
+		"authentik": "ghcr.io/goauthentik/server:2026.11.0", "directus": "directus/directus:12.6.1", "ghost": "ghost:6.75.0",
+		"gitea": "gitea/gitea:28.3.0", "grafana": "grafana/grafana:11.6", "hasura": "hasura/graphql-engine:v2.51.9",
+		"listmonk": "listmonk/listmonk:v6.2.0", "logto": "svhd/logto:1.46.0", "logto-admin": "svhd/logto:1.46.0", "loki": "grafana/loki:3",
+		"meilisearch": "getmeili/meilisearch:v1.56.1", "metabase": "metabase/metabase:v0.65.3.3", "n8n": "n8nio/n8n:2.46.6",
+		"nocodb": "nocodb/nocodb:2026.10.1", "plausible": "ghcr.io/plausible/community-edition:v3.2.1",
+		"pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3", "postgrest": "postgrest/postgrest:v16.6", "qdrant": "qdrant/qdrant:v1.20.3",
+		"typesense": "typesense/typesense:30.2", "umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2",
+		"unleash": "unleashorg/unleash-server:8.3.1", "uptime-kuma": "louislam/uptime-kuma:2.5.9", "vaultwarden": "vaultwarden/server:1.37.5"}
 	floating := []string{"", "latest", "stable", "main", "master", "nightly", "next", "beta", "edge", "dev"}
 	for _, tp := range All() {
 		for _, s := range tp.Services {

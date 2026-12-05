@@ -1,0 +1,13 @@
+id: typesense
+title: Typesense
+line: Typo-tolerant search with an HTTP API.
+category: backend
+new: true
+icons: [typesense]
+note: Every request sends the API key shown below as the X-TYPESENSE-API-KEY header; make narrower keys with it for your apps.
+services:
+  - {name: typesense, kind: web, image: "typesense/typesense:30.2", port: 8108, health_path: /health, volumes: [{name: data, path: /data}], memory: 512MB}
+vars:
+  - {service: typesense, key: TYPESENSE_API_KEY, kind: generate}
+  - {service: typesense, key: TYPESENSE_DATA_DIR, kind: fixed, value: /data}
+  - {service: typesense, key: TYPESENSE_ENABLE_CORS, kind: fixed, value: "true"}
