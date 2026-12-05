@@ -7,7 +7,7 @@ icons: [litellm]
 note: Open /ui on its address and log in as admin with the master key shown below; it is kept in litellm's Environment. Add your providers' models there, then call the API with the master key or the keys you make.
 services:
   - {name: litellm-db, kind: postgres, memory: 256MB}
-  - {name: litellm, kind: web, image: "ghcr.io/berriai/litellm:v1.112.1", port: 4000, health_path: /health/liveliness, health_timeout: 5m, memory: 1GB}
+  - {name: litellm, kind: web, image: "ghcr.io/berriai/litellm:v1.112.1", port: 4000, health_path: /health/liveliness, health_timeout: 5m, memory: 2GB}
 vars:
   - {service: litellm, key: DATABASE_URL, kind: ref, value: litellm-db.url}
   - {service: litellm, key: LITELLM_MASTER_KEY, kind: generate}
