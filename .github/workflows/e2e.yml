@@ -30,3 +30,5 @@ jobs:
             web/package-lock.json
             watch/package-lock.json
       - run: make e2e E2E_TIMEOUT=60m
+        env:
+          YAWL_E2E_TEMPLATES: listmonk,uptime-kuma
