@@ -1,0 +1,13 @@
+id: stirling-pdf
+title: Stirling-PDF
+line: Merge, split, convert, sign and OCR PDFs in the browser.
+category: tools
+new: true
+icons: [stirling-pdf]
+note: Log in as admin with the password shown below; it is kept in stirling-pdf's Environment.
+services:
+  - {name: stirling-pdf, kind: web, image: "stirlingtools/stirling-pdf:3.5.0", port: 8080, health_path: /api/v1/info/status, health_timeout: 5m, volumes: [{name: configs, path: /configs}], memory: 1GB}
+vars:
+  - {service: stirling-pdf, key: SECURITY_ENABLELOGIN, kind: fixed, value: "true"}
+  - {service: stirling-pdf, key: SECURITY_INITIALLOGIN_USERNAME, kind: fixed, value: admin}
+  - {service: stirling-pdf, key: SECURITY_INITIALLOGIN_PASSWORD, kind: generate}

@@ -1,0 +1,24 @@
+id: wordpress
+title: WordPress
+line: Websites and blogs, on MariaDB.
+category: content
+new: true
+icons: [wordpress]
+note: Open it right after installing and run the five-minute install; it asks for the site's title and your admin account, and until then anyone can.
+services:
+  - {name: wordpress-db, kind: mariadb, memory: 512MB}
+  # WordPress reads its database as separate fields, so the shell takes the password out of the reference,
+  # then hands over to the image's own entrypoint.
+  - name: wordpress
+    kind: web
+    image: "wordpress:7.1.5-apache"
+    port: 80
+    health_path: /wp-admin/install.php
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export WORDPRESS_DB_PASSWORD="${p%%@*}"; exec docker-entrypoint.sh apache2-foreground']
+    volumes: [{name: html, path: /var/www/html}]
+    memory: 512MB
+vars:
+  - {service: wordpress, key: DATABASE_URL, kind: ref, value: wordpress-db.url}
+  - {service: wordpress, key: WORDPRESS_DB_HOST, kind: fixed, value: wordpress-db}
+  - {service: wordpress, key: WORDPRESS_DB_USER, kind: fixed, value: app}
+  - {service: wordpress, key: WORDPRESS_DB_NAME, kind: fixed, value: app}

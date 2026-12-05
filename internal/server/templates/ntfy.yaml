@@ -1,0 +1,16 @@
+id: ntfy
+title: ntfy
+line: Push notifications to your phone and desktop over plain HTTP.
+category: tools
+new: true
+icons: [ntfy]
+note: Nobody can publish or subscribe until you add a user. In ntfy's Terminal run ntfy user add --role=admin a-name; give others access with ntfy access.
+services:
+  - {name: ntfy, kind: web, image: "binwiederhier/ntfy:v2.38.3", port: 80, health_path: /v1/health, command: [serve], volumes: [{name: data, path: /var/lib/ntfy}], memory: 128MB}
+vars:
+  - {service: ntfy, key: NTFY_BASE_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: ntfy, key: NTFY_BEHIND_PROXY, kind: fixed, value: "true"}
+  - {service: ntfy, key: NTFY_CACHE_FILE, kind: fixed, value: /var/lib/ntfy/cache.db}
+  - {service: ntfy, key: NTFY_AUTH_FILE, kind: fixed, value: /var/lib/ntfy/user.db}
+  - {service: ntfy, key: NTFY_ATTACHMENT_CACHE_DIR, kind: fixed, value: /var/lib/ntfy/attachments}
+  - {service: ntfy, key: NTFY_AUTH_DEFAULT_ACCESS, kind: fixed, value: deny-all}

@@ -28,7 +28,7 @@ How to use and run Yawl, past the first deploy. Start with the [README](../READM
 
 **Prebuilt images.** A web service, a worker or a cron job can run an image instead of a repository: `image: grafana/grafana:11.6` in `yawl.yaml`, or *From an image* when you add a service. It deploys only when you press Deploy, and each deploy keeps the digest it pulled, so a rollback brings back that exact image. Private registries need a login in Settings, Registries.
 
-**Templates.** *New service, From a template* installs ready software into an environment: Uptime Kuma, Grafana and Loki, Umami, n8n, Ghost, Gitea, Plausible, Metabase, Vaultwarden and others, 13 in all. Each comes with its volumes and memory limits; passwords and keys are made and sealed in your browser. The list ships with Yawl; nothing is fetched to install one.
+**Templates.** *New service, From a template* installs ready software into an environment: WordPress, Ghost, Gitea, Forgejo, Plausible, Matomo, Metabase, n8n, authentik, Open WebUI, Mattermost, Vaultwarden and others, 44 in all. Each comes with its volumes and memory limits; passwords and keys are made and sealed in your browser, and where an app can take its first admin from its environment, the template sets it. The list ships with Yawl; nothing is fetched to install one.
 
 **Deploy controls.** A push whose head commit says `[skip ci]`, `[ci skip]`, `[skip deploy]` or `[skip yawl]` deploys nothing. `watch: ["api/**", "go.mod"]` on a service deploys it only when a changed file matches (a push with too many commits to list deploys anyway). A deploy can be canceled while it is queued, building or pulling; the live version is untouched. *Deploy without cache* (or `yawl deploy --no-cache`) builds every step again.
 

@@ -1,0 +1,24 @@
+id: logto
+title: Logto
+line: Sign-in, users and OIDC for your apps, with an admin console.
+category: backend
+new: true
+icons: [logto]
+note: Open logto-admin's address right after installing and create the admin account; the first one owns the instance. Your apps sign in through logto's address.
+services:
+  - {name: logto-db, kind: postgres, memory: 256MB}
+  # Logto answers its admin console on the core port for ADMIN_ENDPOINT's address once ADMIN_DISABLE_LOCALHOST
+  # is set, so a second copy of the image takes that address.
+  - {name: logto, kind: web, image: "svhd/logto:1.46.0", port: 3001, health_path: /api/status, release: [cli, db, seed, --, --swe], memory: 512MB}
+  - {name: logto-admin, kind: web, image: "svhd/logto:1.46.0", port: 3002, health_path: /api/status, memory: 512MB}
+vars:
+  - {service: logto, key: DB_URL, kind: ref, value: logto-db.url}
+  - {service: logto, key: ENDPOINT, kind: ask, label: "logto's address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: logto, key: ADMIN_ENDPOINT, kind: ask, label: "logto-admin's address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: logto, key: ADMIN_DISABLE_LOCALHOST, kind: fixed, value: "1"}
+  - {service: logto, key: TRUST_PROXY_HEADER, kind: fixed, value: "1"}
+  - {service: logto-admin, key: DB_URL, kind: ref, value: logto-db.url}
+  - {service: logto-admin, key: ENDPOINT, kind: ask, label: "logto's address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: logto-admin, key: ADMIN_ENDPOINT, kind: ask, label: "logto-admin's address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: logto-admin, key: ADMIN_DISABLE_LOCALHOST, kind: fixed, value: "1"}
+  - {service: logto-admin, key: TRUST_PROXY_HEADER, kind: fixed, value: "1"}

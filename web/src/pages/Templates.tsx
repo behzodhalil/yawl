@@ -98,7 +98,7 @@ export function Templates({ project, env, poll = 2000, deadline = 10 * 60_000 }:
         step = `Setting ${v.key} on ${v.service}`;
         if (v.kind === "ref") await setRef(svcPath(v.service), v.key, v.value ?? "");
         else if (v.kind === "generate") {
-          const value = randomSecret();
+          const value = generated.find((g) => g.key === v.key)?.value ?? randomSecret();
           await setVar(svcPath(v.service), v.key, value, false);
           generated.push({ ...v, value });
         } else await setVar(svcPath(v.service), v.key, v.kind === "ask" ? (answers[v.key] ?? "").trim() : v.value ?? "", false);
@@ -129,9 +129,9 @@ export function Templates({ project, env, poll = 2000, deadline = 10 * 60_000 }:
     }
   }
 
-  const asks = t?.vars.filter((v) => v.kind === "ask") ?? [];
+  const asks = t?.vars.filter((v, i, all) => v.kind === "ask" && all.findIndex((w) => w.kind === "ask" && w.key === v.key) === i) ?? [];
   const unanswered = asks.some((v) => !(answers[v.key] ?? "").trim());
-  const generated = t?.vars.filter((v) => v.kind === "generate").map((v) => v.key) ?? [];
+  const generated = [...new Set(t?.vars.filter((v) => v.kind === "generate").map((v) => v.key))];
   const words = q.trim().toLowerCase();
   const found = list.data?.filter((c) => !words || [c.title, c.line, ...c.services.map((s) => s.name)].some((x) => x.toLowerCase().includes(words)));
   const count = (c: string) => found?.filter((x) => x.category === c).length ?? 0;

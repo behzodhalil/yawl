@@ -1,0 +1,13 @@
+id: memos
+title: Memos
+line: Quick notes and a personal timeline, over Postgres.
+category: content
+new: true
+icons: [memos]
+note: Sign up right after installing; the first account is the admin. Then turn on Disallow user registration in its settings; until then anyone can sign up.
+services:
+  - {name: memos-db, kind: postgres, memory: 256MB}
+  - {name: memos, kind: web, image: "neosmemo/memos:26.11.3", port: 5230, health_path: /healthz, volumes: [{name: data, path: /var/opt/memos}], memory: 256MB}
+vars:
+  - {service: memos, key: MEMOS_DRIVER, kind: fixed, value: postgres}
+  - {service: memos, key: MEMOS_DSN, kind: ref, value: memos-db.url}

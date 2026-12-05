@@ -1,0 +1,28 @@
+id: wiki-js
+title: Wiki.js
+line: A wiki with visual and Markdown editors, on Postgres.
+category: content
+new: true
+icons: [wiki-js]
+note: Log in with your email and the password shown below; it is kept in wiki-js's Environment, read only on the first start.
+services:
+  - {name: wiki-js-db, kind: postgres, memory: 256MB}
+  # Wiki.js reads its database as separate fields, so the shell takes the password out of the reference.
+  - name: wiki-js
+    kind: web
+    image: "ghcr.io/requarks/wiki:3.8.0"
+    port: 3000
+    health_path: /_ready
+    health_timeout: 5m
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export DB_PASS="${p%%@*}"; exec node --no-experimental-webstorage backend']
+    volumes: [{name: content, path: /wiki/data/content}, {name: repo, path: /wiki/data/repo}]
+    memory: 512MB
+vars:
+  - {service: wiki-js, key: DATABASE_URL, kind: ref, value: wiki-js-db.url}
+  - {service: wiki-js, key: DB_HOST, kind: fixed, value: wiki-js-db}
+  - {service: wiki-js, key: DB_PORT, kind: fixed, value: "5432"}
+  - {service: wiki-js, key: DB_USER, kind: fixed, value: app}
+  - {service: wiki-js, key: DB_NAME, kind: fixed, value: app}
+  - {service: wiki-js, key: DB_SSL, kind: fixed, value: "false"}
+  - {service: wiki-js, key: ADMIN_EMAIL, kind: ask, label: "Your email, to log in as the first admin"}
+  - {service: wiki-js, key: ADMIN_PASS, kind: generate}

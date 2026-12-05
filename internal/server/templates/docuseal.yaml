@@ -1,0 +1,12 @@
+id: docuseal
+title: DocuSeal
+line: Documents to fill in and sign online.
+category: tools
+new: true
+icons: [docuseal]
+note: Open it right after installing and create the admin account.
+services:
+  - {name: docuseal-db, kind: postgres, memory: 256MB}
+  - {name: docuseal, kind: web, image: "docuseal/docuseal:3.4.1", port: 3000, health_path: /up, health_timeout: 3m, volumes: [{name: data, path: /data/docuseal}], memory: 512MB}
+vars:
+  - {service: docuseal, key: DATABASE_URL, kind: ref, value: docuseal-db.url}

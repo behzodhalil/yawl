@@ -14,7 +14,8 @@ import (
 //go:embed *.yaml
 var files embed.FS
 
-// Icons come from thesvg.org (CC0-1.0).
+// Icons come from simple-icons and thesvg.org (CC0-1.0), or from the project's own repository under its
+// license: activepieces, glitchtip, litellm, linkding, memos, postgrest and stirling-pdf (MIT), logto (MPL-2.0).
 //
 //go:embed icons/*.svg
 var icons embed.FS
