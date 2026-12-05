@@ -153,10 +153,9 @@ var engines = map[string]engine{
 			}
 			return c
 		},
-		ready: func(h, pw string) []string {
-			return []string{"valkey-cli", "-h", h, "-a", pw, "--no-auth-warning", "ping"}
-		},
-		url: func(h, pw string) string { return "redis://default:" + pw + "@" + h + ":6379" },
+		clientEnv: func(_, pw string) []string { return []string{"REDISCLI_AUTH=" + pw} },
+		ready:     func(h, _ string) []string { return []string{"valkey-cli", "-h", h, "ping"} },
+		url:       func(h, pw string) string { return "redis://default:" + pw + "@" + h + ":6379" },
 	},
 }
 

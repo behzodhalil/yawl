@@ -35,7 +35,7 @@ func (t Target) client() (*minio.Client, error) {
 
 func Dump(ctx context.Context, rt runtime.Runtime, db DB, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
 	return dumpWith(ctx, rt, runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
-		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key, extra...)
+		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key, nil, extra...)
 }
 
 func VolumeDumpSpec(volume string) runtime.ContainerSpec {
@@ -43,15 +43,17 @@ func VolumeDumpSpec(volume string) runtime.ContainerSpec {
 		Cmd: []string{"tar", "-C", "/data", "-cf", "-", "."}, Labels: map[string]string{"yawl.backup": "1"}}
 }
 
-func DumpVolume(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
-	return dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, extra...)
+func DumpVolumeCounted(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, *TarCount, error) {
+	c := countTar()
+	size, sum, err := dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, c, extra...)
+	return size, sum, c.Close(), err
 }
 
 func DumpSpec(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
-	return dumpWith(ctx, rt, spec, to, t, key, extra...)
+	return dumpWith(ctx, rt, spec, to, t, key, nil, extra...)
 }
 
-func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
+func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, tap io.Writer, extra ...age.Recipient) (int64, string, error) {
 	c, err := t.client()
 	if err != nil {
 		return 0, "", err
@@ -79,7 +81,11 @@ func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpe
 	if err != nil {
 		return fail(err, false)
 	}
-	exit, stderr, err := rt.RunOnce(ctx, spec, nil, enc)
+	var out io.Writer = enc
+	if tap != nil {
+		out = io.MultiWriter(enc, tap)
+	}
+	exit, stderr, err := rt.RunOnce(ctx, spec, nil, out)
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("%s exited %d: %s", spec.Cmd[0], exit, stderr)
 	}

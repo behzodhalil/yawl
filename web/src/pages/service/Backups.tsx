@@ -7,7 +7,7 @@ import { Button, LayerCard, Table, SensitiveInput, linkVariants, Radio } from "@
 import { Callout, Field, Link, Loading, Modal, StatusBadge, errText, useBusy, useLiveLoad, useLoad, Input } from "../../ui";
 import { REF_KEY } from "./DbInfo";
 import { Cause } from "./Cause";
-import { Drill } from "./Drill";
+import { Drill, DrillSwitch } from "./Drill";
 import { ImportDump } from "./Import";
 
 type Backup = { id: string; state: string; size?: number; cause?: string; created_at: number; finished_at?: number; volume?: string;
@@ -167,6 +167,7 @@ export function VolumeBackups({ project, env, service, volumes }: { project: str
   const [typed, setTyped] = useState("");
   const [rErr, setRErr] = useState("");
   const [done, setDone] = useState<{ volume: string; deploy: string } | null>(null);
+  const [drillRev, setDrillRev] = useState(0);
 
   const restore = () => run(async () => {
     setRErr("");
@@ -198,7 +199,10 @@ export function VolumeBackups({ project, env, service, volumes }: { project: str
 
   return (
     <div className="flex flex-col gap-3">
-      <h2>Backups</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <h2>Backups</h2>
+        {volumes.length > 0 && <DrillSwitch project={project} env={env} service={service} volume={volumes[0].name} onChange={() => setDrillRev((n) => n + 1)} />}
+      </div>
       <p className="text-kumo-subtle">{`Each volume nightly, encrypted to your recovery key, kept off this server: ${kept(view.data?.form.keep)}.`}</p>
       <Callout tone="warn">A volume is read while the app runs: a file being written at that moment may be cut. Keep what must be exact in Postgres.</Callout>
       {err && <Callout tone="bad">{err}</Callout>}
@@ -216,6 +220,7 @@ export function VolumeBackups({ project, env, service, volumes }: { project: str
               <Button aria-label={`Back up ${v.name} now`} disabled={backing.includes(v.name)} onClick={() => backUp(v.name)}>Back up now</Button>
             </div>
             {rows.length === 0 ? <p className="text-kumo-subtle">No backups of {v.name} yet.</p> : <BackupRows rows={rows} onRestore={(b) => (setRestoring(b), setTyped(""), setSource(""))} />}
+            <Drill key={drillRev} project={project} env={env} service={service} volume={v.name} />
           </section>
         );
       })}

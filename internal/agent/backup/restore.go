@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"filippo.io/age"
 	"github.com/minio/minio-go/v7"
@@ -135,6 +136,27 @@ func (f *firstErr) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type handoff struct {
+	mu    sync.Mutex
+	r     io.Reader
+	taken bool
+}
+
+func (h *handoff) Read(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.taken {
+		return 0, io.EOF
+	}
+	return h.r.Read(p)
+}
+
+func (h *handoff) take() {
+	h.mu.Lock()
+	h.taken = true
+	h.mu.Unlock()
+}
+
 func run(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, stdin io.Reader) error {
 	exit, stderr, err := rt.RunOnce(ctx, spec, stdin, nil)
 	if err == nil && exit != 0 {
@@ -233,10 +255,10 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
-	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, restoreWording)
+	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, nil, restoreWording)
 }
 
-func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout io.Writer, words wording) error {
+func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout, tap io.Writer, words wording) error {
 	f, err := verified(r, sum, words.aborted)
 	if err != nil {
 		return err
@@ -246,8 +268,16 @@ func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.Conta
 	if err != nil {
 		return fmt.Errorf("%s: %w", words.decrypt, err)
 	}
+	if tap != nil {
+		plain = io.TeeReader(plain, tap)
+	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
-	exit, stderr, err := rt.RunOnce(ctx, spec, in, stdout)
+	stdin := &handoff{r: in}
+	exit, stderr, err := rt.RunOnce(ctx, spec, stdin, stdout)
+	stdin.take()
+	if tap != nil && err == nil && exit == 0 {
+		_, err = io.Copy(io.Discard, in)
+	}
 	if err == nil && in.err != nil {
 		err = fmt.Errorf("reading the backup: %w", in.err)
 	}

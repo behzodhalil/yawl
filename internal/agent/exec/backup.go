@@ -43,21 +43,36 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 			Cmd: []string{"pg_basebackup", "-h", a.Name, "-U", "app", "-D", "-", "-Ft", "-X", "none"}}
 		size, sum, err = backup.DumpSpec(ctx, d.rt, spec, rec, target(a.Storage), a.Key)
 	} else if e, found := engines[a.Kind]; found && e.dump != nil {
-		size, sum, err = backup.DumpSpec(ctx, d.rt, clientSpec(e, image, network, a.Name, string(pw), e.dump(a.Name)), rec, target(a.Storage), a.Key)
+		var extra []age.Recipient
+		if r := drillRecipes[a.Kind]; a.Drill && r.baseline != nil {
+			extra, drillKey, stats = d.drillExtras(ctx, clientSpec(e, image, network, a.Name, string(pw), r.baseline(a.Name)), a.Name)
+		}
+		size, sum, err = backup.DumpSpec(ctx, d.rt, clientSpec(e, image, network, a.Name, string(pw), e.dump(a.Name)), rec, target(a.Storage), a.Key, extra...)
 	} else if isPostgres(a.Kind) {
 		db := backup.DB{Image: image, Network: network, Host: a.Name, Password: string(pw)}
 		var extra []age.Recipient
 		if a.Drill {
-			extra, drillKey, stats = d.drillExtras(ctx, db)
+			extra, drillKey, stats = d.drillExtras(ctx, postgresBaseline(db), a.Name)
 		}
 		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
 	} else {
+		var extra []age.Recipient
+		if a.Drill {
+			extra, drillKey, stats = d.drillExtras(ctx, valkeyBaseline(image, network, a.Name, string(pw)), a.Name)
+		}
 		resume, cause := d.pauseRewrites(ctx, image, network, a.Name, string(pw))
 		if cause != "" {
 			return proto.Result{Cause: cause}
 		}
-		size, sum, err = backup.DumpVolume(ctx, d.rt, volume, rec, target(a.Storage), a.Key)
+		var count *backup.TarCount
+		size, sum, count, err = backup.DumpVolumeCounted(ctx, d.rt, volume, rec, target(a.Storage), a.Key, extra...)
 		resume()
+		if stats != nil {
+			stats.SizeBytes = size
+			if count != nil {
+				stats.SizeBytes = count.Bytes
+			}
+		}
 	}
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
@@ -93,8 +108,7 @@ func (d *Dispatcher) deleteBackups(ctx context.Context, a proto.DeleteBackupsArg
 func (d *Dispatcher) pauseRewrites(ctx context.Context, image, network, host, pw string) (resume func(), cause string) {
 	cli := func(args ...string) (string, string) {
 		var out bytes.Buffer
-		spec := runtime.ContainerSpec{Image: image, Network: network,
-			Cmd: append([]string{"valkey-cli", "-h", host, "-a", pw, "--no-auth-warning"}, args...)}
+		spec := clientSpec(engines["valkey"], image, network, host, pw, append([]string{"valkey-cli", "-h", host}, args...))
 		exit, stderr, err := d.rt.RunOnce(context.WithoutCancel(ctx), spec, nil, &out)
 		if err != nil {
 			return "", err.Error()

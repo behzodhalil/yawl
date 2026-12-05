@@ -22,7 +22,10 @@ func (a *App) Backup(ctx context.Context, serviceID, actor string) (id string, e
 	return id, err
 }
 
-var ErrNotCreated = errors.New("has not been created yet; deploy it first")
+var (
+	ErrNotCreated  = errors.New("has not been created yet; deploy it first")
+	ErrNotDeployed = errors.New("has not been deployed yet; deploy it first")
+)
 
 func (a *App) queueBackup(ctx context.Context, q *db.Queries, serviceID, actor string) (string, error) {
 	svc, err := q.GetService(ctx, serviceID)
@@ -153,18 +156,24 @@ func (a *App) backupVolume(ctx context.Context, serviceID, volume, actor string,
 	if !hasVolume(svc.VolumesJson, volume) && !(detached && slices.Contains(AllVolumes(svc.VolumesJson, svc.VolumesKept), volume)) {
 		return "", fmt.Errorf("%s has no volume %s", svc.Name, volume)
 	}
+	var id string
+	err = a.St.Tx(ctx, func(q *db.Queries) error {
+		id, err = a.queueVolumeBackup(ctx, q, svc, volume, actor)
+		return err
+	})
+	return id, err
+}
+
+func (a *App) queueVolumeBackup(ctx context.Context, q *db.Queries, svc db.GetServiceRow, volume, actor string) (string, error) {
 	if !svc.CurrentDeployID.Valid {
-		return "", fmt.Errorf("%s has not been deployed yet; deploy it first", svc.Name)
+		return "", fmt.Errorf("%s %w", svc.Name, ErrNotDeployed)
 	}
 	id, now := store.NewID("bak_"), a.Now()
 	key := fmt.Sprintf("yawl/%s/%s/%s/volumes/%s/%s-%s.tar.age", svc.Project, svc.Env, svc.Name, volume, now.UTC().Format("20060102T150405Z"), id)
-	err = a.St.Tx(ctx, func(q *db.Queries) error {
-		if err := q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: svc.ID, ObjectKey: key, Volume: volume, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}); err != nil {
-			return err
-		}
-		return Event(ctx, q, now.UnixMilli(), "backup.queued", id, actor, map[string]string{"service": svc.ID, "volume": volume})
-	})
-	return id, err
+	if err := q.InsertBackup(ctx, db.InsertBackupParams{ID: id, ServiceID: svc.ID, ObjectKey: key, Volume: volume, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}); err != nil {
+		return "", err
+	}
+	return id, Event(ctx, q, now.UnixMilli(), "backup.queued", id, actor, map[string]string{"service": svc.ID, "volume": volume})
 }
 
 func Volumes(js string) []spec.Volume {

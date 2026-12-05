@@ -342,6 +342,8 @@ func (d *Docker) PruneImages(ctx context.Context, repo string, keep []string) er
 	return nil
 }
 
+var stdinJoinGrace = 10 * time.Second
+
 func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, stdout io.Writer) (int, string, error) {
 	if err := d.pullIfMissing(ctx, s.Image); err != nil {
 		return 0, "", err
@@ -388,8 +390,17 @@ func (d *Docker) RunOnce(ctx context.Context, s ContainerSpec, stdin io.Reader, 
 	if _, err := d.C.ContainerStart(ctx, res.ID, client.ContainerStartOptions{}); err != nil {
 		return 0, "", err
 	}
-	stdinErr := make(chan error, 1)
+	stdinErr, stdinDone := make(chan error, 1), make(chan struct{})
+	defer func() {
+		att.Close()
+		select {
+		case <-stdinDone:
+		case <-ctx.Done():
+		case <-time.After(stdinJoinGrace):
+		}
+	}()
 	go func() {
+		defer close(stdinDone)
 		if stdin != nil {
 			if _, err := io.Copy(att.Conn, stdin); err != nil {
 				stdinErr <- err

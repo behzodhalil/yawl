@@ -1,10 +1,12 @@
 package exec
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -47,8 +49,20 @@ func TestEnsureValkeyFake(t *testing.T) {
 		t.Fatalf("spec %+v", s)
 	}
 	probe := rt.Ran[len(rt.Ran)-1].Spec
-	if probe.Image != "valkey/valkey:8" || strings.Join(probe.Cmd, " ") != "valkey-cli -h cache -a "+string(pw)+" --no-auth-warning ping" {
+	if probe.Image != "valkey/valkey:8" || strings.Join(probe.Cmd, " ") != "valkey-cli -h cache ping" || !slices.Equal(probe.Env, []string{"REDISCLI_AUTH=" + string(pw)}) {
 		t.Fatalf("probe %+v", probe)
+	}
+}
+
+func passwordOffArgv(t *testing.T, ran []runtime.Run, pw string) {
+	t.Helper()
+	for _, r := range ran {
+		if strings.Contains(strings.Join(r.Spec.Cmd, " "), pw) {
+			t.Fatalf("password on argv: %v", r.Spec.Cmd)
+		}
+		if r.Spec.Cmd[0] != "tar" && !slices.Contains(r.Spec.Env, "REDISCLI_AUTH="+pw) {
+			t.Fatalf("no REDISCLI_AUTH: %+v", r.Spec)
+		}
 	}
 }
 
@@ -182,5 +196,118 @@ func TestEnsureRecreatesOnCommandChange(t *testing.T) {
 	}
 	if l := rt.Started[1].Labels["yawl.cmd"]; l == "" || strings.Contains(l, "--requirepass") {
 		t.Fatalf("label %q", l)
+	}
+}
+
+func tarOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	w.WriteHeader(&tar.Header{Name: "./", Typeflag: tar.TypeDir, Mode: 0o755})
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		w.WriteHeader(&tar.Header{Name: "./" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(files[name]))})
+		io.WriteString(w, files[name])
+	}
+	w.Close()
+	return b.Bytes()
+}
+
+func TestBackupValkeyWithDrill(t *testing.T) {
+	volume := tarOf(t, map[string]string{"appendonlydir/appendonly.aof.1.base.rdb": "REDIS0011", "appendonlydir/appendonly.aof.manifest": "file x"})
+	rt := &runtime.Fake{OnRun: func(s runtime.ContainerSpec, _ []byte) (string, int, string, error) {
+		joined := strings.Join(s.Cmd, " ")
+		switch {
+		case strings.Contains(joined, "used_memory"):
+			return `{"size":0,"tables":{"keys":100},"used_memory":5000000}`, 0, "", nil
+		case slices.Contains(s.Cmd, "INFO"):
+			return "aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n", 0, "", nil
+		case s.Cmd[0] == "tar":
+			return string(volume), 0, "", nil
+		}
+		return "", 0, "", nil
+	}}
+	kr, sealTo := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	pub, _, _ := seal.GenerateKey()
+	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: "valkey", Project: "acme", Env: "production", Name: "cache", Version: 8,
+		Password: sealTo("pw-123456"), Key: "k", RecoveryPubkey: pub.String(), Drill: true,
+		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+	var data proto.BackupData
+	json.Unmarshal(res.Data, &data)
+	id, _ := backup.DrillKey(d.DrillDir)
+	if !res.OK || data.DrillKey != backup.Fingerprint(id.Recipient()) || data.Stats == nil {
+		t.Fatalf("%+v %+v", res, data)
+	}
+	if s := data.Stats; s.SizeBytes != 15 || s.Tables["keys"] != 100 || len(s.Tables) != 1 || s.UsedMemory != 5000000 {
+		t.Fatalf("stats %+v", s)
+	}
+	var order []string
+	for _, r := range rt.Ran {
+		order = append(order, r.Spec.Cmd[0])
+	}
+	if b, pause, dump := slices.Index(order, "sh"), slices.Index(order, "valkey-cli"), slices.Index(order, "tar"); b < 0 || pause < b || dump < pause {
+		t.Fatalf("want baseline, pause, dump: %v", order)
+	}
+	passwordOffArgv(t, rt.Ran, "pw-123456")
+}
+
+func TestBackupValkeyUncountedTarKeepsSize(t *testing.T) {
+	rt := &runtime.Fake{OnRun: func(s runtime.ContainerSpec, _ []byte) (string, int, string, error) {
+		joined := strings.Join(s.Cmd, " ")
+		switch {
+		case strings.Contains(joined, "used_memory"):
+			return `{"size":0,"tables":{"keys":100},"used_memory":5000000}`, 0, "", nil
+		case slices.Contains(s.Cmd, "INFO"):
+			return "aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n", 0, "", nil
+		case s.Cmd[0] == "tar":
+			return strings.Repeat("not a tar ", 100), 0, "", nil
+		}
+		return "", 0, "", nil
+	}}
+	kr, sealTo := keyring(t)
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	pub, _, _ := seal.GenerateKey()
+	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: "valkey", Project: "acme", Env: "production", Name: "cache", Version: 8,
+		Password: sealTo("pw-123456"), Key: "k", RecoveryPubkey: pub.String(), Drill: true,
+		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+	var data proto.BackupData
+	json.Unmarshal(res.Data, &data)
+	if !res.OK || data.Stats == nil || data.Size < 1000 || data.Stats.SizeBytes != data.Size {
+		t.Fatalf("%+v %+v", res, data.Stats)
+	}
+}
+
+func TestBackupVolumeWithDrill(t *testing.T) {
+	for _, drill := range []bool{true, false} {
+		volume := tarOf(t, map[string]string{"a.txt": "hello", "empty": ""})
+		rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) { return string(volume), 0, "", nil }}
+		kr, _ := keyring(t)
+		d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+		d.Keys = kr
+		d.DrillDir = t.TempDir()
+		pub, _, _ := seal.GenerateKey()
+		res := d.Handle(context.Background(), cmd(t, proto.CmdBackupVolume, proto.BackupVolumeArgs{Project: "acme", Env: "production", Service: "web", Name: "uploads",
+			Key: "k", RecoveryPubkey: pub.String(), Drill: drill,
+			Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "a", SecretKey: "s", Insecure: true}}))
+		var data proto.BackupData
+		json.Unmarshal(res.Data, &data)
+		if !res.OK || data.Size == 0 {
+			t.Fatalf("drill %v: %+v", drill, res)
+		}
+		if !drill {
+			if data.DrillKey != "" || data.Stats != nil {
+				t.Fatalf("no drill asked: %+v", data)
+			}
+			continue
+		}
+		id, _ := backup.DrillKey(d.DrillDir)
+		if data.DrillKey != backup.Fingerprint(id.Recipient()) || data.Stats == nil || data.Stats.SizeBytes != 5 ||
+			!maps.Equal(data.Stats.Tables, map[string]int64{"files": 2, "bytes": 5}) {
+			t.Fatalf("%+v %+v", data, data.Stats)
+		}
 	}
 }

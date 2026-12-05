@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/behzodhalil/yawl/internal/server/app"
@@ -19,12 +20,15 @@ type DrillView struct {
 	Cause      string `json:"cause,omitempty"`
 	RestoreMs  int64  `json:"restore_ms,omitempty"`
 	Tables     int64  `json:"tables,omitempty"`
+	Keys       *int64 `json:"keys,omitempty"`
+	Files      *int64 `json:"files,omitempty"`
 	CreatedAt  int64  `json:"created_at"`
 	FinishedAt int64  `json:"finished_at,omitempty"`
 }
 
 type DrillStatusView struct {
 	Supported    bool        `json:"supported"`
+	Reason       string      `json:"reason,omitempty"`
 	Enabled      bool        `json:"enabled"`
 	PanelEnabled bool        `json:"panel_enabled"`
 	LastOK       *DrillView  `json:"last_ok"`
@@ -45,11 +49,17 @@ func (h *handler) routesDrill(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings/drill", h.setDrillSetting)
 }
 
-func drillView(d db.Drill) DrillView {
-	var tables map[string]int64
-	json.Unmarshal([]byte(d.TablesJson), &tables)
-	return DrillView{ID: d.ID, BackupID: d.BackupID, State: d.State, Cause: d.Cause, RestoreMs: d.RestoreMs, Tables: int64(len(tables)),
+func drillView(d db.Drill, kind string) DrillView {
+	var rows map[string]int64
+	json.Unmarshal([]byte(d.TablesJson), &rows)
+	v := DrillView{ID: d.ID, BackupID: d.BackupID, State: d.State, Cause: d.Cause, RestoreMs: d.RestoreMs, Tables: int64(len(rows)),
 		CreatedAt: d.CreatedAt, FinishedAt: d.FinishedAt.Int64}
+	if n, ok := rows["files"]; ok && d.Volume != "" {
+		v.Tables, v.Files = 0, &n
+	} else if n, ok := rows["keys"]; ok && kind == "valkey" {
+		v.Tables, v.Keys = 0, &n
+	}
+	return v
 }
 
 func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
@@ -58,36 +68,39 @@ func (h *handler) drills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := h.a.St.Q
-	out := DrillStatusView{Supported: svc.Kind == "postgres", PanelEnabled: app.DrillsOn(r.Context(), q), Drills: []DrillView{}}
-	if !out.Supported {
-		writeJSON(w, out)
-		return
-	}
+	volume := r.URL.Query().Get("volume")
+	out := DrillStatusView{PanelEnabled: app.DrillsOn(r.Context(), q), Drills: []DrillView{}}
 	full, err := q.GetService(r.Context(), svc.ID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if err := app.CheckDrillTarget(full, volume); err != nil {
+		out.Reason = err.Error()
+		writeJSON(w, out)
+		return
+	}
+	out.Supported = true
 	out.Enabled = full.Drill == 1
-	rows, err := q.ListDrills(r.Context(), db.ListDrillsParams{ServiceID: svc.ID, Limit: drillsShown})
+	rows, err := q.ListDrills(r.Context(), db.ListDrillsParams{ServiceID: svc.ID, Volume: volume, Limit: drillsShown})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	for _, d := range rows {
-		out.Drills = append(out.Drills, drillView(d))
+		out.Drills = append(out.Drills, drillView(d, full.Kind))
 	}
-	if d, err := q.LatestOKDrill(r.Context(), svc.ID); err == nil {
-		v := drillView(d)
+	if d, err := q.LatestOKDrill(r.Context(), db.LatestOKDrillParams{ServiceID: svc.ID, Volume: volume}); err == nil {
+		v := drillView(d, full.Kind)
 		out.LastOK = &v
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if rpo, ok := h.a.RPO(r.Context(), svc.ID, h.a.Now()); ok {
+	if rpo, ok := h.a.RPO(r.Context(), svc.ID, volume, h.a.Now()); ok {
 		out.RPOMs = rpo.Milliseconds()
 	}
-	if rto, ok := h.a.RTO(r.Context(), svc.ID); ok {
+	if rto, ok := h.a.RTO(r.Context(), svc.ID, volume); ok {
 		out.RTOMs = rto.Milliseconds()
 	}
 	writeJSON(w, out)
@@ -98,7 +111,14 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := h.a.QueueDrill(r.Context(), svc.ID, actor(r))
+	var in struct {
+		Volume string `json:"volume"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `the body is empty or {"volume": "<name>"}`, http.StatusBadRequest)
+		return
+	}
+	id, err := h.a.QueueDrill(r.Context(), svc.ID, in.Volume, actor(r))
 	if err != nil {
 		drillError(w, err)
 		return
@@ -108,7 +128,7 @@ func (h *handler) runDrill(w http.ResponseWriter, r *http.Request) {
 
 func drillError(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
-	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrDrillsPostgresOnly) || errors.Is(err, app.ErrNotCreated) {
+	if errors.Is(err, app.ErrDrillsOff) || errors.Is(err, app.ErrNoDrillTarget) || errors.Is(err, app.ErrNotCreated) || errors.Is(err, app.ErrNotDeployed) {
 		code = http.StatusBadRequest
 	}
 	http.Error(w, err.Error(), code)

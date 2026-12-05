@@ -177,9 +177,9 @@ func TestVolumeRoundTrip(t *testing.T) {
 	}
 	sh("mkdir -p /data/up && echo kept > /data/up/note")
 	pub, priv, _ := seal.GenerateKey()
-	_, sum, err := DumpVolume(ctx, rt, vol, pub, tg, "yawl/t/p/api/volumes/up/one.tar.age")
-	if err != nil {
-		t.Fatal(err)
+	_, sum, count, err := DumpVolumeCounted(ctx, rt, vol, pub, tg, "yawl/t/p/api/volumes/up/one.tar.age")
+	if err != nil || count == nil || count.Files != 1 || count.Bytes != 5 {
+		t.Fatalf("%+v %v", count, err)
 	}
 	sh("rm -rf /data/up && echo stray > /data/other")
 	id, _ := Identity(priv)

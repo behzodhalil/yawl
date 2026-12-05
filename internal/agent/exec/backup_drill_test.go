@@ -120,3 +120,69 @@ func TestBrokenDrillKeyFailsBackupNot(t *testing.T) {
 		t.Fatalf("%+v ran %+v", data, rt.Ran)
 	}
 }
+
+func TestBackupWithDrillEveryDumpKind(t *testing.T) {
+	for kind, marks := range map[string][]string{
+		"mysql":      {"mysql", "information_schema_stats_expiry = 0", "TABLE_ROWS"},
+		"mariadb":    {"mariadb", "TABLE_ROWS"},
+		"mongodb":    {"mongosh", "estimatedDocumentCount()"},
+		"clickhouse": {"clickhouse-client", "total_rows", "bytes_on_disk"},
+	} {
+		calls := 0
+		rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+			calls++
+			if calls == 1 {
+				return `{"size":2000,"tables":{"app.t":3}}`, 0, "", nil
+			}
+			return "dump-bytes", 0, "", nil
+		}}
+		kr, sealTo := keyring(t)
+		d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+		d.Keys = kr
+		d.DrillDir = t.TempDir()
+		rec, _, _ := seal.GenerateKey()
+		res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: kind, Project: "acme", Env: "production", Name: "acme-db", Version: 8,
+			Password: sealTo("pw-123456"), Drill: true, Key: "k", RecoveryPubkey: rec.String(),
+			Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true}}))
+		var data proto.BackupData
+		json.Unmarshal(res.Data, &data)
+		id, _ := backup.DrillKey(d.DrillDir)
+		if !res.OK || data.DrillKey != backup.Fingerprint(id.Recipient()) || data.Stats == nil || data.Stats.SizeBytes != 2000 || data.Stats.Tables["app.t"] != 3 {
+			t.Fatalf("%s: %+v %+v", kind, res, data)
+		}
+		if len(rt.Ran) != 2 || !slices.Equal(rt.Ran[1].Spec.Cmd, engines[kind].dump("acme-db")) {
+			t.Fatalf("%s: ran %+v", kind, rt.Ran)
+		}
+		baseline := strings.Join(rt.Ran[0].Spec.Cmd, " ")
+		for _, m := range marks {
+			if !strings.Contains(baseline, m) {
+				t.Fatalf("%s: baseline %q lacks %q", kind, baseline, m)
+			}
+		}
+		if kind == "mariadb" && strings.Contains(baseline, "stats_expiry") {
+			t.Fatalf("mariadb has no information_schema_stats_expiry: %q", baseline)
+		}
+		if rt.Ran[0].Spec.Network != "yawl-acme-production" || len(rt.Ran[0].Spec.Env) == 0 {
+			t.Fatalf("%s: baseline spec %+v", kind, rt.Ran[0].Spec)
+		}
+	}
+}
+
+func TestBackupWithoutDrillRunsNoBaselineForAnyKind(t *testing.T) {
+	for _, kind := range []string{"mysql", "mariadb", "mongodb", "clickhouse"} {
+		rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) { return "dump-bytes", 0, "", nil }}
+		kr, sealTo := keyring(t)
+		d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+		d.Keys = kr
+		d.DrillDir = t.TempDir()
+		rec, _, _ := seal.GenerateKey()
+		res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, proto.BackupArgs{Kind: kind, Project: "acme", Env: "production", Name: "acme-db", Version: 8,
+			Password: sealTo("pw-123456"), Key: "k", RecoveryPubkey: rec.String(),
+			Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true}}))
+		var data proto.BackupData
+		json.Unmarshal(res.Data, &data)
+		if !res.OK || data.DrillKey != "" || data.Stats != nil || len(rt.Ran) != 1 {
+			t.Fatalf("%s: %+v %+v ran %d", kind, res, data, len(rt.Ran))
+		}
+	}
+}

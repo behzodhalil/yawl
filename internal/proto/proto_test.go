@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,18 @@ func TestVolumeName(t *testing.T) {
 	for _, bad := range [][4]string{{"acme", "production", "api", "x_y"}, {"acme", "", "api", "x"}, {"acme", "production", "../api", "x"}, {"Acme", "p", "s", "x"}} {
 		if _, err := VolumeName(bad[0], bad[1], bad[2], bad[3]); err == nil {
 			t.Fatalf("%v accepted", bad)
+		}
+	}
+}
+
+func TestDrillFieldsLeaveOldWireAlone(t *testing.T) {
+	for _, v := range []any{BackupVolumeArgs{}, DBStats{}} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(b); strings.Contains(s, "Drill") || strings.Contains(s, "used_memory") {
+			t.Fatalf("%s", s)
 		}
 	}
 }

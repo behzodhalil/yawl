@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pressly/goose/v3"
 
 	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
@@ -97,5 +100,30 @@ func TestStatusDeploysUsesIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan, "USING INDEX deploys_created_at") {
 		t.Fatalf("plan:\n%s", plan)
+	}
+}
+
+func TestDrillTargetsMigrationRestampsOnAt(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	if err := goose.DownTo(s.DB, "migrations", 50); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Q.SetSetting(ctx, db.SetSettingParams{Key: "drill.on_at", Value: "1764720000000"}); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Truncate(time.Second)
+	if err := goose.UpTo(s.DB, "migrations", 51); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Q.GetSetting(ctx, "drill.on_at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, _ := strconv.ParseInt(v, 10, 64); at < before.UnixMilli() || at > time.Now().UnixMilli() || at%1000 != 0 {
+		t.Fatalf("drill.on_at %q, want now in whole seconds", v)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('drills') WHERE name = 'volume'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("drills.volume: %d %v", n, err)
 	}
 }
