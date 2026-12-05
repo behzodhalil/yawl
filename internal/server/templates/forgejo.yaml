@@ -1,0 +1,31 @@
+id: forgejo
+title: Forgejo
+line: Git hosting with issues, pull requests and Actions.
+category: tools
+new: true
+icons: [forgejo]
+note: Open it and register; the first account is the admin. Clone over HTTPS; Git over SSH is off, as Yawl publishes one HTTP port.
+services:
+  - {name: forgejo-db, kind: postgres, memory: 256MB}
+  # Forgejo reads its database as separate fields, so the shell takes the password out of the reference;
+  # the image's entrypoint runs first and then this.
+  # The image also starts sshd on port 22, which Yawl's health check takes for the app's port; Git over SSH
+  # is off, so the shell removes that service before s6 starts.
+  - name: forgejo
+    kind: web
+    image: "codeberg.org/forgejo/forgejo:17.0.2"
+    port: 3000
+    health_path: /api/healthz
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export FORGEJO__DATABASE__PASSWD="${p%%@*}"; rm -rf /etc/s6/openssh; exec /usr/bin/s6-svscan /etc/s6']
+    volumes: [{name: data, path: /data}]
+    memory: 512MB
+vars:
+  - {service: forgejo, key: DATABASE_URL, kind: ref, value: forgejo-db.url}
+  - {service: forgejo, key: FORGEJO__DATABASE__DB_TYPE, kind: fixed, value: postgres}
+  - {service: forgejo, key: FORGEJO__DATABASE__HOST, kind: fixed, value: "forgejo-db:5432"}
+  - {service: forgejo, key: FORGEJO__DATABASE__NAME, kind: fixed, value: app}
+  - {service: forgejo, key: FORGEJO__DATABASE__USER, kind: fixed, value: app}
+  - {service: forgejo, key: FORGEJO__DATABASE__SSL_MODE, kind: fixed, value: disable}
+  - {service: forgejo, key: FORGEJO__SECURITY__INSTALL_LOCK, kind: fixed, value: "true"}
+  - {service: forgejo, key: FORGEJO__SECURITY__SECRET_KEY, kind: generate}
+  - {service: forgejo, key: FORGEJO__SERVER__DISABLE_SSH, kind: fixed, value: "true"}
