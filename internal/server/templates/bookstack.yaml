@@ -8,7 +8,7 @@ note: Log in with your email and the password shown below; it is kept in booksta
 services:
   - {name: bookstack-db, kind: mariadb, memory: 512MB}
   # BookStack starts with admin@admin.com and the password password; its create-admin --initial replaces that
-  # account and exits 2 once another admin exists, so the release treats only 1 as a failure. s6-overlay's /init
+  # account (exit 0) and exits 2 once another admin exists; the release accepts only those two. s6-overlay's /init
   # hands a command an empty environment, and with-contenv gives it the service's variables back.
   - name: bookstack
     kind: web
@@ -16,7 +16,7 @@ services:
     port: 80
     health_path: /status
     health_timeout: 5m
-    release: [with-contenv, sh, -c, 's6-setuidgid abc php /app/www/artisan bookstack:create-admin --initial --email="$BOOKSTACK_ADMIN_EMAIL" --name=Admin --password="$BOOKSTACK_ADMIN_PASSWORD"; test $? -ne 1']
+    release: [with-contenv, sh, -c, 's6-setuidgid abc php /app/www/artisan bookstack:create-admin --initial --email="$BOOKSTACK_ADMIN_EMAIL" --name=Admin --password="$BOOKSTACK_ADMIN_PASSWORD"; rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ]']
     volumes: [{name: config, path: /config}]
     memory: 512MB
 vars:
