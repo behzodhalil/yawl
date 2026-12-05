@@ -58,6 +58,27 @@ describe("Templates", () => {
     expect(polled).toBeGreaterThan(1);
   });
 
+  it("asks a key once and gives one generated value to every service that has the key", async () => {
+    const vars = vi.spyOn(seal, "setVar").mockResolvedValue();
+    vi.spyOn(seal, "setRef").mockResolvedValue();
+    const twin = { ...umami, services: [{ name: "app", kind: "web", port: 3000, memory: "512MB" }, { name: "app-worker", kind: "worker", memory: "512MB" }],
+      vars: ["app", "app-worker"].flatMap((service) => [{ service, key: "SECRET", kind: "generate" }, { service, key: "SITE", kind: "ask", label: "Its address" }]) };
+    fakeApi({ "GET /api/templates": cards, "GET /api/templates/umami": twin, [`POST ${E}/templates/umami`]: plan, [`GET ${E}/keys`]: keys,
+      "POST /api/services/acme/production/app/deploys": { deploy_id: "d1" }, "POST /api/services/acme/production/app-worker/deploys": { deploy_id: "d2" },
+      "GET /api/deploys/d1": { state: "live" }, "GET /api/deploys/d2": { state: "live" } });
+    render(<Templates project="acme" env="production" poll={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Umami/ }));
+    expect(await screen.findAllByLabelText("Its address")).toHaveLength(1);
+    expect(screen.getByText("SECRET is generated and shown once, then kept as a secret variable.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Its address"), { target: { value: "https://app.acme.uz" } });
+    fireEvent.click(screen.getByRole("button", { name: "Deploy template" }));
+    expect(await screen.findByText("Log in as admin.")).toBeTruthy();
+    const secrets = vars.mock.calls.filter((c) => c[1] === "SECRET");
+    expect(secrets.map((c) => c[0])).toEqual(["/api/services/acme/production/app", "/api/services/acme/production/app-worker"]);
+    expect(secrets[1][2]).toBe(secrets[0][2]);
+    expect(vars.mock.calls.filter((c) => c[1] === "SITE").map((c) => c[2])).toEqual(["https://app.acme.uz", "https://app.acme.uz"]);
+  });
+
   it("keeps Deploy template off until every asked value is filled", async () => {
     fakeApi({ "GET /api/templates": cards, "GET /api/templates/umami": umami, [`POST ${E}/templates/umami`]: plan });
     render(<Templates project="acme" env="production" />);
