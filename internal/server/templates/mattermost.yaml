@@ -4,7 +4,7 @@ line: Team chat with channels, threads and calls.
 category: tools
 new: true
 icons: [mattermost]
-note: Open it and create the first account, the system admin.
+note: Runs only on an amd64 server, the one platform Mattermost publishes. Create the first account right after installing; it is the system admin. Others join with an invite link.
 services:
   - {name: mattermost-db, kind: postgres, memory: 256MB}
   # Mattermost publishes this image for amd64 only.

@@ -4,7 +4,7 @@ line: No-code automations between your apps.
 category: automation
 new: true
 icons: [activepieces]
-note: Open it and sign up; the first account owns the instance.
+note: Sign up right after installing; the first account owns the instance.
 services:
   - {name: activepieces-db, kind: postgres, memory: 256MB}
   - {name: activepieces-cache, kind: valkey, memory: 128MB}

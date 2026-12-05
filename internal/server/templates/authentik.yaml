@@ -4,7 +4,7 @@ line: Single sign-on and user management for your apps.
 category: backend
 new: true
 icons: [authentik]
-note: Open /if/flow/initial-setup/ on its address and set the email and password of akadmin, the first admin.
+note: Log in as akadmin with the password shown below; it is kept in authentik's Environment and read only on the first start.
 services:
   - {name: authentik-db, kind: postgres, memory: 256MB}
   # authentik reads its database as separate fields. Its entrypoint hands sh through, so the shell takes the
@@ -27,3 +27,6 @@ vars:
   - {service: authentik, key: AUTHENTIK_SECRET_KEY, kind: generate}
   - {service: authentik, key: AUTHENTIK_LISTEN__METRICS, kind: fixed, value: "127.0.0.1:9300"}
   - {service: authentik, key: AUTHENTIK_LISTEN__HTTPS, kind: fixed, value: "127.0.0.1:9443"}
+  - {service: authentik, key: AUTHENTIK_BOOTSTRAP_EMAIL, kind: ask, label: "Your email, to log in as the first admin"}
+  - {service: authentik, key: AUTHENTIK_BOOTSTRAP_PASSWORD, kind: generate}
+  - {service: authentik, key: AUTHENTIK_WEB__BASE_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

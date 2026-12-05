@@ -4,7 +4,7 @@ line: Push notifications to your phone and desktop over plain HTTP.
 category: tools
 new: true
 icons: [ntfy]
-note: Anyone can publish and subscribe until you add users. In ntfy's Terminal run ntfy user add --role=admin a-name, then set NTFY_AUTH_DEFAULT_ACCESS to deny-all in its Environment.
+note: Nobody can publish or subscribe until you add a user. In ntfy's Terminal run ntfy user add --role=admin a-name; give others access with ntfy access.
 services:
   - {name: ntfy, kind: web, image: "binwiederhier/ntfy:v2.38.3", port: 80, health_path: /v1/health, command: [serve], volumes: [{name: data, path: /var/lib/ntfy}], memory: 128MB}
 vars:
@@ -13,3 +13,4 @@ vars:
   - {service: ntfy, key: NTFY_CACHE_FILE, kind: fixed, value: /var/lib/ntfy/cache.db}
   - {service: ntfy, key: NTFY_AUTH_FILE, kind: fixed, value: /var/lib/ntfy/user.db}
   - {service: ntfy, key: NTFY_ATTACHMENT_CACHE_DIR, kind: fixed, value: /var/lib/ntfy/attachments}
+  - {service: ntfy, key: NTFY_AUTH_DEFAULT_ACCESS, kind: fixed, value: deny-all}

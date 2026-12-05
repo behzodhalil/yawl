@@ -4,7 +4,7 @@ line: Websites and blogs, on MariaDB.
 category: content
 new: true
 icons: [wordpress]
-note: Open it and run the five-minute install; it asks for the site's title and your admin account.
+note: Open it right after installing and run the five-minute install; it asks for the site's title and your admin account, and until then anyone can.
 services:
   - {name: wordpress-db, kind: mariadb, memory: 512MB}
   # WordPress reads its database as separate fields, so the shell takes the password out of the reference,

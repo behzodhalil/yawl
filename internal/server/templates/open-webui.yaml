@@ -4,7 +4,7 @@ line: A chat interface for language models, with documents kept in pgvector.
 category: tools
 new: true
 icons: [open-webui]
-note: Open it and create the first account, the admin. Add an OpenAI-compatible connection in the Admin Panel, under Settings and Connections; LiteLLM is one.
+note: Log in with your email and the password shown below; it is kept in open-webui's Environment, and sign-up is off. Add an OpenAI-compatible connection in the Admin Panel, under Settings and Connections; LiteLLM is one.
 services:
   - {name: open-webui-db, kind: postgres, memory: 256MB}
   - {name: open-webui, kind: web, image: "ghcr.io/open-webui/open-webui:v0.13.5", port: 8080, health_path: /health, health_timeout: 10m, volumes: [{name: data, path: /app/backend/data}], memory: 2GB}
@@ -12,3 +12,5 @@ vars:
   - {service: open-webui, key: DATABASE_URL, kind: ref, value: open-webui-db.url}
   - {service: open-webui, key: VECTOR_DB, kind: fixed, value: pgvector}
   - {service: open-webui, key: WEBUI_SECRET_KEY, kind: generate}
+  - {service: open-webui, key: WEBUI_ADMIN_EMAIL, kind: ask, label: "Your email, to log in as the first admin"}
+  - {service: open-webui, key: WEBUI_ADMIN_PASSWORD, kind: generate}

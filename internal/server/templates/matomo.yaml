@@ -4,7 +4,7 @@ line: Website analytics you own, on MariaDB.
 category: analytics
 new: true
 icons: [matomo]
-note: Open it and follow the setup; the database step is already filled in.
+note: Open it right after installing and follow the setup, which makes the superuser; the database step is already filled in.
 services:
   - {name: matomo-db, kind: mariadb, memory: 512MB}
   # Matomo reads its database as separate fields, so the shell takes the password out of the reference,

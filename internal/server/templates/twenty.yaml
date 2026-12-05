@@ -4,7 +4,7 @@ line: A CRM for contacts, companies and deals, with a worker for background jobs
 category: tools
 new: true
 icons: [twenty]
-note: Open it and sign up; the first account creates the workspace.
+note: Sign up right after installing; the first account creates the workspace.
 services:
   - {name: twenty-db, kind: postgres, memory: 256MB}
   - {name: twenty-cache, kind: valkey, memory: 128MB}

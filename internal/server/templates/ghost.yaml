@@ -3,7 +3,7 @@ title: Ghost
 line: A blog and newsletter, on MySQL 8.
 category: content
 icons: [ghost]
-note: Open /ghost on its address and create the owner account. Newsletters go out through the Mailgun key you set in Ghost's settings; invites and sign-in emails need Ghost's mail__ settings, lowercase keys that Yawl's Environment does not take.
+note: Open /ghost on its address right after installing and create the owner account. Newsletters go out through the Mailgun key you set in Ghost's settings; invites and sign-in emails need Ghost's mail__ settings, lowercase keys that Yawl's Environment does not take.
 services:
   - {name: ghost-db, kind: mysql, memory: 1GB}
   # Ghost reads its database as separate fields, so the shell takes the password out of the reference

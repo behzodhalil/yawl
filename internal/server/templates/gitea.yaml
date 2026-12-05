@@ -3,7 +3,7 @@ title: Gitea
 line: Git hosting with issues and pull requests.
 category: tools
 icons: [gitea]
-note: Open it and register; the first account is the admin. Clone over HTTPS; Git over SSH is off, as Yawl publishes one HTTP port.
+note: Register right after installing; the first account is the admin. Then set GITEA__SERVICE__DISABLE_REGISTRATION to true in gitea's Environment; until then anyone can register. Clone over HTTPS; Git over SSH is off, as Yawl publishes one HTTP port.
 services:
   - {name: gitea-db, kind: postgres, memory: 256MB}
   # Gitea reads its database as separate fields, so the shell takes the password out of the reference

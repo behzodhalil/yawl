@@ -4,7 +4,7 @@ line: Error tracking that Sentry's SDKs can report to.
 category: analytics
 new: true
 icons: [glitchtip]
-note: Open it and register; the first account is the admin. Point a Sentry SDK at the DSN of a project you make. To send mail, set EMAIL_URL in glitchtip's Environment.
+note: Register right after installing and make the first organization, then set ENABLE_USER_REGISTRATION to false in glitchtip's Environment; until then anyone can register. Point a Sentry SDK at the DSN of a project you make. To send mail, set EMAIL_URL there too.
 services:
   - {name: glitchtip-db, kind: postgres, memory: 256MB}
   - {name: glitchtip-cache, kind: valkey, memory: 128MB}

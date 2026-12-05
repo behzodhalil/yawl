@@ -1,9 +1,0 @@
-id: node-red
-title: Node-RED
-line: Flow-based wiring of devices, APIs and services.
-category: automation
-new: true
-icons: [node-red]
-note: Node-RED's editor has no login of its own and runs code for whoever opens it. Set a password on node-red in its Settings, under Access, right after installing.
-services:
-  - {name: node-red, kind: web, image: "nodered/node-red:5.0.10", port: 1880, volumes: [{name: data, path: /data}], memory: 256MB}

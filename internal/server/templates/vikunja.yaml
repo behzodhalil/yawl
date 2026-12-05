@@ -4,7 +4,7 @@ line: To-do lists, kanban boards and Gantt charts.
 category: tools
 new: true
 icons: [vikunja]
-note: Open it and register; anyone can, until you set VIKUNJA_SERVICE_ENABLEREGISTRATION to false in vikunja's Environment.
+note: Register right after installing, then set VIKUNJA_SERVICE_ENABLEREGISTRATION to false in vikunja's Environment; until then anyone can.
 services:
   # Vikunja reads Postgres only as separate fields and its image has no shell to split a reference, so it keeps
   # SQLite. Its user (1000) can write only /tmp in the image, so the volume and both paths are there.

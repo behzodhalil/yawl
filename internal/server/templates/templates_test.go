@@ -57,9 +57,9 @@ func TestTemplatesParse(t *testing.T) {
 	if !slices.Equal(ids, []string{
 		"activepieces", "actual-budget", "authentik", "bookstack", "directus", "docmost", "docuseal", "excalidraw", "forgejo", "ghost",
 		"gitea", "glitchtip", "grafana-loki", "hasura", "hedgedoc", "linkding", "listmonk", "litellm", "logto", "matomo", "mattermost",
-		"meilisearch", "memos", "metabase", "n8n", "nocodb", "node-red", "ntfy", "open-webui", "paperless-ngx", "planka", "plausible",
+		"meilisearch", "memos", "metabase", "n8n", "nocodb", "ntfy", "open-webui", "paperless-ngx", "planka", "plausible",
 		"pocketbase", "postgrest", "qdrant", "stirling-pdf", "twenty", "typesense", "umami", "unleash", "uptime-kuma", "vaultwarden",
-		"vikunja", "wiki-js", "windmill", "wordpress"}) {
+		"vikunja", "wiki-js", "wordpress"}) {
 		t.Fatal(ids)
 	}
 	g, ok := Get("grafana-loki")
@@ -104,15 +104,14 @@ func TestTemplateImages(t *testing.T) {
 		"litellm": "ghcr.io/berriai/litellm:v1.112.1", "logto": "svhd/logto:1.46.0", "logto-admin": "svhd/logto:1.46.0",
 		"loki": "grafana/loki:3", "matomo": "matomo:6.0.0-apache", "mattermost": "mattermost/mattermost-team-edition:12.1.1",
 		"meilisearch": "getmeili/meilisearch:v1.56.1", "memos": "neosmemo/memos:26.11.3", "metabase": "metabase/metabase:v0.65.3.3",
-		"n8n": "n8nio/n8n:2.46.6", "nocodb": "nocodb/nocodb:2026.10.1", "node-red": "nodered/node-red:5.0.10",
-		"ntfy": "binwiederhier/ntfy:v2.38.3", "open-webui": "ghcr.io/open-webui/open-webui:v0.13.5",
-		"paperless-ngx": "ghcr.io/paperless-ngx/paperless-ngx:3.5.1", "planka": "ghcr.io/plankanban/planka:2.3.1",
-		"plausible": "ghcr.io/plausible/community-edition:v3.2.1", "pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3",
-		"postgrest": "postgrest/postgrest:v16.6", "qdrant": "qdrant/qdrant:v1.20.3", "stirling-pdf": "stirlingtools/stirling-pdf:3.5.0",
-		"twenty": "twentycrm/twenty:v2.67.0", "twenty-worker": "twentycrm/twenty:v2.67.0", "typesense": "typesense/typesense:30.2",
-		"umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2", "unleash": "unleashorg/unleash-server:8.3.1",
-		"uptime-kuma": "louislam/uptime-kuma:2.5.9", "vaultwarden": "vaultwarden/server:1.37.5", "vikunja": "vikunja/vikunja:2.8.0",
-		"wiki-js": "ghcr.io/requarks/wiki:3.8.0", "windmill": "ghcr.io/windmill-labs/windmill:1.898.0", "wordpress": "wordpress:7.1.5-apache"}
+		"n8n": "n8nio/n8n:2.46.6", "nocodb": "nocodb/nocodb:2026.10.1", "ntfy": "binwiederhier/ntfy:v2.38.3",
+		"open-webui": "ghcr.io/open-webui/open-webui:v0.13.5", "paperless-ngx": "ghcr.io/paperless-ngx/paperless-ngx:3.5.1",
+		"planka": "ghcr.io/plankanban/planka:2.3.1", "plausible": "ghcr.io/plausible/community-edition:v3.2.1",
+		"pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3", "postgrest": "postgrest/postgrest:v16.6", "qdrant": "qdrant/qdrant:v1.20.3",
+		"stirling-pdf": "stirlingtools/stirling-pdf:3.5.0", "twenty": "twentycrm/twenty:v2.67.0", "twenty-worker": "twentycrm/twenty:v2.67.0",
+		"typesense": "typesense/typesense:30.2", "umami": "ghcr.io/umami-software/umami:postgresql-v2.20.2",
+		"unleash": "unleashorg/unleash-server:8.3.1", "uptime-kuma": "louislam/uptime-kuma:2.5.9", "vaultwarden": "vaultwarden/server:1.37.5",
+		"vikunja": "vikunja/vikunja:2.8.0", "wiki-js": "ghcr.io/requarks/wiki:3.8.0", "wordpress": "wordpress:7.1.5-apache"}
 	floating := []string{"", "latest", "stable", "main", "master", "nightly", "next", "beta", "edge", "dev"}
 	for _, tp := range All() {
 		for _, s := range tp.Services {

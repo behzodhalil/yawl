@@ -4,6 +4,6 @@ line: Envelope budgeting that syncs between your devices.
 category: tools
 new: true
 icons: [actual-budget]
-note: Open it and set the server password; until you do, anyone who opens it can, so do it right after installing.
+note: Open it right after installing and set the server password; until you do, anyone who opens it can.
 services:
   - {name: actual-budget, kind: web, image: "actualbudget/actual-server:26.12.0", port: 5006, health_path: /health, volumes: [{name: data, path: /data}], memory: 256MB}

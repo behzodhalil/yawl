@@ -4,7 +4,7 @@ line: Sign-in, users and OIDC for your apps, with an admin console.
 category: backend
 new: true
 icons: [logto]
-note: Open logto-admin's address and create the admin account; the first one owns the instance. Your apps sign in through logto's address.
+note: Open logto-admin's address right after installing and create the admin account; the first one owns the instance. Your apps sign in through logto's address.
 services:
   - {name: logto-db, kind: postgres, memory: 256MB}
   # Logto answers its admin console on the core port for ADMIN_ENDPOINT's address once ADMIN_DISABLE_LOCALHOST

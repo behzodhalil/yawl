@@ -4,7 +4,7 @@ line: Wikis and docs that a team edits together.
 category: content
 new: true
 icons: [docmost]
-note: Open it and create the workspace and its owner account.
+note: Open it right after installing and create the workspace and its owner account; later users join by invitation.
 services:
   - {name: docmost-db, kind: postgres, memory: 256MB}
   - {name: docmost-cache, kind: valkey, memory: 128MB}

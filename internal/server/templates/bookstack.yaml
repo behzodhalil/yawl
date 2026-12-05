@@ -4,11 +4,24 @@ line: A wiki of shelves, books and pages, on MariaDB.
 category: content
 new: true
 icons: [bookstack]
-note: Log in as admin@admin.com with the password password, then change both at once.
+note: Log in with your email and the password shown below; it is kept in bookstack's Environment.
 services:
   - {name: bookstack-db, kind: mariadb, memory: 512MB}
-  - {name: bookstack, kind: web, image: "lscr.io/linuxserver/bookstack:26.09.3", port: 80, health_path: /status, health_timeout: 5m, volumes: [{name: config, path: /config}], memory: 512MB}
+  # BookStack starts with admin@admin.com and the password password; its create-admin --initial replaces that
+  # account and exits 2 once another admin exists, so the release treats only 1 as a failure. s6-overlay's /init
+  # hands a command an empty environment, and with-contenv gives it the service's variables back.
+  - name: bookstack
+    kind: web
+    image: "lscr.io/linuxserver/bookstack:26.09.3"
+    port: 80
+    health_path: /status
+    health_timeout: 5m
+    release: [with-contenv, sh, -c, 's6-setuidgid abc php /app/www/artisan bookstack:create-admin --initial --email="$BOOKSTACK_ADMIN_EMAIL" --name=Admin --password="$BOOKSTACK_ADMIN_PASSWORD"; test $? -ne 1']
+    volumes: [{name: config, path: /config}]
+    memory: 512MB
 vars:
   - {service: bookstack, key: DATABASE_URL, kind: ref, value: bookstack-db.url}
   - {service: bookstack, key: APP_KEY, kind: generate}
   - {service: bookstack, key: APP_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: bookstack, key: BOOKSTACK_ADMIN_EMAIL, kind: ask, label: "Your email, to log in as the first admin"}
+  - {service: bookstack, key: BOOKSTACK_ADMIN_PASSWORD, kind: generate}
