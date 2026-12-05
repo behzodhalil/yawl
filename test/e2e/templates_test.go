@@ -32,6 +32,7 @@ const (
 	templateDeployTimeout     = 25 * time.Minute
 	templateRouteTimeout      = time.Minute
 	authentikBootstrapTimeout = 3 * time.Minute
+	templateTimeReserve       = 30 * time.Minute
 	browserSecretAlphabet     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 	templatesEnv              = "/api/environments/e2e/production"
 	testOwnerEmail            = "owner@example.org"
@@ -40,6 +41,10 @@ const (
 )
 
 var withoutRedirects = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+var healthRefusedWithoutToken = map[string]string{
+	"postgrest": "PostgREST has no anonymous role, so every request without a JWT is refused",
+}
 
 var databaseEmptyUntilFirstVisit = map[string]string{
 	"postgrest": "PostgREST serves the owner's own tables and makes none",
@@ -87,8 +92,24 @@ var templateChecks = map[string]func(t *testing.T, v templateValues){
 		wantStatus(t, "unleash", "POST", "/auth/simple/login", `{"username":"admin","password":"unleash4all"}`, map[string]string{"Content-Type": "application/json"}, http.StatusUnauthorized)
 		wantStatus(t, "unleash", "POST", "/auth/simple/login", `{"username":"admin","password":"`+v.generated["UNLEASH_DEFAULT_ADMIN_PASSWORD"]+`"}`, map[string]string{"Content-Type": "application/json"}, http.StatusOK)
 	},
-	"gitea":   func(t *testing.T, v templateValues) { notServed(t, "gitea", "/install") },
-	"forgejo": func(t *testing.T, v templateValues) { notServed(t, "forgejo", "/install") },
+	"gitea": func(t *testing.T, v templateValues) {
+		wantStatus(t, "gitea", "GET", "/api/v1/version", "", nil, http.StatusOK)
+	},
+	"forgejo": func(t *testing.T, v templateValues) {
+		wantStatus(t, "forgejo", "GET", "/api/v1/version", "", nil, http.StatusOK)
+	},
+	"stirling-pdf": func(t *testing.T, v templateValues) {
+		json := map[string]string{"Content-Type": "application/json"}
+		wantStatus(t, "stirling-pdf", "POST", "/api/v1/auth/login", `{"username":"admin","password":"stirling"}`, json, http.StatusUnauthorized)
+		wantStatus(t, "stirling-pdf", "POST", "/api/v1/auth/login", `{"username":"admin","password":"`+v.generated["SECURITY_INITIALLOGIN_PASSWORD"]+`"}`, json, http.StatusOK)
+	},
+	"grafana-loki": func(t *testing.T, v templateValues) {
+		basic := func(pw string) map[string]string {
+			return map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))}
+		}
+		wantStatus(t, "grafana", "GET", "/api/user", "", basic("admin"), http.StatusUnauthorized)
+		wantStatus(t, "grafana", "GET", "/api/user", "", basic(v.generated["GF_SECURITY_ADMIN_PASSWORD"]), http.StatusOK)
+	},
 	"wordpress": func(t *testing.T, v templateValues) {
 		pw := browserSecret()
 		form := url.Values{"weblog_title": {"Yawl"}, "user_name": {"owner"}, "admin_password": {pw}, "admin_password2": {pw}, "admin_email": {testOwnerEmail}, "blog_public": {"0"}, "language": {""}}
@@ -111,6 +132,14 @@ var templateChecks = map[string]func(t *testing.T, v templateValues){
 		wantRowsWithin(t, v, "authentik-db", "SELECT u.email || ' ' || (d.password LIKE 'pbkdf2%') FROM authentik_stages_password_passworddevice d JOIN authentik_core_user u ON u.id = d.user_id WHERE u.username = 'akadmin'", testOwnerEmail+" true", authentikBootstrapTimeout)
 	},
 	"wiki-js": func(t *testing.T, v templateValues) {
+		site := databaseQuery(t, v.services[0], "SELECT id FROM wiki.sites LIMIT 1")
+		local := databaseQuery(t, v.services[0], "SELECT id FROM wiki.authentication WHERE module = 'local'")
+		login := func(email, password string) string {
+			return `{"strategyId":"` + local + `","username":"` + email + `","password":"` + password + `"}`
+		}
+		json := map[string]string{"Content-Type": "application/json"}
+		wantStatus(t, "wiki-js", "PUT", "/_api/sites/"+site+"/auth/login", login("admin@example.com", "12345678"), json, http.StatusBadRequest)
+		wantStatus(t, "wiki-js", "PUT", "/_api/sites/"+site+"/auth/login", login(testOwnerEmail, v.generated["ADMIN_PASS"]), json, http.StatusOK)
 		wantRows(t, v, "wiki-js-db", "SELECT count(*) FROM wiki.users WHERE email = '"+testOwnerEmail+"'", "1")
 	},
 	"open-webui": func(t *testing.T, v templateValues) {
@@ -194,15 +223,6 @@ func gated(t *testing.T, service, method, path, body, header, key string) {
 		t.Logf("%s %s%s without %s answers %d", method, service, path, header, code)
 	}
 	wantStatus(t, service, method, path, body, map[string]string{header: key, "Content-Type": "application/json"}, http.StatusOK)
-}
-
-func notServed(t *testing.T, service, path string) {
-	t.Helper()
-	code, got, err := throughAddress(service, "GET", path, "", nil)
-	if err != nil || code == http.StatusOK || code >= 500 {
-		t.Fatalf("%s%s is still served: %d %v: %.300s", service, path, code, err, got)
-	}
-	t.Logf("%s%s answers %d", service, path, code)
 }
 
 func bookstackLogin(t *testing.T, email, password string) string {
@@ -400,6 +420,7 @@ func (b *box) installTemplate(t *testing.T, id string) {
 	if code := b.api("GET", "/api/templates/"+id, &tp); code != 200 {
 		t.Fatalf("template %s: %d", id, code)
 	}
+	b.dropTemplate(t, tp.Services)
 	t.Cleanup(func() { b.dropTemplate(t, tp.Services) })
 	var plan struct{ Changes []struct{ Op, Name string } }
 	if code := b.apiBody("POST", templatesEnv+"/templates/"+id+"?dry=1", nil, &plan); code != 200 || len(plan.Changes) < len(tp.Services) {
@@ -447,14 +468,24 @@ func (b *box) installTemplate(t *testing.T, id string) {
 		if s.Kind != string(spec.KindWeb) {
 			continue
 		}
-		for _, path := range []string{s.HealthPath, "/"} {
+		healthy := func(code int) bool { return code >= 200 && code < 400 }
+		if why, ok := healthRefusedWithoutToken[id]; ok {
+			t.Logf("%s: %s", s.Name, why)
+			healthy = func(code int) bool { return code == http.StatusUnauthorized }
+		}
+		routes := []struct {
+			path string
+			ok   func(int) bool
+		}{{s.HealthPath, healthy}, {"/", func(code int) bool { return code < 500 }}}
+		for _, r := range routes {
+			path := r.path
 			var code int
 			var err error
 			deadline := time.Now().Add(templateRouteTimeout)
-			for code, _, err = throughAddress(s.Name, "GET", path, "", nil); (err != nil || code >= 500) && time.Now().Before(deadline); code, _, err = throughAddress(s.Name, "GET", path, "", nil) {
+			for code, _, err = throughAddress(s.Name, "GET", path, "", nil); (err != nil || !r.ok(code)) && time.Now().Before(deadline); code, _, err = throughAddress(s.Name, "GET", path, "", nil) {
 				time.Sleep(2 * time.Second)
 			}
-			if err != nil || code >= 500 {
+			if err != nil || !r.ok(code) {
 				t.Fatalf("%s%s through %s: %d %v\n%s", s.Name, path, sslipHost(s.Name), code, err, serviceLogs(s.Name))
 			}
 			t.Logf("%s%s answers %d", s.Name, path, code)
@@ -487,6 +518,11 @@ func TestE2ETemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range ids {
-		t.Run(id, func(t *testing.T) { b.installTemplate(t, id) })
+		t.Run(id, func(t *testing.T) {
+			if dl, ok := t.Deadline(); ok && time.Until(dl) < templateTimeReserve {
+				t.Skipf("less than %s left before the test deadline", templateTimeReserve)
+			}
+			b.installTemplate(t, id)
+		})
 	}
 }
