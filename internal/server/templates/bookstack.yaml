@@ -1,0 +1,14 @@
+id: bookstack
+title: BookStack
+line: A wiki of shelves, books and pages, on MariaDB.
+category: content
+new: true
+icons: [bookstack]
+note: Log in as admin@admin.com with the password password, then change both at once.
+services:
+  - {name: bookstack-db, kind: mariadb, memory: 512MB}
+  - {name: bookstack, kind: web, image: "lscr.io/linuxserver/bookstack:26.09.3", port: 80, health_path: /status, health_timeout: 5m, volumes: [{name: config, path: /config}], memory: 512MB}
+vars:
+  - {service: bookstack, key: DATABASE_URL, kind: ref, value: bookstack-db.url}
+  - {service: bookstack, key: APP_KEY, kind: generate}
+  - {service: bookstack, key: APP_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

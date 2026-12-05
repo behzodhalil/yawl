@@ -1,0 +1,16 @@
+id: hedgedoc
+title: HedgeDoc
+line: Markdown notes that people write together in real time.
+category: content
+new: true
+icons: [hedgedoc]
+note: Open it and register; anyone can, until you set CMD_ALLOW_EMAIL_REGISTER to false in hedgedoc's Environment.
+services:
+  - {name: hedgedoc-db, kind: postgres, memory: 256MB}
+  - {name: hedgedoc, kind: web, image: "quay.io/hedgedoc/hedgedoc:1.12.3", port: 3000, health_path: /status, health_timeout: 3m, volumes: [{name: uploads, path: /hedgedoc/public/uploads}], memory: 256MB}
+vars:
+  - {service: hedgedoc, key: CMD_DB_URL, kind: ref, value: hedgedoc-db.url}
+  - {service: hedgedoc, key: CMD_SESSION_SECRET, kind: generate}
+  - {service: hedgedoc, key: CMD_DOMAIN, kind: ask, label: "Its domain without https://, one you will add to it or the sslip.io one Yawl gives it"}
+  - {service: hedgedoc, key: CMD_PROTOCOL_USESSL, kind: fixed, value: "true"}
+  - {service: hedgedoc, key: CMD_URL_ADDPORT, kind: fixed, value: "false"}
