@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,39 @@ func TestDrillTarCountsTheStream(t *testing.T) {
 	rows, err := drillTarStream(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
 	if err != nil || !maps.Equal(rows, map[string]int64{"files": 2, "bytes": 5}) {
 		t.Fatalf("rows %v err %v", rows, err)
+	}
+}
+
+type stdinLeftReading struct {
+	*runtime.Fake
+	done chan struct{}
+}
+
+func (s *stdinLeftReading) RunOnce(_ context.Context, _ runtime.ContainerSpec, stdin io.Reader, _ io.Writer) (int, string, error) {
+	one := make([]byte, 1)
+	stdin.Read(one)
+	go func() {
+		defer close(s.done)
+		for {
+			if _, err := stdin.Read(one); err != nil {
+				return
+			}
+			goruntime.Gosched()
+		}
+	}()
+	return 0, "", nil
+}
+
+func TestDrillTarStdinStillReadingAfterExit(t *testing.T) {
+	tarball := volumeTar(t)
+	enc, id := encrypted(t, tarball)
+	for range 20 {
+		rt := &stdinLeftReading{Fake: &runtime.Fake{}, done: make(chan struct{})}
+		rows, err := drillTarStream(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
+		<-rt.done
+		if err != nil || !maps.Equal(rows, map[string]int64{"files": 2, "bytes": 5}) {
+			t.Fatalf("rows %v err %v", rows, err)
+		}
 	}
 }
 

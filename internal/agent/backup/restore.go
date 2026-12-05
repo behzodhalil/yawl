@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"filippo.io/age"
 	"github.com/minio/minio-go/v7"
@@ -135,6 +136,27 @@ func (f *firstErr) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type handoff struct {
+	mu    sync.Mutex
+	r     io.Reader
+	taken bool
+}
+
+func (h *handoff) Read(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.taken {
+		return 0, io.EOF
+	}
+	return h.r.Read(p)
+}
+
+func (h *handoff) take() {
+	h.mu.Lock()
+	h.taken = true
+	h.mu.Unlock()
+}
+
 func run(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, stdin io.Reader) error {
 	exit, stderr, err := rt.RunOnce(ctx, spec, stdin, nil)
 	if err == nil && exit != 0 {
@@ -250,7 +272,9 @@ func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.Conta
 		plain = io.TeeReader(plain, tap)
 	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
-	exit, stderr, err := rt.RunOnce(ctx, spec, in, stdout)
+	stdin := &handoff{r: in}
+	exit, stderr, err := rt.RunOnce(ctx, spec, stdin, stdout)
+	stdin.take()
 	if tap != nil && err == nil && exit == 0 {
 		_, err = io.Copy(io.Discard, in)
 	}
