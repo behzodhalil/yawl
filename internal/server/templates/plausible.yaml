@@ -15,10 +15,14 @@ services:
     health_timeout: 5m
     release: [db, migrate]
     volumes: [{name: data, path: /var/lib/plausible}]
-    memory: 512MB
+    memory: 1GB
 vars:
   - {service: plausible, key: DATABASE_URL, kind: ref, value: plausible-db.url}
   - {service: plausible, key: CLICKHOUSE_DATABASE_URL, kind: ref, value: plausible-events.url}
   - {service: plausible, key: SECRET_KEY_BASE, kind: generate}
   - {service: plausible, key: TMPDIR, kind: fixed, value: /var/lib/plausible/tmp}
+  # The Erlang release starts epmd (port 4369) and its distribution port before the web port, which fails Yawl's
+  # port check, so both listen on loopback only.
+  - {service: plausible, key: ERL_EPMD_ADDRESS, kind: fixed, value: 127.0.0.1}
+  - {service: plausible, key: ERL_AFLAGS, kind: fixed, value: "-kernel inet_dist_use_interface {127,0,0,1}"}
   - {service: plausible, key: BASE_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
