@@ -1,0 +1,24 @@
+id: matomo
+title: Matomo
+line: Website analytics you own, on MariaDB.
+category: analytics
+new: true
+icons: [matomo]
+note: Open it and follow the setup; the database step is already filled in.
+services:
+  - {name: matomo-db, kind: mariadb, memory: 512MB}
+  # Matomo reads its database as separate fields, so the shell takes the password out of the reference,
+  # then hands over to the image's own entrypoint.
+  - name: matomo
+    kind: web
+    image: "matomo:6.0.0-apache"
+    port: 80
+    health_path: /matomo.js
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export MATOMO_DATABASE_PASSWORD="${p%%@*}"; exec /entrypoint.sh apache2-foreground']
+    volumes: [{name: html, path: /var/www/html}]
+    memory: 512MB
+vars:
+  - {service: matomo, key: DATABASE_URL, kind: ref, value: matomo-db.url}
+  - {service: matomo, key: MATOMO_DATABASE_HOST, kind: fixed, value: matomo-db}
+  - {service: matomo, key: MATOMO_DATABASE_USERNAME, kind: fixed, value: app}
+  - {service: matomo, key: MATOMO_DATABASE_DBNAME, kind: fixed, value: app}

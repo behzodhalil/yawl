@@ -1,0 +1,16 @@
+id: glitchtip
+title: GlitchTip
+line: Error tracking that Sentry's SDKs can report to.
+category: analytics
+new: true
+icons: [glitchtip]
+note: Open it and register; the first account is the admin. Point a Sentry SDK at the DSN of a project you make. To send mail, set EMAIL_URL in glitchtip's Environment.
+services:
+  - {name: glitchtip-db, kind: postgres, memory: 256MB}
+  - {name: glitchtip-cache, kind: valkey, memory: 128MB}
+  - {name: glitchtip, kind: web, image: "glitchtip/glitchtip:7.0.0", port: 8000, health_path: /_health/, health_timeout: 5m, volumes: [{name: uploads, path: /code/uploads}], memory: 1GB}
+vars:
+  - {service: glitchtip, key: DATABASE_URL, kind: ref, value: glitchtip-db.url}
+  - {service: glitchtip, key: VALKEY_URL, kind: ref, value: glitchtip-cache.url}
+  - {service: glitchtip, key: SECRET_KEY, kind: generate}
+  - {service: glitchtip, key: GLITCHTIP_DOMAIN, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

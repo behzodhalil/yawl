@@ -55,9 +55,9 @@ func TestTemplatesParse(t *testing.T) {
 	}
 	slices.Sort(ids)
 	if !slices.Equal(ids, []string{
-		"authentik", "bookstack", "directus", "docmost", "ghost", "gitea", "grafana-loki", "hasura", "hedgedoc", "listmonk", "logto",
-		"meilisearch", "memos", "metabase", "n8n", "nocodb", "paperless-ngx", "plausible", "pocketbase", "postgrest", "qdrant",
-		"typesense", "umami", "unleash", "uptime-kuma", "vaultwarden", "wiki-js", "wordpress"}) {
+		"authentik", "bookstack", "directus", "docmost", "ghost", "gitea", "glitchtip", "grafana-loki", "hasura", "hedgedoc",
+		"listmonk", "logto", "matomo", "meilisearch", "memos", "metabase", "n8n", "nocodb", "paperless-ngx", "plausible", "pocketbase",
+		"postgrest", "qdrant", "typesense", "umami", "unleash", "uptime-kuma", "vaultwarden", "wiki-js", "wordpress"}) {
 		t.Fatal(ids)
 	}
 	g, ok := Get("grafana-loki")
@@ -94,8 +94,9 @@ func TestTemplateImages(t *testing.T) {
 	want := map[string]string{
 		"authentik": "ghcr.io/goauthentik/server:2026.11.0", "bookstack": "lscr.io/linuxserver/bookstack:26.09.3",
 		"directus": "directus/directus:12.6.1", "docmost": "docmost/docmost:0.98.1", "ghost": "ghost:6.75.0", "gitea": "gitea/gitea:28.3.0",
-		"grafana": "grafana/grafana:11.6", "hasura": "hasura/graphql-engine:v2.51.9", "hedgedoc": "quay.io/hedgedoc/hedgedoc:1.12.3",
-		"listmonk": "listmonk/listmonk:v6.2.0", "logto": "svhd/logto:1.46.0", "logto-admin": "svhd/logto:1.46.0", "loki": "grafana/loki:3",
+		"glitchtip": "glitchtip/glitchtip:7.0.0", "grafana": "grafana/grafana:11.6", "hasura": "hasura/graphql-engine:v2.51.9",
+		"hedgedoc": "quay.io/hedgedoc/hedgedoc:1.12.3", "listmonk": "listmonk/listmonk:v6.2.0", "logto": "svhd/logto:1.46.0",
+		"logto-admin": "svhd/logto:1.46.0", "loki": "grafana/loki:3", "matomo": "matomo:6.0.0-apache",
 		"meilisearch": "getmeili/meilisearch:v1.56.1", "memos": "neosmemo/memos:26.11.3", "metabase": "metabase/metabase:v0.65.3.3",
 		"n8n": "n8nio/n8n:2.46.6", "nocodb": "nocodb/nocodb:2026.10.1", "paperless-ngx": "ghcr.io/paperless-ngx/paperless-ngx:3.5.1",
 		"plausible": "ghcr.io/plausible/community-edition:v3.2.1", "pocketbase": "ghcr.io/muchobien/pocketbase:0.42.3",
