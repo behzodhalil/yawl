@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 
 	"filippo.io/age"
@@ -256,10 +257,11 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 		return fmt.Errorf("fetch %s: %w", key, err)
 	}
 	defer obj.Close()
-	if err := restoreStreamTo(ctx, rt, spec, obj, id, sum, head, nil, nil, restoreWording); err != nil {
+	err = restoreStreamTo(ctx, rt, spec, obj, id, sum, head, nil, nil, restoreWording)
+	if err != nil && !errors.Is(err, errRolesApply) {
 		return fmt.Errorf("%s: %w", key, err)
 	}
-	return nil
+	return err
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
@@ -291,6 +293,9 @@ func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.Conta
 	}
 	if err == nil && in.err != nil {
 		err = fmt.Errorf("reading the backup: %w", in.err)
+	}
+	if err == nil && head != nil && exit == rolesApplyExit {
+		err = fmt.Errorf("%w: %s", errRolesApply, strings.TrimSpace(stderr))
 	}
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("%s exited %d: %s", spec.Cmd[0], exit, stderr)

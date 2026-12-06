@@ -38,7 +38,7 @@ func runBackup(t *testing.T, baselineExit int, mutate func(*proto.BackupArgs, *D
 	a := proto.BackupArgs{
 		Project: "acme", Env: "production", Name: "acme-db", Version: 17, Password: sealTo("pw-123456"),
 		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true},
-		Key:     "k", RecoveryPubkey: rec.String()}
+		Key:     "k.dump.age", RecoveryPubkey: rec.String()}
 	mutate(&a, d)
 	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, a))
 	if !res.OK {
@@ -231,5 +231,12 @@ func TestOtherBackupsKeepNoRoles(t *testing.T) {
 		if data.RolesSHA256 != "" || ranIndex(rt, "pg_dumpall") >= 0 {
 			t.Fatalf("%+v", data)
 		}
+	}
+}
+
+func TestRolesOnlyForDumpKeys(t *testing.T) {
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { a.Key = "k.sql.age" })
+	if data.RolesSHA256 != "" || ranIndex(rt, "pg_dumpall") >= 0 || data.SHA256 == "" {
+		t.Fatalf("%+v ran %+v", data, rt.Ran)
 	}
 }

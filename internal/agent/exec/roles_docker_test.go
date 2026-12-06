@@ -95,10 +95,11 @@ func TestPostgresRolesRideAlongWithTheDump(t *testing.T) {
 		}
 	}
 	srcBox := ensure("shop-db")
-	psql("shop-db", srcBox, `CREATE ROLE backoffice_reader; CREATE ROLE auditor NOLOGIN; GRANT pg_read_all_data TO backoffice_reader;
-CREATE TABLE accounts (id int); INSERT INTO accounts VALUES (1), (2);
+	psql("shop-db", srcBox, `CREATE ROLE reports_reader; CREATE ROLE auditor NOLOGIN; GRANT pg_read_all_data TO reports_reader;
+CREATE TABLE accounts (id int); INSERT INTO accounts VALUES (1), (2); ANALYZE accounts;
+CREATE TABLE fresh (id int); INSERT INTO fresh VALUES (1);
 ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
-CREATE POLICY backoffice_read ON accounts FOR SELECT TO backoffice_reader USING (true);
+CREATE POLICY reports_read ON accounts FOR SELECT TO reports_reader USING (true);
 CREATE POLICY audit ON accounts FOR SELECT TO auditor USING (true);
 CREATE TABLE queue (id int); INSERT INTO queue SELECT generate_series(1, 5); ANALYZE queue; DELETE FROM queue;`)
 	if est := psql("shop-db", srcBox, "SELECT reltuples::bigint FROM pg_class WHERE relname = 'queue'"); est != "5" {
@@ -110,7 +111,7 @@ CREATE TABLE queue (id int); INSERT INTO queue SELECT generate_series(1, 5); ANA
 	if json.Unmarshal(res.Data, &bak); !res.OK || len(bak.RolesSHA256) != 64 || bak.Stats == nil {
 		t.Fatalf("backup: %+v %+v", res, bak)
 	}
-	if !maps.Equal(bak.Stats.Tables, map[string]int64{"public.accounts": 2, "public.queue": 0}) {
+	if !maps.Equal(bak.Stats.Tables, map[string]int64{"public.accounts": 2, "public.queue": 0, "public.fresh": -1}) {
 		t.Fatalf("baseline %v", bak.Stats.Tables)
 	}
 
@@ -125,7 +126,7 @@ CREATE TABLE queue (id int); INSERT INTO queue SELECT generate_series(1, 5); ANA
 	if res := restore(strings.Repeat("0", 64)); res.OK || !strings.Contains(res.Cause, "shop.dump.roles.age") || !strings.Contains(res.Cause, "changed in storage") {
 		t.Fatalf("restore with a changed roles object: %+v", res)
 	}
-	if n := psql("shop-db-2", newBox, "SELECT count(*) FROM pg_roles WHERE rolname = 'backoffice_reader'"); n != "0" {
+	if n := psql("shop-db-2", newBox, "SELECT count(*) FROM pg_roles WHERE rolname = 'reports_reader'"); n != "0" {
 		t.Fatalf("a roles object that did not check out was applied: %s", n)
 	}
 	psql("shop-db-2", newBox, "CREATE ROLE auditor LOGIN CONNECTION LIMIT 3")
@@ -135,8 +136,8 @@ CREATE TABLE queue (id int); INSERT INTO queue SELECT generate_series(1, 5); ANA
 	if got := psql("shop-db-2", newBox, "SELECT rolcanlogin || ' ' || rolconnlimit FROM pg_roles WHERE rolname = 'auditor'"); got != "true 3" {
 		t.Fatalf("the existing role was altered: %s", got)
 	}
-	if got := psql("shop-db-2", newBox, "SELECT pg_has_role('backoffice_reader', 'pg_read_all_data', 'MEMBER') || ' ' || (SELECT count(*) FROM accounts) || ' ' || "+
-		"(SELECT string_agg(policyname, ',' ORDER BY policyname) FROM pg_policies)"); got != "true 2 audit,backoffice_read" {
+	if got := psql("shop-db-2", newBox, "SELECT pg_has_role('reports_reader', 'pg_read_all_data', 'MEMBER') || ' ' || (SELECT count(*) FROM accounts) || ' ' || "+
+		"(SELECT string_agg(policyname, ',' ORDER BY policyname) FROM pg_policies)"); got != "true 2 audit,reports_read" {
 		t.Fatalf("restored %s", got)
 	}
 
@@ -151,7 +152,7 @@ CREATE TABLE queue (id int); INSERT INTO queue SELECT generate_series(1, 5); ANA
 	if res, _ := drill(""); res.OK || !strings.Contains(res.Cause, `role "auditor" does not exist`) {
 		t.Fatalf("drill without roles: %+v", res)
 	}
-	if res, data := drill(bak.RolesSHA256); !res.OK || data.Skipped != "" || !maps.Equal(data.Rows, bak.Stats.Tables) {
+	if res, data := drill(bak.RolesSHA256); !res.OK || data.Skipped != "" || !maps.Equal(data.Rows, map[string]int64{"public.accounts": 2, "public.queue": 0, "public.fresh": 1}) {
 		t.Fatalf("drill with roles: %+v %+v, baseline %v", res, data, bak.Stats.Tables)
 	}
 	if left, err := rt.List(ctx, map[string]string{drillLabel: "1"}); err != nil || len(left) != 0 {

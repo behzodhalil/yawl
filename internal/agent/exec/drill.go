@@ -29,15 +29,14 @@ const (
 )
 
 var baselineSQL = "SELECT json_build_object('size', pg_database_size(current_database()), 'tables', coalesce((SELECT json_object_agg(n.nspname || '.' || c.relname, " +
-	"CASE WHEN c.reltuples < " + strconv.Itoa(exactCountBelowRows) + " THEN " + countRows + " ELSE c.reltuples::bigint END) " + userTables + "), '{}'::json))"
+	"CASE WHEN c.reltuples BETWEEN 0 AND " + strconv.Itoa(exactCountBelowRows-1) + " THEN " + countRows + " ELSE c.reltuples::bigint END) " + userTables + "), '{}'::json))"
 
-const drillScript = "set -e\n" + backup.ReadRoles + `mkdir -p "$PGDATA"
+var drillScript = "set -e\n" + backup.ReadRoles + `mkdir -p "$PGDATA"
 chown postgres "$PGDATA"
 gosu postgres initdb -D "$PGDATA" -U app --auth=trust >/dev/null
 gosu postgres pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start >/dev/null
 gosu postgres createdb -U app app
-gosu postgres psql -U app -d app -X -q -v ON_ERROR_STOP=1 -f ` + backup.RolesFile + `
-gosu postgres pg_restore -U app -d app --no-owner --no-privileges --exit-on-error
+` + backup.ApplyRolesWith("gosu postgres psql -U app -d app") + `gosu postgres pg_restore -U app -d app --no-owner --no-privileges --exit-on-error
 gosu postgres psql -U app -d app -AtX -c "$COUNT_SQL"`
 
 const (
@@ -92,7 +91,7 @@ func (d *Dispatcher) drillRecipient() ([]age.Recipient, string) {
 }
 
 func postgresBaseline(db backup.DB) runtime.ContainerSpec {
-	return runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
+	return runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password, "PGOPTIONS=-c statement_timeout=290s -c lock_timeout=5s"},
 		Cmd: []string{"psql", "-h", db.Host, "-U", "app", "-d", "app", "-AtX", "-c", baselineSQL}}
 }
 

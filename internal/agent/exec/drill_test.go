@@ -268,8 +268,12 @@ func TestDrillScriptsKeepExpiringDataAndLoadLikeARestore(t *testing.T) {
 }
 
 func rolesDrill(t *testing.T, rolesSum func([]byte) string) (proto.Result, *runtime.Fake) {
+	return rolesDrillOn(t, counts, rolesSum)
+}
+
+func rolesDrillOn(t *testing.T, onRun func(runtime.ContainerSpec, []byte) (string, int, string, error), rolesSum func([]byte) string) (proto.Result, *runtime.Fake) {
 	t.Helper()
-	d, rt, a := drillSetup(t, counts)
+	d, rt, a := drillSetup(t, onRun)
 	id, _ := backup.DrillKey(d.DrillDir)
 	encrypt := func(s string) []byte {
 		var b bytes.Buffer
@@ -292,7 +296,7 @@ func TestDrillAppliesRolesBeforeTheDump(t *testing.T) {
 	}
 	head, rest, _ := strings.Cut(string(rt.Ran[0].Stdin), "\n")
 	script, dump := rest[:len(rest)-len("PGDMP the dump")], rest[len(rest)-len("PGDMP the dump"):]
-	if head != fmt.Sprint(len(script)) || dump != "PGDMP the dump" || !strings.Contains(script, "BEGIN CREATE ROLE backoffice_reader;") {
+	if head != fmt.Sprint(len(script)) || dump != "PGDMP the dump" || !strings.Contains(script, "BEGIN CREATE ROLE reports_reader;") {
 		t.Fatalf("stdin %q", rt.Ran[0].Stdin)
 	}
 	sh := rt.Ran[0].Spec.Cmd[2]
@@ -309,8 +313,28 @@ func TestDrillRefusesChangedRoles(t *testing.T) {
 }
 
 func TestBaselineCountsSmallTablesExactly(t *testing.T) {
-	if exactCountBelowRows != 10000 || !strings.Contains(baselineSQL, "CASE WHEN c.reltuples < 10000 THEN "+countRows+" ELSE c.reltuples::bigint END") ||
+	if exactCountBelowRows != 10000 || !strings.Contains(baselineSQL, "CASE WHEN c.reltuples BETWEEN 0 AND 9999 THEN "+countRows+" ELSE c.reltuples::bigint END") ||
 		!strings.Contains(countSQL, countRows) {
 		t.Fatalf("baseline %s\ncount %s", baselineSQL, countSQL)
+	}
+}
+
+func TestBaselineStopsOnTheServerToo(t *testing.T) {
+	s := postgresBaseline(backup.DB{Image: "pgvector/pgvector:pg17-trixie", Network: "n", Host: "acme-db", Password: "pw-123456"})
+	if !slices.Contains(s.Env, "PGOPTIONS=-c statement_timeout=290s -c lock_timeout=5s") || !slices.Contains(s.Env, "PGPASSWORD=pw-123456") ||
+		strings.Contains(strings.Join(s.Cmd, " "), "pw-123456") || 290*time.Second >= baselineTimeout {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestDrillSaysWhenRolesDidNotApply(t *testing.T) {
+	res, _ := rolesDrillOn(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+		return "", 97, "psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error\n", nil
+	}, sumOf)
+	if res.OK || !strings.HasPrefix(res.Cause, "roles apply failed: psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error") {
+		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(drillScript, backup.ApplyRolesWith("gosu postgres psql -U app -d app")) {
+		t.Fatalf("drill script %s", drillScript)
 	}
 }

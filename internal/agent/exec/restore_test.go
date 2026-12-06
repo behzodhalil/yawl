@@ -153,9 +153,13 @@ func s3Keys(t *testing.T, objects map[string][]byte) string {
 	return strings.TrimPrefix(srv.URL, "http://")
 }
 
-const ownRoles = "CREATE ROLE backoffice_reader;\nALTER ROLE backoffice_reader WITH NOLOGIN;\n"
+const ownRoles = "CREATE ROLE reports_reader;\nALTER ROLE reports_reader WITH NOLOGIN;\n"
 
 func rolesRestore(t *testing.T, rolesSum func(roles []byte) string) (proto.Result, *runtime.Fake) {
+	return rolesRestoreOn(t, &runtime.Fake{}, rolesSum)
+}
+
+func rolesRestoreOn(t *testing.T, rt *runtime.Fake, rolesSum func(roles []byte) string) (proto.Result, *runtime.Fake) {
 	t.Helper()
 	pub, priv, _ := seal.GenerateKey()
 	r, _ := backup.Recipient(pub)
@@ -168,7 +172,6 @@ func rolesRestore(t *testing.T, rolesSum func(roles []byte) string) (proto.Resul
 	}
 	dump, roles := encrypt("PGDMP the dump"), encrypt(ownRoles)
 	const password = "db-password-123456"
-	rt := &runtime.Fake{}
 	kr, sealTo := keyring(t)
 	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
 	d.Keys = kr
@@ -189,8 +192,8 @@ func TestRestoreAppliesRolesBeforeTheDump(t *testing.T) {
 	head, rest, _ := strings.Cut(stdin, "\n")
 	script := rest[:len(rest)-len("PGDMP the dump")]
 	if head != strconv.Itoa(len(script)) || !strings.HasSuffix(rest, "PGDMP the dump") ||
-		!strings.Contains(script, "BEGIN CREATE ROLE backoffice_reader; yawl_created := yawl_created || 'backoffice_reader'::text; EXCEPTION WHEN duplicate_object THEN NULL; END;") ||
-		!strings.Contains(script, "IF 'backoffice_reader' = ANY (yawl_created) THEN ALTER ROLE backoffice_reader WITH NOLOGIN; END IF;") {
+		!strings.Contains(script, "BEGIN CREATE ROLE reports_reader; yawl_created := yawl_created || 'reports_reader'::text; EXCEPTION WHEN duplicate_object THEN NULL; END;") ||
+		!strings.Contains(script, "IF 'reports_reader' = ANY (yawl_created) THEN ALTER ROLE reports_reader WITH NOLOGIN; END IF;") {
 		t.Fatalf("stdin %q", stdin)
 	}
 	c := strings.Join(s.Cmd, " ")
@@ -217,5 +220,15 @@ func TestRestoreWithoutRolesUnchanged(t *testing.T) {
 	res, rt := rolesRestore(t, func([]byte) string { return "" })
 	if !res.OK || len(rt.Ran) != 1 || string(rt.Ran[0].Stdin) != "PGDMP the dump" || rt.Ran[0].Spec.Cmd[0] != "pg_restore" {
 		t.Fatalf("%+v ran %+v", res, rt.Ran)
+	}
+}
+
+func TestRestoreSaysWhenRolesDidNotApply(t *testing.T) {
+	rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+		return "", 97, "psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error at or near \"INHERIT\"\n", nil
+	}}
+	res, _ := rolesRestoreOn(t, rt, sumOf)
+	if res.OK || !strings.HasPrefix(res.Cause, "roles apply failed: psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error") {
+		t.Fatalf("%+v", res)
 	}
 }

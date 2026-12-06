@@ -19,11 +19,21 @@ import (
 )
 
 const (
-	rolesQuoteTag = "$yawl_roles$"
-	RolesFile     = "/tmp/yawl-roles.sql"
-	ReadRoles     = "read -r roles_bytes\ndd bs=1 count=\"$roles_bytes\" status=none of=" + RolesFile + "\n"
-	applyRoles    = "set -e\n" + ReadRoles + "psql -U app -d app -X -q -v ON_ERROR_STOP=1 -f " + RolesFile + "\nexec \"$@\"\n"
+	rolesQuoteTag  = "$yawl_roles$"
+	rolesApplyExit = 97
+	RolesFile      = "/tmp/yawl-roles.sql"
+	ReadRoles      = "read -r roles_bytes\ndd bs=1 count=\"$roles_bytes\" status=none of=" + RolesFile + "\n"
+	quietRoles     = "\\set VERBOSITY terse\n\\set SHOW_CONTEXT never\nSET log_min_messages = panic;\nSET log_min_error_statement = panic;\n"
 )
+
+var (
+	errRolesApply = errors.New("roles apply failed")
+	applyRoles    = "set -e\n" + ReadRoles + ApplyRolesWith("psql -U app -d app") + "exec \"$@\"\n"
+)
+
+func ApplyRolesWith(psql string) string {
+	return psql + " -X -q -v ON_ERROR_STOP=1 -f " + RolesFile + " || exit " + strconv.Itoa(rolesApplyExit) + "\n"
+}
 
 func RolesKey(key string) string { return strings.TrimSuffix(key, ".age") + ".roles.age" }
 
@@ -34,8 +44,8 @@ func builtinRole(name string) bool {
 }
 
 type roleStmt struct {
-	sql, role string
-	create    bool
+	sql, role, granted string
+	create             bool
 }
 
 func splitStatements(s string) []string {
@@ -107,11 +117,11 @@ func parseRole(sql string) (roleStmt, bool) {
 		return roleStmt{}, false
 	}
 	granted, rest, ok := ident(rest)
-	if rest, found = strings.CutPrefix(rest, " TO "); !ok || !found || granted == "postgres" {
+	if rest, found = strings.CutPrefix(rest, " TO "); !ok || !found || granted == "app" || granted == "postgres" {
 		return roleStmt{}, false
 	}
 	member, _, ok := ident(rest)
-	return roleStmt{sql: sql, role: member}, ok
+	return roleStmt{sql: sql, role: member, granted: granted}, ok
 }
 
 func ownRoles(dump []byte) []roleStmt {
@@ -140,15 +150,19 @@ func rolesScript(roles []byte) (string, error) {
 		return "", nil
 	}
 	var b strings.Builder
-	b.WriteString("DO " + rolesQuoteTag + "\nDECLARE yawl_created text[] := '{}';\nBEGIN\n")
+	b.WriteString(quietRoles + "DO " + rolesQuoteTag + "\nDECLARE yawl_created text[] := '{}';\nBEGIN\n")
 	for _, s := range stmts {
 		if strings.Contains(s.sql, rolesQuoteTag) {
 			return "", errors.New("the roles hold " + rolesQuoteTag + " and cannot be applied safely")
 		}
+		created := literal(s.role) + " = ANY (yawl_created)"
+		if s.granted != "" && !strings.HasPrefix(s.granted, "pg_") {
+			created += " AND " + literal(s.granted) + " = ANY (yawl_created)"
+		}
 		if s.create {
 			fmt.Fprintf(&b, "BEGIN %s yawl_created := yawl_created || %s::text; EXCEPTION WHEN duplicate_object THEN NULL; END;\n", s.sql, literal(s.role))
 		} else {
-			fmt.Fprintf(&b, "IF %s = ANY (yawl_created) THEN %s END IF;\n", literal(s.role), s.sql)
+			fmt.Fprintf(&b, "IF %s THEN %s END IF;\n", created, s.sql)
 		}
 	}
 	b.WriteString("END\n" + rolesQuoteTag + ";\n")
@@ -158,6 +172,9 @@ func rolesScript(roles []byte) (string, error) {
 func rolesHead(script string) []byte { return []byte(strconv.Itoa(len(script)) + "\n" + script) }
 
 func DumpRoles(ctx context.Context, rt runtime.Runtime, db DB, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (string, error) {
+	if !hasRoles(key) {
+		return "", nil
+	}
 	spec := runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
 		Cmd: []string{"pg_dumpall", "--roles-only", "-h", db.Host, "-U", "app", "-l", "app"}}
 	var out, sealed bytes.Buffer

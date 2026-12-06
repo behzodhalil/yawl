@@ -43,6 +43,9 @@ func drillFrom(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSp
 	}
 	defer obj.Close()
 	rows, err := stream(ctx, rt, spec, obj, id, sum)
+	if errors.Is(err, errRolesApply) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)
 	}
