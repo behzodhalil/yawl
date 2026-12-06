@@ -225,7 +225,7 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 		}
 	}
 	args := proto.DrillArgs{Kind: svc.Kind, Volume: r.Volume, Project: svc.Project, Env: svc.Env, Name: svc.Name, Version: int(svc.Version), Storage: storage,
-		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey}
+		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey, RolesSHA256: bak.RolesSha256}
 	if base != nil {
 		args.DBSizeBytes = base.SizeBytes
 		args.UsedMemoryBytes = base.UsedMemory

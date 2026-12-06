@@ -148,7 +148,7 @@ func TestRestoreFromMinio(t *testing.T) {
 	db2 := DB{Image: "postgres:17", Network: db.Network, Host: "db2", Password: "pw2-test-123"}
 	psql(t, rt, db2, "select 1")
 	ident, _ := Identity(priv)
-	if err := Restore(ctx, rt, db2, ident, tg, "yawl/t/p/db/r.dump.age", sum); err != nil {
+	if err := Restore(ctx, rt, db2, ident, tg, "yawl/t/p/db/r.dump.age", sum, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := psql(t, rt, db2, "SELECT note FROM notes"); got != "from-before-backup\n" {
@@ -156,7 +156,7 @@ func TestRestoreFromMinio(t *testing.T) {
 	}
 	_, other, _ := seal.GenerateKey()
 	wrong, _ := Identity(other)
-	if err := Restore(ctx, rt, db2, wrong, tg, "yawl/t/p/db/r.dump.age", sum); err == nil {
+	if err := Restore(ctx, rt, db2, wrong, tg, "yawl/t/p/db/r.dump.age", sum, ""); err == nil {
 		t.Fatal("restored with the wrong recovery key")
 	}
 }
@@ -215,5 +215,47 @@ func TestCopy(t *testing.T) {
 	}
 	if _, err := Copy(ctx, tg, to, "yawl/t/p/db/missing.age"); err == nil {
 		t.Fatal("a missing object copied")
+	}
+}
+
+func TestRolesFollowCopyAndDelete(t *testing.T) {
+	_, _, tg := world(t)
+	ctx := context.Background()
+	c, _ := tg.client()
+	put := func(key, body string) {
+		if _, err := c.PutObject(ctx, "backups", key, bytes.NewReader([]byte(body)), int64(len(body)), minio.PutObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(bucket, key string) string {
+		obj, _ := c.GetObject(ctx, bucket, key, minio.GetObjectOptions{})
+		b, _ := io.ReadAll(obj)
+		return string(b)
+	}
+	put("yawl/t/p/db/a.dump.age", "dump-a")
+	put("yawl/t/p/db/a.dump.roles.age", "roles-a")
+	put("yawl/t/p/db/old.dump.age", "dump-old")
+	to := tg
+	to.Bucket = "copies"
+	if err := c.MakeBucket(ctx, "copies", minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Copy(ctx, tg, to, "yawl/t/p/db/a.dump.age"); err != nil || n != 6 {
+		t.Fatalf("%d %v", n, err)
+	}
+	if got := read("copies", "yawl/t/p/db/a.dump.roles.age"); got != "roles-a" {
+		t.Fatalf("roles copy reads %q", got)
+	}
+	if n, err := Copy(ctx, tg, to, "yawl/t/p/db/old.dump.age"); err != nil || n != 8 {
+		t.Fatalf("a dump from before roles: %d %v", n, err)
+	}
+	gone, err := Delete(ctx, tg, []string{"yawl/t/p/db/a.dump.age", "yawl/t/p/db/old.dump.age"})
+	if err != nil || len(gone) != 2 {
+		t.Fatalf("%v %v", gone, err)
+	}
+	for _, k := range []string{"yawl/t/p/db/a.dump.age", "yawl/t/p/db/a.dump.roles.age", "yawl/t/p/db/old.dump.age"} {
+		if _, err := c.StatObject(ctx, "backups", k, minio.StatObjectOptions{}); err == nil {
+			t.Errorf("%s left behind", k)
+		}
 	}
 }

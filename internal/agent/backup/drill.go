@@ -15,7 +15,15 @@ import (
 )
 
 func Drill(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum string) (map[string]int64, error) {
-	return drillFrom(ctx, rt, spec, id, t, key, sum, drillStream)
+	return drillFrom(ctx, rt, spec, id, t, key, sum, drillStream(nil))
+}
+
+func DrillPostgres(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum, rolesSum string) (map[string]int64, error) {
+	script, err := rolesFrom(ctx, t, key, rolesSum, id, drillWording)
+	if err != nil {
+		return nil, err
+	}
+	return drillFrom(ctx, rt, spec, id, t, key, sum, drillStream(rolesHead(script)))
 }
 
 func DrillTar(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum string) (map[string]int64, error) {
@@ -43,7 +51,7 @@ func drillFrom(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSp
 
 func drillTarStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) (map[string]int64, error) {
 	c := countTar()
-	err := restoreStreamTo(ctx, rt, spec, r, id, sum, nil, c, drillWording)
+	err := restoreStreamTo(ctx, rt, spec, r, id, sum, nil, nil, c, drillWording)
 	n := c.Close()
 	if err != nil {
 		return nil, err
@@ -54,14 +62,16 @@ func drillTarStream(ctx context.Context, rt runtime.Runtime, spec runtime.Contai
 	return n.Rows(), nil
 }
 
-func drillStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) (map[string]int64, error) {
-	var out bytes.Buffer
-	if err := restoreStreamTo(ctx, rt, spec, r, id, sum, &out, nil, drillWording); err != nil {
-		return nil, err
+func drillStream(head []byte) drillRun {
+	return func(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) (map[string]int64, error) {
+		var out bytes.Buffer
+		if err := restoreStreamTo(ctx, rt, spec, r, id, sum, head, &out, nil, drillWording); err != nil {
+			return nil, err
+		}
+		var rows map[string]int64
+		if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &rows); err != nil {
+			return nil, fmt.Errorf("the row counts did not parse: %w", err)
+		}
+		return rows, nil
 	}
-	var rows map[string]int64
-	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &rows); err != nil {
-		return nil, fmt.Errorf("the row counts did not parse: %w", err)
-	}
-	return rows, nil
 }

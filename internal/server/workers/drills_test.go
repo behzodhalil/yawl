@@ -50,6 +50,7 @@ func drillableBackup(t *testing.T, st *store.Store, service, id string, at int64
 	}
 	must(t, st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", Size: 1234, Sha256: "abc123", UpdatedAt: at, ID: id}))
 	must(t, st.Q.SetBackupDrill(ctx, db.SetBackupDrillParams{DrillKey: "ab12cd34", StatsJson: `{"size":9000,"tables":{"public.t":3}}`, ID: id}))
+	must(t, st.Q.SetBackupRoles(ctx, db.SetBackupRolesParams{RolesSha256: "def456", ID: id}))
 }
 
 func queueDrill(t *testing.T, st *store.Store, id, service, backup, server string) {
@@ -135,7 +136,7 @@ func TestDrillRunsQueuedOnConnectedServer(t *testing.T) {
 	var a proto.DrillArgs
 	must(t, json.Unmarshal(gw.sent[0].Args, &a))
 	if a.Project != "acme" || a.Env != "production" || a.Name != "acme-db" || a.Version != 17 || a.Key != "yawl/acme/bak_1.dump.age" ||
-		a.SHA256 != "abc123" || a.DrillKey != "ab12cd34" || a.DBSizeBytes != 9000 || a.Storage.Bucket != "acme-backups" {
+		a.SHA256 != "abc123" || a.DrillKey != "ab12cd34" || a.DBSizeBytes != 9000 || a.Storage.Bucket != "acme-backups" || a.RolesSHA256 != "def456" {
 		t.Fatalf("args %+v", a)
 	}
 	r := drillRow(t, st, "drl_1")

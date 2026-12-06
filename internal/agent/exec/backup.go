@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 	_, volume, network, image := dbNames(a.Kind, a.Project, a.Env, a.Name, a.Version)
 	var size int64
 	var sum string
-	var drillKey string
+	var drillKey, rolesSum string
 	var stats *proto.DBStats
 	if a.Base && isPostgres(a.Kind) {
 		// -X none: fetching the WAL fails once a busy database recycles it mid backup
@@ -55,6 +56,12 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 			extra, drillKey, stats = d.drillExtras(ctx, postgresBaseline(db), a.Name)
 		}
 		size, sum, err = backup.Dump(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...)
+		if err == nil {
+			var rolesErr error
+			if rolesSum, rolesErr = backup.DumpRoles(ctx, d.rt, db, rec, target(a.Storage), a.Key, extra...); rolesErr != nil {
+				slog.Warn("roles not backed up", "db", a.Name, "err", rolesErr)
+			}
+		}
 	} else {
 		var extra []age.Recipient
 		if a.Drill {
@@ -77,7 +84,7 @@ func (d *Dispatcher) backup(ctx context.Context, a proto.BackupArgs) proto.Resul
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
 	}
-	return ok(proto.BackupData{Size: size, SHA256: sum, DrillKey: drillKey, Stats: stats})
+	return ok(proto.BackupData{Size: size, SHA256: sum, DrillKey: drillKey, Stats: stats, RolesSHA256: rolesSum})
 }
 
 func (d *Dispatcher) copyBackup(ctx context.Context, a proto.CopyBackupArgs) proto.Result {

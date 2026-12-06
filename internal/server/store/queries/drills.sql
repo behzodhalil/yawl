@@ -28,3 +28,5 @@ DELETE FROM drills WHERE created_at < ?;
 UPDATE services SET drill = ? WHERE id = ?;
 -- name: FirstBackupAt :one
 SELECT created_at FROM backups WHERE service_id = ? AND volume = ? ORDER BY created_at, id LIMIT 1;
+-- name: SetBackupRoles :exec
+UPDATE backups SET roles_sha256 = ? WHERE id = ?;

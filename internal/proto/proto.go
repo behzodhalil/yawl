@@ -461,10 +461,11 @@ type DBStats struct {
 }
 
 type BackupData struct {
-	Size     int64
-	SHA256   string
-	DrillKey string   `json:",omitempty"`
-	Stats    *DBStats `json:",omitempty"`
+	Size        int64
+	SHA256      string
+	DrillKey    string   `json:",omitempty"`
+	Stats       *DBStats `json:",omitempty"`
+	RolesSHA256 string   `json:",omitempty"`
 }
 
 type DrillArgs struct {
@@ -474,7 +475,8 @@ type DrillArgs struct {
 	Storage               Storage
 	Key, SHA256, DrillKey string
 	DBSizeBytes           int64
-	UsedMemoryBytes       int64 `json:",omitempty"`
+	UsedMemoryBytes       int64  `json:",omitempty"`
+	RolesSHA256           string `json:",omitempty"`
 }
 
 type DrillData struct {
@@ -494,6 +496,7 @@ type RestoreArgs struct {
 	SHA256             string
 	RecoveryKey        string
 	PITR               *PITRRestore `json:",omitempty"`
+	RolesSHA256        string       `json:",omitempty"`
 }
 
 type PITRRestore struct {

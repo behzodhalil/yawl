@@ -952,7 +952,7 @@ func (q *Queries) GetAPITokenOwner(ctx context.Context, hash string) (string, er
 }
 
 const getBackup = `-- name: GetBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE id = ?
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE id = ?
 `
 
 func (q *Queries) GetBackup(ctx context.Context, id string) (Backup, error) {
@@ -974,6 +974,7 @@ func (q *Queries) GetBackup(ctx context.Context, id string) (Backup, error) {
 		&i.Kind,
 		&i.DrillKey,
 		&i.StatsJson,
+		&i.RolesSha256,
 	)
 	return i, err
 }
@@ -1657,7 +1658,7 @@ func (q *Queries) LatestDeployCommit(ctx context.Context, serviceID string) (str
 }
 
 const latestOKBackup = `-- name: LatestOKBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE service_id = ? AND state = 'ok' AND kind = 'dump' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 func (q *Queries) LatestOKBackup(ctx context.Context, serviceID string) (Backup, error) {
@@ -1679,12 +1680,13 @@ func (q *Queries) LatestOKBackup(ctx context.Context, serviceID string) (Backup,
 		&i.Kind,
 		&i.DrillKey,
 		&i.StatsJson,
+		&i.RolesSha256,
 	)
 	return i, err
 }
 
 const latestOKVolumeBackup = `-- name: LatestOKVolumeBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 type LatestOKVolumeBackupParams struct {
@@ -1711,6 +1713,7 @@ func (q *Queries) LatestOKVolumeBackup(ctx context.Context, arg LatestOKVolumeBa
 		&i.Kind,
 		&i.DrillKey,
 		&i.StatsJson,
+		&i.RolesSha256,
 	)
 	return i, err
 }
@@ -1812,7 +1815,7 @@ func (q *Queries) ListBackupCandidates(ctx context.Context) ([]ListBackupCandida
 }
 
 const listBackups = `-- name: ListBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE service_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListBackups(ctx context.Context, serviceID string) ([]Backup, error) {
@@ -1840,6 +1843,7 @@ func (q *Queries) ListBackups(ctx context.Context, serviceID string) ([]Backup, 
 			&i.Kind,
 			&i.DrillKey,
 			&i.StatsJson,
+			&i.RolesSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -3045,7 +3049,7 @@ func (q *Queries) PushSkipped(ctx context.Context, arg PushSkippedParams) (int64
 }
 
 const queuedBackups = `-- name: QueuedBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE state = 'queued' ORDER BY created_at
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE state = 'queued' ORDER BY created_at
 `
 
 func (q *Queries) QueuedBackups(ctx context.Context) ([]Backup, error) {
@@ -3073,6 +3077,7 @@ func (q *Queries) QueuedBackups(ctx context.Context) ([]Backup, error) {
 			&i.Kind,
 			&i.DrillKey,
 			&i.StatsJson,
+			&i.RolesSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -3226,7 +3231,7 @@ func (q *Queries) RetitlePreviews(ctx context.Context, arg RetitlePreviewsParams
 }
 
 const runningBackups = `-- name: RunningBackups :many
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE state = 'running'
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE state = 'running'
 `
 
 func (q *Queries) RunningBackups(ctx context.Context) ([]Backup, error) {
@@ -3254,6 +3259,7 @@ func (q *Queries) RunningBackups(ctx context.Context) ([]Backup, error) {
 			&i.Kind,
 			&i.DrillKey,
 			&i.StatsJson,
+			&i.RolesSha256,
 		); err != nil {
 			return nil, err
 		}

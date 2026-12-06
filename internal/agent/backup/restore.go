@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -18,8 +19,15 @@ import (
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
 )
 
-func Restore(ctx context.Context, rt runtime.Runtime, db DB, id *age.X25519Identity, t Target, key, sum string) error {
-	return restoreWith(ctx, rt, restoreSpec(db), id, t, key, sum)
+func Restore(ctx context.Context, rt runtime.Runtime, db DB, id *age.X25519Identity, t Target, key, sum, rolesSum string) error {
+	if rolesSum == "" {
+		return restoreWith(ctx, rt, restoreSpec(db), id, t, key, sum, nil)
+	}
+	script, err := rolesFrom(ctx, t, key, rolesSum, id, restoreWording)
+	if err != nil {
+		return err
+	}
+	return restoreWith(ctx, rt, rolesRestoreSpec(db), id, t, key, sum, rolesHead(script))
 }
 
 var SpoolDir string
@@ -166,7 +174,7 @@ func run(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, st
 }
 
 func RestoreSpec(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum string) error {
-	return restoreWith(ctx, rt, spec, id, t, key, sum)
+	return restoreWith(ctx, rt, spec, id, t, key, sum, nil)
 }
 
 // busybox tar stops at the first archive's end and has no --ignore-zeros
@@ -238,7 +246,7 @@ func copyTarGz(ctx context.Context, c *minio.Client, bucket, key, sum string, id
 	}
 }
 
-func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum string) error {
+func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, id *age.X25519Identity, t Target, key, sum string, head []byte) error {
 	c, err := t.client()
 	if err != nil {
 		return err
@@ -248,17 +256,17 @@ func restoreWith(ctx context.Context, rt runtime.Runtime, spec runtime.Container
 		return fmt.Errorf("fetch %s: %w", key, err)
 	}
 	defer obj.Close()
-	if err := restoreStream(ctx, rt, spec, obj, id, sum); err != nil {
+	if err := restoreStreamTo(ctx, rt, spec, obj, id, sum, head, nil, nil, restoreWording); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	return nil
 }
 
 func restoreStream(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string) error {
-	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, nil, restoreWording)
+	return restoreStreamTo(ctx, rt, spec, r, id, sum, nil, nil, nil, restoreWording)
 }
 
-func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, stdout, tap io.Writer, words wording) error {
+func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, r io.Reader, id *age.X25519Identity, sum string, head []byte, stdout, tap io.Writer, words wording) error {
 	f, err := verified(r, sum, words.aborted)
 	if err != nil {
 		return err
@@ -270,6 +278,9 @@ func restoreStreamTo(ctx context.Context, rt runtime.Runtime, spec runtime.Conta
 	}
 	if tap != nil {
 		plain = io.TeeReader(plain, tap)
+	}
+	if head != nil {
+		plain = io.MultiReader(bytes.NewReader(head), plain)
 	}
 	in := &firstErr{r: plain} // a cut backup must fail: plain SQL can end cleanly at any statement
 	stdin := &handoff{r: in}

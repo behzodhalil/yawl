@@ -110,6 +110,12 @@ func Delete(ctx context.Context, t Target, keys []string) ([]string, error) {
 	var gone []string
 	var errs []error
 	for _, k := range keys {
+		if hasRoles(k) {
+			if err := c.RemoveObject(ctx, t.Bucket, RolesKey(k), minio.RemoveObjectOptions{}); err != nil {
+				errs = append(errs, fmt.Errorf("delete %s: %w", RolesKey(k), err))
+				continue
+			}
+		}
 		if err := c.RemoveObject(ctx, t.Bucket, k, minio.RemoveObjectOptions{}); err != nil {
 			errs = append(errs, fmt.Errorf("delete %s: %w", k, err))
 			continue
@@ -132,18 +138,32 @@ func Copy(ctx context.Context, from, to Target, key string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	st, err := src.StatObject(ctx, from.Bucket, key, minio.StatObjectOptions{})
+	n, err := copyObject(ctx, src, dst, from.Bucket, to.Bucket, key)
+	if err != nil || !hasRoles(key) {
+		return n, err
+	}
+	if _, err := src.StatObject(ctx, from.Bucket, RolesKey(key), minio.StatObjectOptions{}); minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return n, nil
+	}
+	if _, err := copyObject(ctx, src, dst, from.Bucket, to.Bucket, RolesKey(key)); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func copyObject(ctx context.Context, src, dst *minio.Client, from, to, key string) (int64, error) {
+	st, err := src.StatObject(ctx, from, key, minio.StatObjectOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("read %s: %w", key, err)
 	}
-	obj, err := src.GetObject(ctx, from.Bucket, key, minio.GetObjectOptions{})
+	obj, err := src.GetObject(ctx, from, key, minio.GetObjectOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("read %s: %w", key, err)
 	}
 	defer obj.Close()
-	info, err := dst.PutObject(ctx, to.Bucket, key, obj, st.Size, minio.PutObjectOptions{PartSize: partSize})
+	info, err := dst.PutObject(ctx, to, key, obj, st.Size, minio.PutObjectOptions{PartSize: partSize})
 	if err != nil {
-		return 0, fmt.Errorf("write %s to %s: %w", key, to.Bucket, err)
+		return 0, fmt.Errorf("write %s to %s: %w", key, to, err)
 	}
 	return info.Size, nil
 }

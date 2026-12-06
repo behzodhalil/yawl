@@ -78,7 +78,7 @@ func TestDrillCountsRows(t *testing.T) {
 	if !res.OK || data.Skipped != "" || data.Rows["public.users"] != 42 || data.RestoreMs < 0 {
 		t.Fatalf("%+v %+v", res, data)
 	}
-	if string(stdin) != "PGDMP the dump" || len(rt.Ran) != 1 {
+	if string(stdin) != "0\nPGDMP the dump" || len(rt.Ran) != 1 {
 		t.Fatalf("stdin %q ran %d", stdin, len(rt.Ran))
 	}
 }
@@ -264,5 +264,53 @@ func TestDrillScriptsKeepExpiringDataAndLoadLikeARestore(t *testing.T) {
 		if load := engines[kind].load; load != nil && !slices.Equal(s.Cmd[4:], load("localhost")) {
 			t.Fatalf("%s loads with %v", kind, s.Cmd[4:])
 		}
+	}
+}
+
+func rolesDrill(t *testing.T, rolesSum func([]byte) string) (proto.Result, *runtime.Fake) {
+	t.Helper()
+	d, rt, a := drillSetup(t, counts)
+	id, _ := backup.DrillKey(d.DrillDir)
+	encrypt := func(s string) []byte {
+		var b bytes.Buffer
+		w, _ := age.Encrypt(&b, id.Recipient())
+		io.WriteString(w, s)
+		w.Close()
+		return b.Bytes()
+	}
+	dump, roles := encrypt("PGDMP the dump"), encrypt(ownRoles)
+	a.Storage.Endpoint = s3Keys(t, map[string][]byte{"k.dump.age": dump, "k.dump.roles.age": roles})
+	a.Key, a.SHA256, a.RolesSHA256 = "k.dump.age", sumOf(dump), rolesSum(roles)
+	res, _ := runDrill(t, d, a)
+	return res, rt
+}
+
+func TestDrillAppliesRolesBeforeTheDump(t *testing.T) {
+	res, rt := rolesDrill(t, sumOf)
+	if !res.OK || len(rt.Ran) != 1 {
+		t.Fatalf("%+v ran %+v", res, rt.Ran)
+	}
+	head, rest, _ := strings.Cut(string(rt.Ran[0].Stdin), "\n")
+	script, dump := rest[:len(rest)-len("PGDMP the dump")], rest[len(rest)-len("PGDMP the dump"):]
+	if head != fmt.Sprint(len(script)) || dump != "PGDMP the dump" || !strings.Contains(script, "BEGIN CREATE ROLE backoffice_reader;") {
+		t.Fatalf("stdin %q", rt.Ran[0].Stdin)
+	}
+	sh := rt.Ran[0].Spec.Cmd[2]
+	if apply, restore := strings.Index(sh, "-f "+backup.RolesFile), strings.Index(sh, "pg_restore"); !strings.HasPrefix(sh, "set -e\n"+backup.ReadRoles) || apply < 0 || apply > restore {
+		t.Fatalf("script applies roles at %d, restores at %d:\n%s", apply, restore, sh)
+	}
+}
+
+func TestDrillRefusesChangedRoles(t *testing.T) {
+	res, rt := rolesDrill(t, func([]byte) string { return sumOf([]byte("what the backup recorded")) })
+	if res.OK || !strings.Contains(res.Cause, "k.dump.roles.age") || !strings.Contains(res.Cause, "changed in storage") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v ran %+v", res, rt.Ran)
+	}
+}
+
+func TestBaselineCountsSmallTablesExactly(t *testing.T) {
+	if exactCountBelowRows != 10000 || !strings.Contains(baselineSQL, "CASE WHEN c.reltuples < 10000 THEN "+countRows+" ELSE c.reltuples::bigint END") ||
+		!strings.Contains(countSQL, countRows) {
+		t.Fatalf("baseline %s\ncount %s", baselineSQL, countSQL)
 	}
 }
