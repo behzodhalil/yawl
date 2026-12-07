@@ -573,3 +573,25 @@ func TestStandingTellsIncludedAndPrice(t *testing.T) {
 		t.Fatalf("billing off: %v", s)
 	}
 }
+
+func TestSyncAddonsDropsWhenPanelDeleted(t *testing.T) {
+	f, d, p := reportedCell(t, "5")
+	st := f.st(t)
+	paying(st, 2)
+	if res, _ := p.post("/me/delete", url.Values{"confirm": {"acme"}}); res.StatusCode != 303 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	if _, has := st.cellOf(1); has {
+		t.Fatal("the cell is still there")
+	}
+	now := time.Now()
+	f.tick(context.Background(), now)
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[]}`
+	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 0 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+	f.tick(context.Background(), now.Add(2*time.Hour))
+	if len(d.plans) != 1 {
+		t.Fatalf("%q", d.plans)
+	}
+}

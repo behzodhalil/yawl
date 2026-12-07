@@ -320,8 +320,8 @@ func (f *front) syncAddons(ctx context.Context, now time.Time) error {
 	if !f.billingOn() {
 		return nil
 	}
-	rows, err := f.st.db.Query(`SELECT b.account_id, b.trial_ends, b.status, b.subscription_id, b.paid_until, b.addons, b.addons_at, c.servers
-		FROM billing b JOIN cells c ON c.account_id = b.account_id WHERE b.subscription_id != '' AND c.servers >= 0`)
+	rows, err := f.st.db.Query(`SELECT b.account_id, b.trial_ends, b.status, b.subscription_id, b.paid_until, b.addons, b.addons_at, COALESCE(c.servers, 0)
+		FROM billing b LEFT JOIN cells c ON c.account_id = b.account_id WHERE b.subscription_id != '' AND COALESCE(c.servers, 0) >= 0`)
 	if err != nil {
 		return err
 	}
