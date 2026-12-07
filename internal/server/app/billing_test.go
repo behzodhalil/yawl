@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -143,5 +144,32 @@ func TestServerCapTrialKeepsLimit(t *testing.T) {
 func TestServerCapFrontDownKeepsLimit(t *testing.T) {
 	if n := serverCap(t, ""); n != 3 {
 		t.Fatal(n)
+	}
+}
+
+func TestBillingReportsUsage(t *testing.T) {
+	st, svc := seed(t)
+	ctx := context.Background()
+	id, err := New(st).Deploy(ctx, svc, "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE deploys SET state = 'live' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	var got atomic.Value
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.Query())
+		w.Write([]byte(trialing))
+	}))
+	t.Cleanup(front.Close)
+	a := New(st)
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	if _, err := a.BillingState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	q := got.Load().(url.Values)
+	if q.Get("servers") != "1" || q.Get("deploys") != "1" {
+		t.Fatalf("%v", q)
 	}
 }

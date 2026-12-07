@@ -345,6 +345,9 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	runner.PublicURL = o.publicURL
 	runner.ImportDir = filepath.Join(o.data, "imports")
 	go every(ctx, 10*time.Minute, func() { runner.SweepUploads(ctx, time.Now()) })
+	if a.Billing != nil {
+		go every(ctx, 15*time.Minute, func() { a.BillingState(ctx) })
+	}
 	cleanup := &workers.Cleanup{St: st, GW: gw, Now: time.Now}
 	go every(ctx, time.Minute, func() { cleanup.Tick(ctx) })
 	runner.RestoreKeys, runner.V = a, v

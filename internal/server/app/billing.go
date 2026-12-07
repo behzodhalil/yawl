@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -43,7 +45,7 @@ func (a *App) BillingState(ctx context.Context) (BillingState, error) {
 	if b.last != nil && now.Sub(b.at) < 30*time.Second {
 		return *b.last, nil
 	}
-	s, err := b.ask(ctx)
+	s, err := b.ask(ctx, a.usageURL(ctx))
 	switch {
 	case err == nil:
 		b.last, b.at = &s, now
@@ -56,10 +58,26 @@ func (a *App) BillingState(ctx context.Context) (BillingState, error) {
 	return s, nil
 }
 
-func (b *Billing) ask(ctx context.Context) (BillingState, error) {
+func (a *App) usageURL(ctx context.Context) string {
+	u, err := url.Parse(a.Billing.URL)
+	if err != nil {
+		return a.Billing.URL
+	}
+	q := u.Query()
+	if n, err := a.St.Q.CountServers(ctx); err == nil {
+		q.Set("servers", strconv.FormatInt(n, 10))
+	}
+	if n, err := a.St.Q.CountDeploysEverLive(ctx); err == nil {
+		q.Set("deploys", strconv.FormatInt(n, 10))
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func (b *Billing) ask(ctx context.Context, u string) (BillingState, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", b.URL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return BillingState{}, err
 	}
