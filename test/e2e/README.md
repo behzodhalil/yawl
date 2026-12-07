@@ -23,6 +23,10 @@ Ports 80 and 443 on the Docker host must be free.
 
 | `TestE2EServerRestoreAdopt` | §17: the panel restored from its own backup on a "new machine" opens in adopt mode, sees the agent runs a newer deploy, acts on nothing until accepted; 0 failed requests throughout |
 | `TestE2EPanelHost` | §11/§12: the panel answers on `panel.<ip>.sslip.io` through its own agent, with its security headers |
+| `TestE2ETemplates` | record 25: every template installed through the dashboard's requests; its health path, its database's tables, its locked installer and its generated logins are checked |
+
+`TestE2ETemplates` installs all templates one after another and needs `E2E_TIMEOUT=4h`; `YAWL_E2E_TEMPLATES=wordpress,ghost`
+runs some. It pulls every template's images, so check the Docker host's free disk first.
 
 The acceptance run on a real VPS (1, 5, 6, 7, 8) is `make hetzner` (needs `HCLOUD_TOKEN`; it creates and deletes a Hetzner server).
 

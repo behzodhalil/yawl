@@ -1,0 +1,32 @@
+id: authentik
+title: authentik
+line: Single sign-on and user management for your apps.
+category: backend
+new: true
+icons: [authentik]
+note: Log in as akadmin with the password shown below; it is kept in authentik's Environment and read only on the first start.
+services:
+  - {name: authentik-db, kind: postgres, memory: 256MB}
+  # authentik reads its database as separate fields. Its entrypoint hands sh through, so the shell takes the
+  # password out of the reference, then runs the server and the worker in one process (allinone). Its metrics
+  # and HTTPS ports start before port 9000 and would fail Yawl's port check, so they stay on loopback.
+  - name: authentik
+    kind: web
+    image: "ghcr.io/goauthentik/server:2026.11.0"
+    port: 9000
+    health_path: /-/health/live/
+    health_timeout: 5m
+    command: [sh, -c, 'p=${DATABASE_URL#*://app:}; export AUTHENTIK_POSTGRESQL__PASSWORD="${p%%@*}"; exec ak allinone']
+    volumes: [{name: data, path: /data}]
+    memory: 1.5GB
+vars:
+  - {service: authentik, key: DATABASE_URL, kind: ref, value: authentik-db.url}
+  - {service: authentik, key: AUTHENTIK_POSTGRESQL__HOST, kind: fixed, value: authentik-db}
+  - {service: authentik, key: AUTHENTIK_POSTGRESQL__USER, kind: fixed, value: app}
+  - {service: authentik, key: AUTHENTIK_POSTGRESQL__NAME, kind: fixed, value: app}
+  - {service: authentik, key: AUTHENTIK_SECRET_KEY, kind: generate}
+  - {service: authentik, key: AUTHENTIK_LISTEN__METRICS, kind: fixed, value: "127.0.0.1:9300"}
+  - {service: authentik, key: AUTHENTIK_LISTEN__HTTPS, kind: fixed, value: "127.0.0.1:9443"}
+  - {service: authentik, key: AUTHENTIK_BOOTSTRAP_EMAIL, kind: ask, label: "Your email, to log in as the first admin"}
+  - {service: authentik, key: AUTHENTIK_BOOTSTRAP_PASSWORD, kind: generate}
+  - {service: authentik, key: AUTHENTIK_WEB__BASE_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

@@ -1,0 +1,10 @@
+id: excalidraw
+title: Excalidraw
+line: A whiteboard for hand-drawn diagrams.
+category: tools
+new: true
+icons: [excalidraw]
+note: Drawings stay in each browser; save or export them from the menu. Live collaboration needs Excalidraw's room server, which this template leaves out.
+services:
+  # Excalidraw publishes only a latest tag, so the image is pinned to its digest (5 December 2026).
+  - {name: excalidraw, kind: web, image: "excalidraw/excalidraw@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9", port: 80, memory: 64MB}

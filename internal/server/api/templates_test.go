@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/behzodhalil/yawl/internal/server/templates"
 )
 
 func TestTemplatesAPI(t *testing.T) {
@@ -53,5 +55,15 @@ func TestFormAndTemplateRefuseTakenFreeHost(t *testing.T) {
 	res, b = call(t, srv, tok, "POST", "/api/environments/zeta/production/templates/umami", "")
 	if res.StatusCode != 409 || !strings.Contains(string(b), "umami-production.1-2-3-4.sslip.io is already acme/production/umami's;") {
 		t.Fatalf("template %d %s", res.StatusCode, b)
+	}
+}
+
+func TestTemplateVarKeysAreSettable(t *testing.T) {
+	for _, tp := range templates.All() {
+		for _, v := range tp.Vars {
+			if !keyRe.MatchString(v.Key) || v.Key == "PORT" {
+				t.Errorf("%s: %s on %s is not a key setEnv takes", tp.ID, v.Key, v.Service)
+			}
+		}
 	}
 }

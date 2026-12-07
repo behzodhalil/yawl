@@ -1,0 +1,13 @@
+id: postgrest
+title: PostgREST
+line: A REST API made from the tables of a Postgres database.
+category: backend
+new: true
+icons: [postgrest]
+note: It serves the public schema of postgrest-db. Each request carries a JWT signed (HS256) with the secret shown below, whose role claim names a Postgres role; app owns the database. Make tables and roles with a SQL client, then run NOTIFY pgrst, 'reload schema'.
+services:
+  - {name: postgrest-db, kind: postgres, memory: 256MB}
+  - {name: postgrest, kind: web, image: "postgrest/postgrest:v16.6", port: 3000, memory: 128MB}
+vars:
+  - {service: postgrest, key: PGRST_DB_URI, kind: ref, value: postgrest-db.url}
+  - {service: postgrest, key: PGRST_JWT_SECRET, kind: generate}

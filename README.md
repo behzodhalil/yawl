@@ -24,7 +24,7 @@ One binary runs the panel and the agent. Your apps are plain Docker containers o
 
 | Area | What you get |
 | :--- | :--- |
-| **Deploy** | Git push, a Docker image, or one of 13 templates. Dockerfile, Railpack or Yawl's own builder. A preview per pull request, health-checked deploys that roll back by themselves. |
+| **Deploy** | Git push, a Docker image, or one of 44 templates. Dockerfile, Railpack or Yawl's own builder. A preview per pull request, health-checked deploys that roll back by themselves. |
 | **Data** | Postgres with point-in-time restore, MySQL, MariaDB, MongoDB, Valkey and ClickHouse. Nightly backups encrypted to a recovery key only you hold. |
 | **Watch** | A watcher on Cloudflare checks apps, servers and backups from outside every minute, and alerts on Telegram, Slack, Discord or email even when your server is down. |
 | **Servers** | Many servers on one WireGuard network. Move a whole environment, database included. A managed firewall. |

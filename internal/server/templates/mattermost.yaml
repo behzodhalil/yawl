@@ -1,0 +1,22 @@
+id: mattermost
+title: Mattermost
+line: Team chat with channels, threads and calls.
+category: tools
+new: true
+icons: [mattermost]
+note: Runs only on an amd64 server, the one platform Mattermost publishes. Create the first account right after installing; it is the system admin. Others join with an invite link.
+services:
+  - {name: mattermost-db, kind: postgres, memory: 256MB}
+  # Mattermost publishes this image for amd64 only.
+  - name: mattermost
+    kind: web
+    image: "mattermost/mattermost-team-edition:12.1.1"
+    port: 8065
+    health_path: /api/v4/system/ping
+    health_timeout: 10m
+    volumes: [{name: data, path: /mattermost/data}, {name: config, path: /mattermost/config}, {name: plugins, path: /mattermost/plugins}, {name: client-plugins, path: /mattermost/client/plugins}]
+    memory: 1GB
+vars:
+  - {service: mattermost, key: MM_SQLSETTINGS_DRIVERNAME, kind: fixed, value: postgres}
+  - {service: mattermost, key: MM_SQLSETTINGS_DATASOURCE, kind: ref, value: mattermost-db.url}
+  - {service: mattermost, key: MM_SERVICESETTINGS_SITEURL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

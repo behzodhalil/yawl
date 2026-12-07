@@ -1,0 +1,25 @@
+id: paperless-ngx
+title: Paperless-ngx
+line: Scans and PDFs, read by OCR and made searchable.
+category: content
+new: true
+icons: [paperless-ngx]
+note: Log in as admin with the password shown below; it is kept in paperless-ngx's Environment.
+services:
+  - {name: paperless-ngx-broker, kind: valkey, memory: 128MB}
+  # Kept on SQLite in its data volume: Paperless-ngx reads Postgres only as separate fields, and its image starts
+  # with s6-overlay's /init, which runs a command only after the web server, so no shell can split a reference first.
+  - name: paperless-ngx
+    kind: web
+    image: "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
+    port: 8000
+    health_path: /accounts/login/
+    health_timeout: 5m
+    volumes: [{name: data, path: /usr/src/paperless/data}, {name: media, path: /usr/src/paperless/media}]
+    memory: 1.5GB
+vars:
+  - {service: paperless-ngx, key: PAPERLESS_REDIS, kind: ref, value: paperless-ngx-broker.url}
+  - {service: paperless-ngx, key: PAPERLESS_SECRET_KEY, kind: generate}
+  - {service: paperless-ngx, key: PAPERLESS_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: paperless-ngx, key: PAPERLESS_ADMIN_USER, kind: fixed, value: admin}
+  - {service: paperless-ngx, key: PAPERLESS_ADMIN_PASSWORD, kind: generate}

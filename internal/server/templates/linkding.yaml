@@ -1,0 +1,13 @@
+id: linkding
+title: linkding
+line: A bookmark manager with tags and a reading list.
+category: tools
+new: true
+icons: [linkding]
+note: Log in as admin with the password shown below; it is kept in linkding's Environment.
+services:
+  - {name: linkding, kind: web, image: "sissbruecker/linkding:1.47.0", port: 9090, health_path: /health, volumes: [{name: data, path: /etc/linkding/data}], memory: 256MB}
+vars:
+  - {service: linkding, key: LD_SUPERUSER_NAME, kind: fixed, value: admin}
+  - {service: linkding, key: LD_SUPERUSER_PASSWORD, kind: generate}
+  - {service: linkding, key: LD_CSRF_TRUSTED_ORIGINS, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}

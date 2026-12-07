@@ -1,0 +1,18 @@
+id: activepieces
+title: Activepieces
+line: No-code automations between your apps.
+category: automation
+new: true
+icons: [activepieces]
+note: Sign up right after installing; the first account owns the instance.
+services:
+  - {name: activepieces-db, kind: postgres, memory: 256MB}
+  - {name: activepieces-cache, kind: valkey, memory: 128MB}
+  - {name: activepieces, kind: web, image: "ghcr.io/activepieces/activepieces:0.94.0-hotfix.1", port: 80, health_path: /api/v1/health, health_timeout: 5m, memory: 2GB}
+vars:
+  - {service: activepieces, key: AP_POSTGRES_URL, kind: ref, value: activepieces-db.url}
+  - {service: activepieces, key: AP_REDIS_URL, kind: ref, value: activepieces-cache.url}
+  - {service: activepieces, key: AP_ENCRYPTION_KEY, kind: generate}
+  - {service: activepieces, key: AP_JWT_SECRET, kind: generate}
+  - {service: activepieces, key: AP_FRONTEND_URL, kind: ask, label: "Its address with https://, a domain you will add to it or the sslip.io one Yawl gives it"}
+  - {service: activepieces, key: AP_ENVIRONMENT, kind: fixed, value: prod}

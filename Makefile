@@ -5,7 +5,7 @@
 E2E_RUN ?= .
 E2E_TIMEOUT ?= 35m
 
-LINUX = docker run --rm --network host --pid host -e YAWL_E2E_HOLD \
+LINUX = docker run --rm --network host --pid host -e YAWL_E2E_HOLD -e YAWL_E2E_TEMPLATES \
 	-v /var/run/docker.sock:/var/run/docker.sock -v /run/yawl:/run/yawl \
 	-v $(CURDIR):/src -v yawl-gomod:/go/pkg/mod -v yawl-gocache:/root/.cache/go-build \
 	-w /src golang:1

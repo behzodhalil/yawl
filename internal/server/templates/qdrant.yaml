@@ -1,0 +1,11 @@
+id: qdrant
+title: Qdrant
+line: A vector database for search and AI apps.
+category: backend
+new: true
+icons: [qdrant]
+note: Every request sends the API key shown below as the api-key header. Its dashboard is at /dashboard.
+services:
+  - {name: qdrant, kind: web, image: "qdrant/qdrant:v1.20.3", port: 6333, health_path: /healthz, volumes: [{name: storage, path: /qdrant/storage}], memory: 1GB}
+vars:
+  - {service: qdrant, key: QDRANT__SERVICE__API_KEY, kind: generate}
