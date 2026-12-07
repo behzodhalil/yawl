@@ -604,6 +604,7 @@ type RehearseDB struct {
 	Vars                  []string
 	Key, SHA256, DrillKey string
 	SizeBytes             int64
+	RolesSHA256           string `json:",omitempty"`
 }
 
 type RehearseArgs struct {

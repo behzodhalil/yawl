@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -145,4 +147,95 @@ echo "cut off from $gw"`, port))
 			t.Fatalf("%+v", res)
 		}
 	})
+}
+
+const rolesSourceScript = `set -e
+mkdir -p "$PGDATA"
+chown postgres "$PGDATA"
+gosu postgres initdb -D "$PGDATA" -U app --auth=trust >/dev/null
+gosu postgres pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start >/dev/null
+gosu postgres createdb -U app app
+gosu postgres psql -q -U app -d app -c "CREATE ROLE auditor NOLOGIN; CREATE ROLE reports_reader; GRANT pg_read_all_data TO reports_reader;
+CREATE TABLE accounts (id int); INSERT INTO accounts VALUES (1), (2);
+ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY audit ON accounts FOR SELECT TO auditor USING (true);
+CREATE POLICY reports_read ON accounts FOR SELECT TO reports_reader USING (true);" >/dev/null
+gosu postgres pg_dumpall -U app --roles-only
+echo "--yawl-dump--"
+gosu postgres pg_dump -U app -d app --format=custom`
+
+func s3Files(t *testing.T, files map[string][]byte) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name, body := range files {
+			if strings.HasSuffix(r.URL.Path, "/"+name) {
+				w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+				w.Header().Set("ETag", `"x"`)
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Write(body)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+func TestRehearseRecreatesPostgresRoles(t *testing.T) {
+	ctx := context.Background()
+	rt, err := runtime.NewDocker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := "pgvector/pgvector:pg17-trixie"
+	var out bytes.Buffer
+	exit, stderr, err := rt.RunOnce(ctx, runtime.ContainerSpec{Image: image, Cmd: []string{"sh", "-c", rolesSourceScript}}, nil, &out)
+	if err != nil || exit != 0 {
+		t.Fatalf("source exit %d: %s %v", exit, stderr, err)
+	}
+	roles, dump, found := bytes.Cut(out.Bytes(), []byte("--yawl-dump--\n"))
+	if !found || !bytes.Contains(roles, []byte("CREATE ROLE auditor")) {
+		t.Fatalf("source output %q", out.Bytes()[:min(out.Len(), 400)])
+	}
+	d := NewDispatcher(rt, &fakeProxy{}, &fakeBuilder{})
+	kr, sealTo := keyring(t)
+	d.Keys = kr
+	d.DrillDir = t.TempDir()
+	id, err := backup.DrillKey(d.DrillDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := func(b []byte) []byte {
+		var enc bytes.Buffer
+		w, _ := age.Encrypt(&enc, id.Recipient())
+		w.Write(b)
+		w.Close()
+		return enc.Bytes()
+	}
+	encDump, encRoles := sealed(dump), sealed(roles)
+	stubHost(t, roomyDisk, 4*gb)
+	storage := proto.Storage{Endpoint: s3Files(t, map[string][]byte{"shop.dump.age": encDump, backup.RolesKey("shop.dump.age"): encRoles}),
+		Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk", Insecure: true}
+	rehearse := func(deploy, rolesSum string) (proto.Result, proto.RehearseData) {
+		res := d.Handle(ctx, cmd(t, proto.CmdRehearse, proto.RehearseArgs{
+			Release: proto.ReleaseArgs{Project: "acme", Env: "production", Service: "api", Image: image, Kind: "worker", Deploy: deploy, Timeout: 2 * time.Minute,
+				Cmd:  []string{"sh", "-c", `test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_roles WHERE rolname IN ('auditor', 'reports_reader')")" = 2`},
+				Vars: []proto.SealedVar{{Key: "DATABASE_URL", Box: sealTo("postgres://app:live@shop-db:5432/app?sslmode=disable")}}},
+			Storage: storage,
+			Databases: []proto.RehearseDB{{Name: "shop-db", Version: 17, Vars: []string{"DATABASE_URL"}, Key: "shop.dump.age", SHA256: sumOf(encDump),
+				DrillKey: backup.Fingerprint(id.Recipient()), SizeBytes: int64(len(dump)), RolesSHA256: rolesSum}},
+		}))
+		var data proto.RehearseData
+		json.Unmarshal(res.Data, &data)
+		if left, err := rt.List(ctx, map[string]string{rehearsalDeployLabel: deploy}); err != nil || len(left) != 0 {
+			t.Fatalf("containers left %+v %v", left, err)
+		}
+		return res, data
+	}
+	if res, data := rehearse("dep_rhnoroles", ""); !res.OK || !strings.Contains(data.Skipped, `role "auditor" does not exist`) {
+		t.Fatalf("without the roles: %+v %+v", res, data)
+	}
+	if res, data := rehearse("dep_rhroles", sumOf(encRoles)); !res.OK || data.Skipped != "" {
+		t.Fatalf("with the roles: %+v %+v", res, data)
+	}
 }

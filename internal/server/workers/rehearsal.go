@@ -104,7 +104,7 @@ func (r *Runner) rehearse(ctx context.Context, j *job) (proto.Result, error) {
 				keys = append(keys, v.Key)
 			}
 		}
-		dbs = append(dbs, proto.RehearseDB{Name: l.Name, Version: int(l.Version), Vars: keys, Key: b.ObjectKey, SHA256: b.Sha256, DrillKey: b.DrillKey, SizeBytes: backupBytes(b)})
+		dbs = append(dbs, proto.RehearseDB{Name: l.Name, Version: int(l.Version), Vars: keys, Key: b.ObjectKey, SHA256: b.Sha256, DrillKey: b.DrillKey, SizeBytes: backupBytes(b), RolesSHA256: b.RolesSha256})
 		from = append(from, rehearsedBackup{l.Name, at})
 	}
 	storage, err := storageFrom(ctx, r.St.Q, r.V)

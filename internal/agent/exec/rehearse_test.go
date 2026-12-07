@@ -191,7 +191,7 @@ func TestRehearseRunsReleaseOnTheCopy(t *testing.T) {
 	restored := false
 	for _, run := range r.rt.Ran {
 		if strings.Contains(strings.Join(run.Spec.Cmd, " "), "pg_restore") {
-			restored = string(run.Stdin) == "PGDMP the dump" && run.Spec.Network == "yawl-rehearsal-dep_1" && run.Spec.Labels["yawl.rehearsal"] == "1"
+			restored = string(run.Stdin) == "0\nPGDMP the dump" && run.Spec.Network == "yawl-rehearsal-dep_1" && run.Spec.Labels["yawl.rehearsal"] == "1"
 		}
 	}
 	if !restored {

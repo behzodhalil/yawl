@@ -41,14 +41,13 @@ var (
 	errRestoreTooLong   = errors.New("stopped: restoring the copies took longer than 1 hour")
 )
 
-const rehearsalRestoreScript = `set -e
-n=0
+var rehearsalRestoreScript = "set -e\n" + backup.ReadRoles + `n=0
 until pg_isready -q; do
   n=$((n+1))
   if [ "$n" -ge "$WAIT_TRIES" ]; then echo "the copy did not accept connections" >&2; exit 1; fi
   sleep "$WAIT_SECONDS"
 done
-pg_restore -d app --no-owner --no-privileges --exit-on-error
+` + backup.ApplyRolesWith("psql") + `pg_restore -d app --no-owner --no-privileges --exit-on-error
 echo '{}'`
 
 const lockWatchScript = `while :; do psql -AtX -c "$LOCK_SQL"; sleep "$POLL_SECONDS"; done`
@@ -148,7 +147,7 @@ func (d *Dispatcher) rehearse(ctx context.Context, a proto.RehearseArgs) proto.R
 		}
 		spec := runtime.ContainerSpec{Image: c.image, Network: network, Labels: labels, Cmd: []string{"sh", "-c", rehearsalRestoreScript},
 			Env: append(c.clientEnv(), "WAIT_TRIES="+strconv.Itoa(int(scratchStartLimit/scratchStartPoll)), "WAIT_SECONDS="+seconds(scratchStartPoll))}
-		if _, err := backup.Drill(restoring, d.rt, spec, id, target(a.Storage), c.db.Key, c.db.SHA256); err != nil {
+		if _, err := backup.DrillPostgres(restoring, d.rt, spec, id, target(a.Storage), c.db.Key, c.db.SHA256, c.db.RolesSHA256); err != nil {
 			return rehearsalSkipped(stopped(restoring, "the backup of "+c.db.Name+" did not restore: "+err.Error()))
 		}
 	}

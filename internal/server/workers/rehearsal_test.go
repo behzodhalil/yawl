@@ -143,7 +143,7 @@ func TestRehearsalBeforeSnapshotWithReport(t *testing.T) {
 	if b1, b2 := mustJSON(a.Release), mustJSON(rel); b1 != b2 {
 		t.Fatalf("rehearsal release %s\nreal release %s", b1, b2)
 	}
-	want := proto.RehearseDB{Name: "acme-db", Version: 17, Vars: []string{"DATABASE_URL"}, Key: "yawl/acme/bak_1.dump.age", SHA256: "abc123", DrillKey: "ab12cd34", SizeBytes: 9000}
+	want := proto.RehearseDB{Name: "acme-db", Version: 17, Vars: []string{"DATABASE_URL"}, Key: "yawl/acme/bak_1.dump.age", SHA256: "abc123", DrillKey: "ab12cd34", SizeBytes: 9000, RolesSHA256: "def456"}
 	if len(a.Databases) != 1 || mustJSON(a.Databases[0]) != mustJSON(want) || a.Storage.Bucket != "acme-backups" || a.Storage.SecretKey != "storage-secret" {
 		t.Fatalf("%+v", a)
 	}
@@ -330,5 +330,18 @@ func TestRehearsalCanBeCanceled(t *testing.T) {
 		if slices.Contains(w.gw.names(), n) {
 			t.Fatalf("sent %v after a cancel", w.gw.names())
 		}
+	}
+}
+
+func TestRehearsalCarriesTheBackupRoles(t *testing.T) {
+	w := newRehearsalWorld(t)
+	w.backup(t, "bak_1", "2026-12-05 03:00", "")
+	sum := strings.Repeat("ab", 32)
+	exec(t, w.st, `UPDATE backups SET roles_sha256 = ? WHERE id = 'bak_1'`, sum)
+	if d := w.deploy(t, "2026-12-05 12:00"); d.State != "live" {
+		t.Fatalf("%s %s", d.State, d.Cause)
+	}
+	if a := w.rehearsals(); len(a) != 1 || a[0].Databases[0].RolesSHA256 != sum {
+		t.Fatalf("%+v", a)
 	}
 }
