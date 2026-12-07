@@ -76,6 +76,7 @@ func (f *front) cellBilling(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !hmac.Equal([]byte(tok), []byte(f.cellToken(name))) {
+		slog.Error("cloud: a cell's billing token was refused", "name", name)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

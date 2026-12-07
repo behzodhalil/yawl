@@ -71,12 +71,12 @@ type front struct {
 	http *http.Client
 }
 
-func NewFront(cfg Config) (http.Handler, error) {
+func NewFront(cfg Config) (http.Handler, func(context.Context, time.Time), error) {
 	if _, ok := imageTag(cfg.Image); !ok {
-		return nil, fmt.Errorf("the cell image %q has no version tag", cfg.Image)
+		return nil, nil, fmt.Errorf("the cell image %q has no version tag", cfg.Image)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(cfg.Servers) == 0 {
 		cfg.Servers = []CellServer{{Cap: cfg.MaxCells}}
@@ -85,27 +85,31 @@ func NewFront(cfg Config) (http.Handler, error) {
 	for i, s := range cfg.Servers {
 		switch {
 		case seen[s.Name]:
-			return nil, fmt.Errorf("the cell server %s is listed twice", s.Name)
+			return nil, nil, fmt.Errorf("the cell server %s is listed twice", s.Name)
 		case i > 0 && cfg.DNS == nil:
-			return nil, errors.New("a second cell server needs YAWL_CLOUD_DNS_TOKEN and YAWL_CLOUD_DNS_ZONE, so its cells' names can point at it")
+			return nil, nil, errors.New("a second cell server needs YAWL_CLOUD_DNS_TOKEN and YAWL_CLOUD_DNS_ZONE, so its cells' names can point at it")
 		case i > 0 && s.IP == "":
-			return nil, fmt.Errorf("the cell server %s has no address for its cells' records", s.Name)
+			return nil, nil, fmt.Errorf("the cell server %s has no address for its cells' records", s.Name)
 		}
 		seen[s.Name] = true
 	}
 	st, err := openStore(filepath.Join(cfg.Data, "cloud.db"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := st.home(cfg.Servers[0].Name); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := st.addInvites(cfg.Invites); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	key, err := sessionKey(filepath.Join(cfg.Data, "session.key"))
+	var made int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM cells WHERE made = 1`).Scan(&made); err != nil {
+		return nil, nil, err
+	}
+	key, err := sessionKey(filepath.Join(cfg.Data, "session.key"), made > 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hc := cfg.HTTP
 	if hc == nil {
@@ -126,12 +130,15 @@ func NewFront(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /assets/", web.Handler())
 	f.routesAdmin(mux)
 	f.routesBilling(mux)
-	return mux, nil
+	return mux, f.tick, nil
 }
 
-func sessionKey(path string) ([]byte, error) {
+func sessionKey(path string, cellsExist bool) ([]byte, error) {
 	if b, err := os.ReadFile(path); err == nil && len(b) == 32 {
 		return b, nil
+	}
+	if cellsExist {
+		return nil, errors.New("session.key is missing but cells exist; restore it from the front's backup, or every cell's billing token stops matching")
 	}
 	b := make([]byte, 32)
 	rand.Read(b)

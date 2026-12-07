@@ -121,10 +121,11 @@ func Run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("the operator's project for cells: %w", err)
 	}
-	h, err := NewFront(cfg)
+	h, tick, err := NewFront(cfg)
 	if err != nil {
 		return err
 	}
+	go runTick(ctx, tick)
 	srv := &http.Server{Addr: listen, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

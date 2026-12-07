@@ -100,6 +100,7 @@ type frontWorld struct {
 	cells *fakeCells
 	data  string
 	key   []byte
+	tick  func(context.Context, time.Time)
 }
 
 func (f *frontWorld) sig(account int64) string { return (&front{key: f.key}).accountSig(account) }
@@ -123,14 +124,14 @@ func newFront(t *testing.T, edit func(*Config)) *frontWorld {
 	if edit != nil {
 		edit(&cfg)
 	}
-	h, err := NewFront(cfg)
+	h, tick, err := NewFront(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	key, _ := os.ReadFile(filepath.Join(cfg.Data, "session.key"))
-	return &frontWorld{srv: srv, cells: cells, data: cfg.Data, key: key}
+	return &frontWorld{srv: srv, cells: cells, data: cfg.Data, key: key, tick: tick}
 }
 
 type person struct {

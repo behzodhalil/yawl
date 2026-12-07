@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -54,6 +55,7 @@ func TestPlacementOldCells(t *testing.T) {
 	st.db.Exec(`INSERT INTO cells (name, account_id, made, created_at) VALUES ('old', ?, 1, 0)`, acct)
 	st.db.Exec(`UPDATE cells SET server = ''`)
 	st.db.Close()
+	os.WriteFile(data+"/session.key", make([]byte, 32), 0o600)
 	f := newFront(t, func(c *Config) {
 		c.Data = data
 		c.Servers = []CellServer{{Name: "srv1", Cap: 1}, {Name: "b", Cap: 5, IP: "203.0.113.2"}}
@@ -160,7 +162,7 @@ func TestFrontServersNeedDNS(t *testing.T) {
 	} {
 		cfg := base
 		cfg.Servers, cfg.DNS = c.servers, c.dns
-		if _, err := NewFront(cfg); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, _, err := NewFront(cfg); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v", c.servers, err)
 		}
 	}
