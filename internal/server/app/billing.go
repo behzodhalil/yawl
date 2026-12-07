@@ -60,6 +60,7 @@ func (a *App) BillingState(ctx context.Context) (BillingState, error) {
 		b.last, b.at, b.failed = &s, now, nil
 	case b.last != nil:
 		slog.Warn("billing: the front did not answer", "err", err)
+		b.at = now
 		return *b.last, nil
 	default:
 		b.failed, b.failedAt = err, now

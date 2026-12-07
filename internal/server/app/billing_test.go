@@ -250,3 +250,32 @@ func TestBillingFailureIsCachedBriefly(t *testing.T) {
 		t.Fatalf("%d calls", f.calls.Load())
 	}
 }
+
+func TestBillingWarmCellBacksOffWhileFrontDown(t *testing.T) {
+	st, _ := seed(t)
+	f, front := newFakeFront(t, trialing)
+	start := time.Unix(1_800_000_000, 0)
+	now := start
+	a := New(st)
+	a.Now = func() time.Time { return now }
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	ctx := context.Background()
+	if _, err := a.BillingState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.answer.Store("")
+	for sec := 31; sec < 91; sec += 5 {
+		now = start.Add(time.Duration(sec) * time.Second)
+		s, err := a.BillingState(ctx)
+		if err != nil || s.State != "trialing" {
+			t.Fatalf("at %ds: %+v %v", sec, s, err)
+		}
+		want := int32(2)
+		if sec >= 61 {
+			want = 3
+		}
+		if f.calls.Load() != want {
+			t.Fatalf("at %ds: %d calls, want %d", sec, f.calls.Load(), want)
+		}
+	}
+}
