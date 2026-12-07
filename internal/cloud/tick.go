@@ -73,14 +73,25 @@ func (f *front) cleanup(ctx context.Context, now time.Time) error {
 	for _, p := range panels {
 		ends := time.UnixMilli(p.TrialEndsMs)
 		first := f.st.mailedAt(p.Cell.Account, firstDeletionWarning)
+		if first < ends.Add(warnFirstAfter).UnixMilli() {
+			first = 0
+		}
 		last := f.st.mailedAt(p.Cell.Account, lastDeletionWarning)
+		if first == 0 || last < ends.Add(warnLastAfter).UnixMilli() || last < first+warningsApart.Milliseconds() {
+			last = 0
+		}
 		switch {
 		case first == 0 && !now.Before(ends.Add(warnFirstAfter)):
 			errs = append(errs, f.warnDeletion(ctx, p, firstDeletionWarning, "14 days", now))
 		case first != 0 && last == 0 && !now.Before(ends.Add(warnLastAfter)) && !now.Before(time.UnixMilli(first).Add(warningsApart)):
 			errs = append(errs, f.warnDeletion(ctx, p, lastDeletionWarning, "3 days", now))
 		case last != 0 && !now.Before(ends.Add(deleteAfter)) && !now.Before(time.UnixMilli(last).Add(lastWarningLead)):
-			if b := f.st.billingOf(p.Cell.Account); b.Status != "" || b.Subs != "" {
+			never, err := f.st.neverPaid(p.Cell.Account)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("re-read billing before deleting %s: %w", p.Cell.Name, err))
+				continue
+			}
+			if !never {
 				continue
 			}
 			if err := f.removeCell(ctx, p.Cell, p.Cell.Account); err != nil {

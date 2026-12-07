@@ -19,11 +19,16 @@ type fakeMailer struct {
 	sent []sentMail
 	fail error
 	down bool
+
+	onSend func(to string)
 }
 
 func (m *fakeMailer) Send(ctx context.Context, to, subject, body string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.onSend != nil {
+		m.onSend(to)
+	}
 	if m.down {
 		return errors.New("smtp down")
 	}

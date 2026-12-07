@@ -95,7 +95,7 @@ func (s *frontDB) mailedAt(account int64, kind string) int64 {
 }
 
 func (s *frontDB) mailed(account int64, kind string, now time.Time) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO mails (account_id, kind, at) VALUES (?, ?, ?)`, account, kind, now.UnixMilli())
+	_, err := s.db.Exec(`INSERT INTO mails (account_id, kind, at) VALUES (?, ?, ?) ON CONFLICT (account_id, kind) DO UPDATE SET at = excluded.at`, account, kind, now.UnixMilli())
 	return err
 }
 
@@ -122,6 +122,12 @@ func (s *frontDB) neverPaidPanels() ([]trialPanel, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+func (s *frontDB) neverPaid(account int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM billing WHERE account_id = ? AND status = '' AND subscription_id = '' AND trial_ends > 0`, account).Scan(&n)
+	return n == 1, err
 }
 
 func (s *frontDB) cellOf(account int64) (cellRow, bool) {

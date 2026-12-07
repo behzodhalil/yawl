@@ -192,3 +192,71 @@ func TestCleanupWarnsAgainForANewPanel(t *testing.T) {
 		t.Fatalf("%v %+v", f.cells.deleted, m.sent)
 	}
 }
+
+func TestCleanupSkipsDeleteWhenBillingReadFails(t *testing.T) {
+	f, m, te := neverPaidTrial(t)
+	if res, b := f.person(t, "c2").post("/new", url.Values{"name": {"beta"}, "terms": {"on"}}); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	trialEndsAt(t, f, te)
+	ctx := context.Background()
+	f.tick(ctx, te.Add(16*day))
+	f.tick(ctx, te.Add(27*day))
+	st := f.st(t)
+	st.db.Exec(`DELETE FROM mails WHERE account_id = 1`)
+	m.onSend = func(to string) {
+		if to == "b@acme.uz" {
+			st.db.Exec(`ALTER TABLE billing RENAME TO billing_gone`)
+		}
+	}
+	buf := captureLog(t)
+	f.tick(ctx, te.Add(30*day))
+	if len(f.cells.deleted) != 0 || !strings.Contains(buf.String(), "job=cleanup") {
+		t.Fatalf("%v %s", f.cells.deleted, buf)
+	}
+	m.onSend = nil
+	st.db.Exec(`ALTER TABLE billing_gone RENAME TO billing`)
+	f.tick(ctx, te.Add(30*day+5*time.Minute))
+	if !slices.Equal(f.cells.deleted, []string{"beta"}) {
+		t.Fatalf("%v", f.cells.deleted)
+	}
+}
+
+func TestCleanupIgnoresWarningsFromAnEarlierTrialEnd(t *testing.T) {
+	f, m, te := neverPaidTrial(t)
+	ctx := context.Background()
+	f.tick(ctx, te.Add(16*day))
+	f.tick(ctx, te.Add(27*day))
+	ends := te.Add(20 * day)
+	trialEndsAt(t, f, ends)
+	f.tick(ctx, ends.Add(30*day))
+	f.tick(ctx, ends.Add(30*day+5*time.Minute))
+	if len(f.cells.deleted) != 0 || m.count() != 3 || m.sent[2].Subject != "Your Yawl Cloud panel acme will be deleted in 14 days" {
+		t.Fatalf("%v %+v", f.cells.deleted, m.sent)
+	}
+	f.tick(ctx, ends.Add(41*day))
+	f.tick(ctx, ends.Add(41*day+5*time.Minute))
+	if len(f.cells.deleted) != 0 || m.count() != 4 || m.sent[3].Subject != "Your Yawl Cloud panel acme will be deleted in 3 days" {
+		t.Fatalf("%v %+v", f.cells.deleted, m.sent)
+	}
+	f.tick(ctx, ends.Add(44*day))
+	if !slices.Equal(f.cells.deleted, []string{"acme"}) {
+		t.Fatalf("%v", f.cells.deleted)
+	}
+}
+
+func TestCleanupCountsTheLastWarningOnlyAfterTheFirst(t *testing.T) {
+	f, m, te := neverPaidTrial(t)
+	f.st(t).db.Exec(`INSERT INTO mails (account_id, kind, at) VALUES (1, 'delete-14d', ?), (1, 'delete-3d', ?)`, te.Add(-day).UnixMilli(), te.Add(40*day).UnixMilli())
+	ctx := context.Background()
+	f.tick(ctx, te.Add(41*day))
+	f.tick(ctx, te.Add(43*day))
+	if len(f.cells.deleted) != 0 || m.count() != 1 || m.sent[0].Subject != "Your Yawl Cloud panel acme will be deleted in 14 days" {
+		t.Fatalf("%v %+v", f.cells.deleted, m.sent)
+	}
+	f.tick(ctx, te.Add(52*day))
+	f.tick(ctx, te.Add(55*day))
+	if !slices.Equal(f.cells.deleted, []string{"acme"}) || m.count() != 2 || m.sent[1].Subject != "Your Yawl Cloud panel acme will be deleted in 3 days" {
+		t.Fatalf("%v %+v", f.cells.deleted, m.sent)
+	}
+}
