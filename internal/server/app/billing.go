@@ -86,7 +86,7 @@ func (a *App) usageURL(ctx context.Context) string {
 }
 
 func (b *Billing) ask(ctx context.Context, u string) (BillingState, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
