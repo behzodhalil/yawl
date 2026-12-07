@@ -358,7 +358,7 @@ func (f *front) syncAddons(ctx context.Context, now time.Time) error {
 }
 
 func (f *front) changeAddons(ctx context.Context, account int64, subscription string, want int, now time.Time) error {
-	if _, err := f.st.db.Exec(`UPDATE billing SET addons_at = ? WHERE account_id = ?`, now.UnixMilli(), account); err != nil {
+	if _, err := f.st.db.Exec(`UPDATE billing SET addons_at = ?, addons = -1 WHERE account_id = ?`, now.UnixMilli(), account); err != nil {
 		return err
 	}
 	addons := []addon{}

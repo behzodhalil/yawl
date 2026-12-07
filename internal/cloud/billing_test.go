@@ -490,7 +490,7 @@ func TestSyncAddonsFailureBacksOff(t *testing.T) {
 	buf := captureLog(t)
 	now := time.Now()
 	f.tick(context.Background(), now)
-	if out := buf.String(); len(d.plans) != 1 || addonsOf(st) != 0 || !strings.Contains(out, "cloud: a tick job failed") ||
+	if out := buf.String(); len(d.plans) != 1 || addonsOf(st) != -1 || !strings.Contains(out, "cloud: a tick job failed") ||
 		!strings.Contains(out, "job=syncAddons") || !strings.Contains(out, "500") {
 		t.Fatalf("%q %d %s", d.plans, addonsOf(st), out)
 	}
