@@ -165,3 +165,9 @@ func TestOperatorSetImageAndDelete(t *testing.T) {
 		t.Fatal("not deleted")
 	}
 }
+
+func TestCellLimitsAreServersOnly(t *testing.T) {
+	if CellLimits != "servers=3" {
+		t.Fatal(CellLimits)
+	}
+}

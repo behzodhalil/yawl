@@ -70,10 +70,20 @@ func (f *fakeCells) SetImage(_ context.Context, name, image string) error {
 
 func fakeGitHub(t *testing.T) *httptest.Server {
 	people := map[string]string{"c1": `{"id":7,"login":"behzod","email":"b@acme.uz"}`, "c2": `{"id":8,"login":"aziz","email":"a@acme.uz"}`,
-		"c3": `{"id":9,"login":"nodira","email":"n@acme.uz"}`}
+		"c3": `{"id":9,"login":"nodira","email":"n@acme.uz"}`, "c4": `{"id":10,"login":"primary","email":"pub@x.test"}`,
+		"c5": `{"id":11,"login":"unverified","email":"pub@x.test"}`}
+	emails := map[string]string{"c4": `[{"email":"old@x.test","primary":false,"verified":true},{"email":"me@x.test","primary":true,"verified":true}]`,
+		"c5": `[{"email":"me@x.test","primary":true,"verified":false}]`}
 	tokens := map[string]string{}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/user/emails":
+			code := tokens[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+			if code == "" {
+				w.WriteHeader(401)
+				return
+			}
+			io.WriteString(w, emails[code])
 		case "/login/oauth/access_token":
 			r.ParseForm()
 			if r.Form.Get("client_secret") != "gh-secret" || people[r.Form.Get("code")] == "" {
@@ -100,6 +110,7 @@ type frontWorld struct {
 	cells *fakeCells
 	data  string
 	key   []byte
+	tick  func(context.Context, time.Time)
 }
 
 func (f *frontWorld) sig(account int64) string { return (&front{key: f.key}).accountSig(account) }
@@ -123,14 +134,14 @@ func newFront(t *testing.T, edit func(*Config)) *frontWorld {
 	if edit != nil {
 		edit(&cfg)
 	}
-	h, err := NewFront(cfg)
+	h, tick, err := NewFront(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	key, _ := os.ReadFile(filepath.Join(cfg.Data, "session.key"))
-	return &frontWorld{srv: srv, cells: cells, data: cfg.Data, key: key}
+	return &frontWorld{srv: srv, cells: cells, data: cfg.Data, key: key, tick: tick}
 }
 
 type person struct {

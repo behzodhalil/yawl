@@ -16,7 +16,7 @@ import (
 	"github.com/behzodhalil/yawl/internal/seal"
 )
 
-const CellLimits = "servers=3,members=5,services=20"
+const CellLimits = "servers=3"
 
 type Operator struct {
 	Base, Token, Project, Server string

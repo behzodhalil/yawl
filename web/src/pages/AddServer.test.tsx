@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { fakeApi } from "../test-api";
+import { SessionContext } from "../session";
+import { fail } from "../test-api";
 import { AddServer } from "./AddServer";
+
+const managedPage = () => render(<SessionContext.Provider value={{ claimed: true, managed: true }}><AddServer /></SessionContext.Provider>);
+const servers = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), offline: false }));
+const standing = { deploys: true, card_url: "https://cloud.test/billing", included_servers: 3, extra_server: "$2 a month" };
 
 describe("AddServer", () => {
   it("makes the command on request and shows it with copy", async () => {
@@ -44,5 +50,29 @@ describe("AddServer", () => {
     fireEvent.click(b);
     await screen.findByText((_, el) => el?.tagName === "CODE" && el.textContent === "yawl agent join X");
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+  });
+
+  it("tells an active panel what a server after the included ones costs", async () => {
+    fakeApi({ "GET /api/billing": { ...standing, state: "active" }, "GET /api/servers": servers(3) });
+    managedPage();
+    await screen.findByText("Each server after 3 adds $2 a month to your Yawl Cloud bill.");
+  });
+
+  it("asks a trialing panel at its cap for a card", async () => {
+    fakeApi({ "GET /api/billing": { ...standing, state: "trialing" }, "GET /api/servers": servers(3) });
+    managedPage();
+    await screen.findByText("Your plan includes 3 servers. Add a card to join more.");
+    expect(screen.getByRole("link", { name: "Add a card" }).getAttribute("href")).toBe("https://cloud.test/billing");
+  });
+
+  it("says nothing below the included count or without billing", async () => {
+    fakeApi({ "GET /api/billing": { ...standing, state: "active" }, "GET /api/servers": servers(2) });
+    managedPage();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Yawl Cloud bill|Add a card/)).toBeNull();
+    fakeApi({ "GET /api/billing": () => fail(404, "no billing"), "GET /api/servers": servers(3) });
+    managedPage();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Yawl Cloud bill|Add a card/)).toBeNull();
   });
 });

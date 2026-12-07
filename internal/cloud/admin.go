@@ -28,6 +28,17 @@ func (f *front) routesAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /install.sh", f.installScript)
 	mux.HandleFunc("POST /admin/upgrade", f.admin(f.upgrade))
 	mux.HandleFunc("GET /admin/servers", f.admin(f.servers))
+	mux.HandleFunc("GET /admin/funnel", f.admin(f.funnel))
+}
+
+func (f *front) funnel(w http.ResponseWriter, r *http.Request) {
+	out, err := f.st.funnel(time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
 }
 
 func (f *front) servers(w http.ResponseWriter, r *http.Request) {

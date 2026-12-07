@@ -32,7 +32,7 @@ func wgKey(b byte) string { return base64.StdEncoding.EncodeToString(bytes.Repea
 func TestJoinAssignsPrivateIP(t *testing.T) {
 	st, ctx := testStore(t), context.Background()
 	ca, _ := LoadOrCreateCA(t.TempDir())
-	h := HandlerLimited(st, ca, 0, func(string) {})
+	h := HandlerLimited(st, ca, func(context.Context) int { return 0 }, func(string) {})
 	tok := func() string { s, _ := NewToken(ctx, st.Q, time.Now()); return s }
 	for i, n := range []string{"hel1", "fsn1", "nbg1"} {
 		if code := joinAs(t, h, tok(), n, "1.2.3."+string(rune('4'+i)), wgKey(byte(i+1))); code != 200 {
@@ -67,7 +67,7 @@ func TestJoinAssignsPrivateIP(t *testing.T) {
 func TestRejoinDropsShares(t *testing.T) {
 	st, ctx := testStore(t), context.Background()
 	ca, _ := LoadOrCreateCA(t.TempDir())
-	h := HandlerLimited(st, ca, 0, func(string) {})
+	h := HandlerLimited(st, ca, func(context.Context) int { return 0 }, func(string) {})
 	tok := func() string { s, _ := NewToken(ctx, st.Q, time.Now()); return s }
 	joinAs(t, h, tok(), "hel1", "1.2.3.4", wgKey(1))
 	var id string
@@ -89,7 +89,7 @@ func TestRejoinDropsShares(t *testing.T) {
 func TestJoinChecksAgentKey(t *testing.T) {
 	st, ctx := testStore(t), context.Background()
 	ca, _ := LoadOrCreateCA(t.TempDir())
-	h := HandlerLimited(st, ca, 0, func(string) {})
+	h := HandlerLimited(st, ca, func(context.Context) int { return 0 }, func(string) {})
 	tok, _ := NewToken(ctx, st.Q, time.Now())
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	csr, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "hel1"}}, key)

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/behzodhalil/yawl/internal/server/store"
 )
 
 type fakeFront struct {
@@ -114,5 +117,165 @@ func TestBillingAsksTheFront(t *testing.T) {
 	}
 	if _, err := self.BillingState(ctx); !errors.Is(err, ErrNoBilling) {
 		t.Fatalf("%v", err)
+	}
+}
+
+const active = `{"state":"active","deploys":true}`
+
+func serverCap(t *testing.T, answer string) int {
+	st, _ := seed(t)
+	_, front := newFakeFront(t, answer)
+	a := New(st)
+	a.Limits = Limits{Servers: 3}
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	return a.ServerCap(context.Background())
+}
+
+func TestServerCapActiveIsUncapped(t *testing.T) {
+	if n := serverCap(t, active); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestServerCapTrialKeepsLimit(t *testing.T) {
+	if n := serverCap(t, trialing); n != 3 {
+		t.Fatal(n)
+	}
+}
+
+func TestServerCapFrontDownKeepsLimit(t *testing.T) {
+	if n := serverCap(t, ""); n != 3 {
+		t.Fatal(n)
+	}
+}
+
+func reportedUsage(t *testing.T, st *store.Store) url.Values {
+	t.Helper()
+	var got atomic.Value
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.Query())
+		w.Write([]byte(trialing))
+	}))
+	t.Cleanup(front.Close)
+	a := New(st)
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	if _, err := a.BillingState(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return got.Load().(url.Values)
+}
+
+func queueDeploy(t *testing.T, st *store.Store, svc, state string, current bool) {
+	t.Helper()
+	id, err := New(st).Deploy(context.Background(), svc, "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE deploys SET state = ? WHERE id = ?`, state, id); err != nil {
+		t.Fatal(err)
+	}
+	if current {
+		if _, err := st.DB.Exec(`UPDATE services SET current_deploy_id = ? WHERE id = ?`, id, svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBillingReportsUsage(t *testing.T) {
+	st, svc := seed(t)
+	queueDeploy(t, st, svc, "live", true)
+	q := reportedUsage(t, st)
+	if q.Get("servers") != "1" || q.Get("deploys") != "1" {
+		t.Fatalf("%v", q)
+	}
+}
+
+func TestBillingUsageSkipsCancelledDeploys(t *testing.T) {
+	st, svc := seed(t)
+	queueDeploy(t, st, svc, "superseded", false)
+	q := reportedUsage(t, st)
+	if q.Get("servers") != "1" || q.Get("deploys") != "0" {
+		t.Fatalf("%v", q)
+	}
+}
+
+func TestBillingUsageOmitsFailedCount(t *testing.T) {
+	st, _ := seed(t)
+	if _, err := st.DB.Exec(`DROP TABLE deploys`); err != nil {
+		t.Fatal(err)
+	}
+	q := reportedUsage(t, st)
+	if _, ok := q["deploys"]; ok || q.Get("servers") != "1" {
+		t.Fatalf("%v", q)
+	}
+}
+
+func TestBillingCancelledCallerDoesNotPoisonCache(t *testing.T) {
+	st, _ := seed(t)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(50 * time.Millisecond)
+		w.Write([]byte(unpaid))
+	}))
+	t.Cleanup(front.Close)
+	a := New(st)
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if s, err := a.BillingState(gone); err != nil || s.Deploys {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if err := a.unpaid(context.Background()); !errors.Is(err, ErrUnpaid) {
+		t.Fatal(err)
+	}
+}
+
+func TestBillingFailureIsCachedBriefly(t *testing.T) {
+	st, _ := seed(t)
+	f, front := newFakeFront(t, "")
+	now := time.Unix(1_800_000_000, 0)
+	a := New(st)
+	a.Now = func() time.Time { return now }
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	ctx := context.Background()
+	if _, err := a.BillingState(ctx); err == nil {
+		t.Fatal("no error")
+	}
+	now = now.Add(10 * time.Second)
+	if _, err := a.BillingState(ctx); err == nil || f.calls.Load() != 1 {
+		t.Fatalf("%v %d calls", err, f.calls.Load())
+	}
+	now = now.Add(21 * time.Second)
+	a.BillingState(ctx)
+	if f.calls.Load() != 2 {
+		t.Fatalf("%d calls", f.calls.Load())
+	}
+}
+
+func TestBillingWarmCellBacksOffWhileFrontDown(t *testing.T) {
+	st, _ := seed(t)
+	f, front := newFakeFront(t, trialing)
+	start := time.Unix(1_800_000_000, 0)
+	now := start
+	a := New(st)
+	a.Now = func() time.Time { return now }
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	ctx := context.Background()
+	if _, err := a.BillingState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.answer.Store("")
+	for sec := 31; sec < 91; sec += 5 {
+		now = start.Add(time.Duration(sec) * time.Second)
+		s, err := a.BillingState(ctx)
+		if err != nil || s.State != "trialing" {
+			t.Fatalf("at %ds: %+v %v", sec, s, err)
+		}
+		want := int32(2)
+		if sec >= 61 {
+			want = 3
+		}
+		if f.calls.Load() != want {
+			t.Fatalf("at %ds: %d calls, want %d", sec, f.calls.Load(), want)
+		}
 	}
 }

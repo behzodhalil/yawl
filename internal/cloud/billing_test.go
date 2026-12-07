@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -23,6 +24,8 @@ type fakeDodo struct {
 	mu        sync.Mutex
 	checkouts []map[string]any
 	portals   []string
+	plans     []string
+	planFails bool
 }
 
 func newFakeDodo(t *testing.T) (*fakeDodo, *httptest.Server) {
@@ -43,6 +46,12 @@ func newFakeDodo(t *testing.T) (*fakeDodo, *httptest.Server) {
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/customers/") && strings.HasSuffix(r.URL.Path, "/customer-portal/session"):
 			d.portals = append(d.portals, strings.Split(r.URL.Path, "/")[2]+"?"+r.URL.RawQuery)
 			io.WriteString(w, `{"link":"https://test.customer.dodopayments.com/portal/p1"}`)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/subscriptions/") && strings.HasSuffix(r.URL.Path, "/change-plan"):
+			b, _ := io.ReadAll(r.Body)
+			d.plans = append(d.plans, strings.Split(r.URL.Path, "/")[2]+" "+string(b))
+			if d.planFails {
+				http.Error(w, "card declined", 500)
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -55,6 +64,7 @@ func billingFront(t *testing.T) (*frontWorld, *fakeDodo) {
 	d, api := newFakeDodo(t)
 	f := newFront(t, func(c *Config) {
 		c.DodoAPI, c.DodoKey, c.DodoSecret, c.DodoProduct, c.Price = api.URL, "dodo-key", dodoSecret, "pdt_yawl", "$3.99 a month"
+		c.DodoAddon, c.ExtraServerPrice = "adn_srv", "$2 a month"
 	})
 	return f, d
 }
@@ -257,6 +267,75 @@ func TestBillingWebhook(t *testing.T) {
 	}
 }
 
+func cellAsksWith(t *testing.T, f *frontWorld, name, token, query string) {
+	req, _ := http.NewRequest("GET", f.srv.URL+"/cells/"+name+"/billing"+query, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+}
+
+func TestCellBillingRecordsUsage(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	tok := f.cells.made[0].BillingToken
+	st := f.st(t)
+	if n, seen := st.usage(1); n != -1 || seen != 0 {
+		t.Fatalf("%d %d", n, seen)
+	}
+	before := time.Now().UnixMilli()
+	cellAsksWith(t, f, "acme", tok, "?servers=4&deploys=2")
+	n, seen := st.usage(1)
+	var serverAt, deployAt int64
+	st.db.QueryRow(`SELECT server_at, deploy_at FROM accounts WHERE id = 1`).Scan(&serverAt, &deployAt)
+	if n != 4 || seen < before || serverAt == 0 || deployAt == 0 {
+		t.Fatalf("%d %d %d %d", n, seen, serverAt, deployAt)
+	}
+	cellAsksWith(t, f, "acme", tok, "?servers=0")
+	var again int64
+	st.db.QueryRow(`SELECT server_at FROM accounts WHERE id = 1`).Scan(&again)
+	if n, _ := st.usage(1); n != 0 || again != serverAt {
+		t.Fatalf("%d %d %d", n, again, serverAt)
+	}
+}
+
+func TestCellBillingWithoutUsageKeepsCounts(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	tok := f.cells.made[0].BillingToken
+	cellAsksWith(t, f, "acme", tok, "?servers=4&deploys=2")
+	cellAsksWith(t, f, "acme", tok, "")
+	cellAsksWith(t, f, "acme", tok, "?servers=x&deploys=")
+	if n, _ := f.st(t).usage(1); n != 4 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func TestWebhookSetsCardAt(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	now := time.Now()
+	cardAt := func() (at int64) {
+		f.st(t).db.QueryRow(`SELECT card_at FROM accounts WHERE id = 1`).Scan(&at)
+		return at
+	}
+	if cardAt() != 0 {
+		t.Fatal("set before any card")
+	}
+	signed(t, f, "evt_1", now, f.event("subscription.active", "active", 1, now, now.Add(30*24*time.Hour)))
+	first := cardAt()
+	if first == 0 {
+		t.Fatal("not set")
+	}
+	time.Sleep(2 * time.Millisecond)
+	signed(t, f, "evt_2", now, f.event("subscription.renewed", "active", 1, now.Add(time.Second), now.Add(60*24*time.Hour)))
+	if cardAt() != first {
+		t.Fatal("moved by a later event")
+	}
+}
+
 func TestBillingOff(t *testing.T) {
 	f := newFront(t, nil)
 	p := f.person(t, "c1")
@@ -298,5 +377,221 @@ func TestSignInNamesPrice(t *testing.T) {
 	}
 	if s := get(newFront(t, nil)); !strings.Contains(s, "Free in beta.") {
 		t.Fatalf("billing off: %s", s)
+	}
+}
+
+func TestCellBillingIgnoresNegativeCounts(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	tok := f.cells.made[0].BillingToken
+	cellAsksWith(t, f, "acme", tok, "?servers=4")
+	cellAsksWith(t, f, "acme", tok, "?servers=-1")
+	if n, _ := f.st(t).usage(1); n != 4 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func sameJSON(t *testing.T, got any, want string) {
+	t.Helper()
+	var w any
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := json.Marshal(got)
+	wb, _ := json.Marshal(w)
+	if string(g) != string(wb) {
+		t.Fatalf("got  %s\nwant %s", g, wb)
+	}
+}
+
+func reportedCell(t *testing.T, servers string) (*frontWorld, *fakeDodo, *person) {
+	f, d := billingFront(t)
+	p := f.person(t, "c1")
+	p.post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	if servers != "" {
+		cellAsksWith(t, f, "acme", f.cells.made[0].BillingToken, "?servers="+servers)
+	}
+	return f, d, p
+}
+
+func paying(st *frontDB, addons int) {
+	st.db.Exec(`UPDATE billing SET status = 'active', customer_id = 'cus_1', subscription_id = 'sub_1', addons = ? WHERE account_id = 1`, addons)
+}
+
+func addonsOf(st *frontDB) (n int) {
+	st.db.QueryRow(`SELECT addons FROM billing WHERE account_id = 1`).Scan(&n)
+	return n
+}
+
+func withAddons(event, addons string) string {
+	return strings.Replace(event, `"data":{`, `"data":{"addons":`+addons+`,`, 1)
+}
+
+func firstCartItem(t *testing.T, d *fakeDodo) any {
+	t.Helper()
+	if len(d.checkouts) != 1 {
+		t.Fatalf("%d checkouts", len(d.checkouts))
+	}
+	return d.checkouts[0]["product_cart"].([]any)[0]
+}
+
+func TestWantAddons(t *testing.T) {
+	for servers, want := range map[int]int{-1: 0, 0: 0, 3: 0, 4: 1, 10: 7} {
+		if got := wantAddons(servers); got != want {
+			t.Errorf("%d servers: %d add-ons", servers, got)
+		}
+	}
+}
+
+func TestCheckoutCarriesAddons(t *testing.T) {
+	_, d, p := reportedCell(t, "5")
+	p.get("/billing")
+	sameJSON(t, firstCartItem(t, d), `{"product_id":"pdt_yawl","quantity":1,"addons":[{"addon_id":"adn_srv","quantity":2}]}`)
+}
+
+func TestCheckoutWithoutExtraServers(t *testing.T) {
+	_, d, p := reportedCell(t, "3")
+	p.get("/billing")
+	sameJSON(t, firstCartItem(t, d), `{"product_id":"pdt_yawl","quantity":1}`)
+}
+
+func TestSyncAddonsRaises(t *testing.T) {
+	f, d, _ := reportedCell(t, "5")
+	st := f.st(t)
+	paying(st, 0)
+	now := time.Now()
+	f.tick(context.Background(), now)
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[{"addon_id":"adn_srv","quantity":2}]}`
+	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 2 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+	f.tick(context.Background(), now.Add(10*time.Minute))
+	if len(d.plans) != 1 {
+		t.Fatalf("%q", d.plans)
+	}
+}
+
+func TestSyncAddonsLowers(t *testing.T) {
+	f, d, _ := reportedCell(t, "3")
+	st := f.st(t)
+	paying(st, 2)
+	f.tick(context.Background(), time.Now())
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[]}`
+	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 0 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+}
+
+func TestSyncAddonsFailureBacksOff(t *testing.T) {
+	f, d, _ := reportedCell(t, "5")
+	st := f.st(t)
+	paying(st, 0)
+	d.planFails = true
+	buf := captureLog(t)
+	now := time.Now()
+	f.tick(context.Background(), now)
+	if out := buf.String(); len(d.plans) != 1 || addonsOf(st) != -1 || !strings.Contains(out, "cloud: a tick job failed") ||
+		!strings.Contains(out, "job=syncAddons") || !strings.Contains(out, "500") {
+		t.Fatalf("%q %d %s", d.plans, addonsOf(st), out)
+	}
+	f.tick(context.Background(), now.Add(30*time.Minute))
+	if len(d.plans) != 1 {
+		t.Fatalf("retried within the hour: %q", d.plans)
+	}
+	d.planFails = false
+	f.tick(context.Background(), now.Add(61*time.Minute))
+	if len(d.plans) != 2 || addonsOf(st) != 2 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+}
+
+func TestSyncAddonsSkipsCellsThatNeverReported(t *testing.T) {
+	f, d, p := reportedCell(t, "")
+	p.get("/billing")
+	sameJSON(t, firstCartItem(t, d), `{"product_id":"pdt_yawl","quantity":1}`)
+	st := f.st(t)
+	paying(st, 2)
+	f.tick(context.Background(), time.Now())
+	if len(d.plans) != 0 || addonsOf(st) != 2 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+}
+
+func TestSyncAddonsSkipsUnpaid(t *testing.T) {
+	f, d, _ := reportedCell(t, "5")
+	st := f.st(t)
+	now := time.Now()
+	for _, c := range []struct {
+		status, state string
+		trialEnds     time.Time
+	}{{"pending", "trialing", now.Add(time.Hour)}, {"cancelled", "ended", now.Add(-time.Hour)}} {
+		st.db.Exec(`UPDATE billing SET status = ?, subscription_id = 'sub_1', trial_ends = ?, paid_until = ? WHERE account_id = 1`,
+			c.status, c.trialEnds.UnixMilli(), now.Add(-time.Hour).UnixMilli())
+		if _, s := cellAsks(t, f, "acme", f.cells.made[0].BillingToken); s["state"] != c.state {
+			t.Fatalf("%s: %v", c.status, s)
+		}
+		f.tick(context.Background(), now)
+	}
+	if len(d.plans) != 0 {
+		t.Fatalf("%q", d.plans)
+	}
+}
+
+func TestWebhookStoresAddons(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	now := time.Now()
+	ev := withAddons(f.event("subscription.active", "active", 1, now, now.Add(30*24*time.Hour)), `[{"addon_id":"adn_other","quantity":9},{"addon_id":"adn_srv","quantity":4}]`)
+	if res := signed(t, f, "evt_1", now, ev); res.StatusCode != 200 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	if n := addonsOf(f.st(t)); n != 4 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func TestWebhookOlderEventKeepsAddons(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	now := time.Now()
+	signed(t, f, "evt_2", now, withAddons(f.event("subscription.plan_changed", "active", 1, now, now.Add(30*24*time.Hour)), `[{"addon_id":"adn_srv","quantity":4}]`))
+	signed(t, f, "evt_1", now, withAddons(f.event("subscription.active", "active", 1, now.Add(-time.Minute), now.Add(30*24*time.Hour)), `[{"addon_id":"adn_srv","quantity":1}]`))
+	if n := addonsOf(f.st(t)); n != 4 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func TestStandingTellsIncludedAndPrice(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	if _, s := cellAsks(t, f, "acme", f.cells.made[0].BillingToken); s["included_servers"] != 3.0 || s["extra_server"] != "$2 a month" {
+		t.Fatalf("%v", s)
+	}
+	off := newFront(t, nil)
+	off.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	if _, s := cellAsks(t, off, "acme", off.cells.made[0].BillingToken); s["included_servers"] != nil || s["extra_server"] != nil {
+		t.Fatalf("billing off: %v", s)
+	}
+}
+
+func TestSyncAddonsDropsWhenPanelDeleted(t *testing.T) {
+	f, d, p := reportedCell(t, "5")
+	st := f.st(t)
+	paying(st, 2)
+	if res, _ := p.post("/me/delete", url.Values{"confirm": {"acme"}}); res.StatusCode != 303 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	if _, has := st.cellOf(1); has {
+		t.Fatal("the cell is still there")
+	}
+	now := time.Now()
+	f.tick(context.Background(), now)
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[]}`
+	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 0 {
+		t.Fatalf("%q %d", d.plans, addonsOf(st))
+	}
+	f.tick(context.Background(), now.Add(2*time.Hour))
+	if len(d.plans) != 1 {
+		t.Fatalf("%q", d.plans)
 	}
 }

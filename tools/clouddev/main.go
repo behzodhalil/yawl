@@ -147,7 +147,7 @@ func main() {
 		}
 	}
 	data, _ := os.MkdirTemp("", "clouddev")
-	front, err := cloud.NewFront(cloud.Config{PublicURL: "http://" + frontAddr, Data: data, CellHost: "{name}." + cellsAddr, CellScheme: "http",
+	front, _, err := cloud.NewFront(cloud.Config{PublicURL: "http://" + frontAddr, Data: data, CellHost: "{name}." + cellsAddr, CellScheme: "http",
 		Image: "yawl:dev", InstallURL: "http://" + frontAddr + "/install.sh", Releases: "http://" + frontAddr + "/releases",
 		GitHubID: "dev", GitHubSecret: "dev", GitHubWeb: "http://" + ghAddr, GitHubAPI: "http://" + ghAddr, AdminToken: "dev", MaxCells: 50, Cells: cells})
 	if err != nil {

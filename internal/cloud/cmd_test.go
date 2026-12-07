@@ -44,7 +44,7 @@ func TestConfigDodo(t *testing.T) {
 	if _, _, err := configFrom(nil, get); err == nil || !strings.Contains(err.Error(), "YAWL_CLOUD_DODO_WEBHOOK_SECRET") || !strings.Contains(err.Error(), "YAWL_CLOUD_DODO_PRODUCT") {
 		t.Fatalf("%v", err)
 	}
-	env["YAWL_CLOUD_DODO_WEBHOOK_SECRET"], env["YAWL_CLOUD_DODO_PRODUCT"] = "whsec_c2VjcmV0", "pdt_1"
+	env["YAWL_CLOUD_DODO_WEBHOOK_SECRET"], env["YAWL_CLOUD_DODO_PRODUCT"], env["YAWL_CLOUD_DODO_ADDON"] = "whsec_c2VjcmV0", "pdt_1", "adn_1"
 	cfg, _, err := configFrom(nil, get)
 	if err != nil || cfg.DodoAPI != "https://test.dodopayments.com" || cfg.Price != "$3.99 a month" || cfg.DodoProduct != "pdt_1" {
 		t.Fatalf("%+v %v", cfg, err)
@@ -56,5 +56,28 @@ func TestConfigDodo(t *testing.T) {
 	env["YAWL_CLOUD_DODO_MODE"] = "prod"
 	if _, _, err := configFrom(nil, get); err == nil || !strings.Contains(err.Error(), "YAWL_CLOUD_DODO_MODE") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestDodoNeedsAddon(t *testing.T) {
+	env := map[string]string{"YAWL_CLOUD_DODO_API_KEY": "key", "YAWL_CLOUD_DODO_WEBHOOK_SECRET": "whsec_c2VjcmV0", "YAWL_CLOUD_DODO_PRODUCT": "pdt_1"}
+	get := func(k string) string { return env[k] }
+	or := func(_, k, def string) string {
+		if v := env[k]; v != "" {
+			return v
+		}
+		return def
+	}
+	var cfg Config
+	if err := dodoFrom(&cfg, get, or); err == nil || err.Error() != "YAWL_CLOUD_DODO_API_KEY needs YAWL_CLOUD_DODO_ADDON" {
+		t.Fatalf("%v", err)
+	}
+	env["YAWL_CLOUD_DODO_ADDON"] = "adn_srv"
+	if err := dodoFrom(&cfg, get, or); err != nil || cfg.DodoAddon != "adn_srv" || cfg.ExtraServerPrice != "$2 a month" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	env["YAWL_CLOUD_EXTRA_SERVER_PRICE"] = "$3 a month"
+	if err := dodoFrom(&cfg, get, or); err != nil || cfg.ExtraServerPrice != "$3 a month" {
+		t.Fatalf("%+v %v", cfg, err)
 	}
 }

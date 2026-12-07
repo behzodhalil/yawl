@@ -44,9 +44,11 @@ type Config struct {
 	HTTP                                                   *http.Client
 	Poll, Wait                                             time.Duration
 	CellScheme                                             string
-	DodoAPI, DodoKey, DodoSecret, DodoProduct, Price       string
+	DodoAPI, DodoKey, DodoSecret, DodoProduct, DodoAddon   string
+	Price, ExtraServerPrice                                string
 	Servers                                                []CellServer
 	DNS                                                    DNS
+	Mail                                                   Mailer
 }
 
 type CellServer struct {
@@ -71,12 +73,12 @@ type front struct {
 	http *http.Client
 }
 
-func NewFront(cfg Config) (http.Handler, error) {
+func NewFront(cfg Config) (http.Handler, func(context.Context, time.Time), error) {
 	if _, ok := imageTag(cfg.Image); !ok {
-		return nil, fmt.Errorf("the cell image %q has no version tag", cfg.Image)
+		return nil, nil, fmt.Errorf("the cell image %q has no version tag", cfg.Image)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(cfg.Servers) == 0 {
 		cfg.Servers = []CellServer{{Cap: cfg.MaxCells}}
@@ -85,27 +87,31 @@ func NewFront(cfg Config) (http.Handler, error) {
 	for i, s := range cfg.Servers {
 		switch {
 		case seen[s.Name]:
-			return nil, fmt.Errorf("the cell server %s is listed twice", s.Name)
+			return nil, nil, fmt.Errorf("the cell server %s is listed twice", s.Name)
 		case i > 0 && cfg.DNS == nil:
-			return nil, errors.New("a second cell server needs YAWL_CLOUD_DNS_TOKEN and YAWL_CLOUD_DNS_ZONE, so its cells' names can point at it")
+			return nil, nil, errors.New("a second cell server needs YAWL_CLOUD_DNS_TOKEN and YAWL_CLOUD_DNS_ZONE, so its cells' names can point at it")
 		case i > 0 && s.IP == "":
-			return nil, fmt.Errorf("the cell server %s has no address for its cells' records", s.Name)
+			return nil, nil, fmt.Errorf("the cell server %s has no address for its cells' records", s.Name)
 		}
 		seen[s.Name] = true
 	}
 	st, err := openStore(filepath.Join(cfg.Data, "cloud.db"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := st.home(cfg.Servers[0].Name); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := st.addInvites(cfg.Invites); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	key, err := sessionKey(filepath.Join(cfg.Data, "session.key"))
+	var made int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM cells WHERE made = 1`).Scan(&made); err != nil {
+		return nil, nil, err
+	}
+	key, err := sessionKey(filepath.Join(cfg.Data, "session.key"), made > 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hc := cfg.HTTP
 	if hc == nil {
@@ -126,12 +132,15 @@ func NewFront(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /assets/", web.Handler())
 	f.routesAdmin(mux)
 	f.routesBilling(mux)
-	return mux, nil
+	return mux, f.tick, nil
 }
 
-func sessionKey(path string) ([]byte, error) {
+func sessionKey(path string, cellsExist bool) ([]byte, error) {
 	if b, err := os.ReadFile(path); err == nil && len(b) == 32 {
 		return b, nil
+	}
+	if cellsExist {
+		return nil, errors.New("session.key is missing but cells exist; restore it from the front's backup, or every cell's billing token stops matching")
 	}
 	b := make([]byte, 32)
 	rand.Read(b)
@@ -466,20 +475,25 @@ func (f *front) deleteCell(w http.ResponseWriter, r *http.Request, id int64) {
 			"Version": c.Version, "Error": "Type " + c.Name + " to delete it."})
 		return
 	}
-	if err := f.cfg.Cells.Delete(r.Context(), c.Name); err != nil && !gone(err) {
+	if err := f.removeCell(r.Context(), c, id); err != nil {
 		slog.Error("cloud: delete a cell", "name", c.Name, "err", err)
 		f.render(w, r, 502, "error", map[string]any{"Error": "Your panel could not be deleted just now; try again in a minute."})
 		return
 	}
+	http.Redirect(w, r, "/new", http.StatusSeeOther)
+}
+
+func (f *front) removeCell(ctx context.Context, c cellRow, account int64) error {
+	if err := f.cfg.Cells.Delete(ctx, c.Name); err != nil && !gone(err) {
+		return err
+	}
 	if s, ok := f.server(c.Server); ok && s.Name != f.cfg.Servers[0].Name && f.cfg.DNS != nil {
-		if err := f.cfg.DNS.Remove(r.Context(), f.host(c.Name), s.IP); err != nil {
+		if err := f.cfg.DNS.Remove(ctx, f.host(c.Name), s.IP); err != nil {
 			slog.Error("cloud: remove a cell's record", "name", c.Name, "err", err)
 		}
 	}
-	if err := f.st.retire(c.Name, c.Server, id, 48*time.Hour); err != nil {
-		slog.Error("cloud: retire a cell", "name", c.Name, "err", err)
-		f.render(w, r, 502, "error", map[string]any{"Error": "Your panel could not be deleted just now; try again in a minute."})
-		return
+	if err := f.st.retire(c.Name, c.Server, account, 48*time.Hour); err != nil {
+		return fmt.Errorf("retire: %w", err)
 	}
-	http.Redirect(w, r, "/new", http.StatusSeeOther)
+	return nil
 }

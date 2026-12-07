@@ -104,7 +104,7 @@ type Response struct {
 type ErrServerLimit struct{ Max int }
 
 func (e ErrServerLimit) Error() string {
-	return fmt.Sprintf("This panel allows %d servers in the beta.", e.Max)
+	return fmt.Sprintf("This panel allows %d servers. Add a card in Yawl Cloud to join more.", e.Max)
 }
 
 func ServerName(name string) string {
@@ -130,7 +130,7 @@ func ServerName(name string) string {
 	return out
 }
 
-func HandlerLimited(st *store.Store, ca *CA, max int, drop func(serverID string)) http.Handler {
+func HandlerLimited(st *store.Store, ca *CA, limit func(context.Context) int, drop func(serverID string)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req Request
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
@@ -162,14 +162,17 @@ func HandlerLimited(st *store.Store, ca *CA, max int, drop func(serverID string)
 			return
 		}
 		ctx, now := r.Context(), time.Now()
+		serverCap := limit(ctx)
 		var resp Response
 		err = st.Tx(ctx, func(q *db.Queries) error {
 			panel := IsPanel(ctx, q, req.Token)
-			if _, err := q.GetServerByName(ctx, req.Name); max > 0 && errors.Is(err, sql.ErrNoRows) {
-				if n, err := q.CountServers(ctx); err != nil {
-					return err
-				} else if n >= int64(max) {
-					return ErrServerLimit{max}
+			if _, err := q.GetServerByName(ctx, req.Name); errors.Is(err, sql.ErrNoRows) {
+				if serverCap > 0 {
+					if n, err := q.CountServers(ctx); err != nil {
+						return err
+					} else if n >= int64(serverCap) {
+						return ErrServerLimit{serverCap}
+					}
 				}
 			}
 			if err := Redeem(ctx, q, req.Token, now); err != nil {

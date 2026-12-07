@@ -19,13 +19,29 @@ CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, used_by INTEGER REFER
 CREATE TABLE IF NOT EXISTS billing (account_id INTEGER PRIMARY KEY REFERENCES accounts(id), trial_ends INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT '', customer_id TEXT NOT NULL DEFAULT '', subscription_id TEXT NOT NULL DEFAULT '',
   paid_until INTEGER NOT NULL DEFAULT 0, event_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS dodo_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL);`
+CREATE TABLE IF NOT EXISTS dodo_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mails (account_id INTEGER NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account_id, kind));`
 
 const serverColumn = `ALTER TABLE cells ADD COLUMN server TEXT NOT NULL DEFAULT ''`
 
 const retiredServer = `ALTER TABLE retired ADD COLUMN server TEXT NOT NULL DEFAULT ''`
 
 const retiredAccount = `ALTER TABLE retired ADD COLUMN account INTEGER NOT NULL DEFAULT 0`
+
+var usageColumns = []string{
+	`ALTER TABLE cells ADD COLUMN servers INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE cells ADD COLUMN deploys INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE cells ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN panel_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN server_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN deploy_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN card_at INTEGER NOT NULL DEFAULT 0`,
+}
+
+var addonColumns = []string{
+	`ALTER TABLE billing ADD COLUMN addons INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE billing ADD COLUMN addons_at INTEGER NOT NULL DEFAULT 0`,
+}
 
 var (
 	errTaken   = errors.New("taken")
@@ -54,7 +70,7 @@ func openStore(path string) (*frontDB, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	for _, c := range []string{serverColumn, retiredServer, retiredAccount} {
+	for _, c := range append(append([]string{serverColumn, retiredServer, retiredAccount}, usageColumns...), addonColumns...) {
 		if _, err := db.Exec(c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
 		}
@@ -70,6 +86,48 @@ func (s *frontDB) account(githubID int64, login, email string) (int64, error) {
 	}
 	var id int64
 	return id, s.db.QueryRow(`SELECT id FROM accounts WHERE github_id = ?`, githubID).Scan(&id)
+}
+
+func (s *frontDB) mailedAt(account int64, kind string) int64 {
+	var at int64
+	s.db.QueryRow(`SELECT at FROM mails WHERE account_id = ? AND kind = ?`, account, kind).Scan(&at)
+	return at
+}
+
+func (s *frontDB) mailed(account int64, kind string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO mails (account_id, kind, at) VALUES (?, ?, ?) ON CONFLICT (account_id, kind) DO UPDATE SET at = excluded.at`, account, kind, now.UnixMilli())
+	return err
+}
+
+type trialPanel struct {
+	Cell        cellRow
+	Email       string
+	TrialEndsMs int64
+}
+
+func (s *frontDB) neverPaidPanels() ([]trialPanel, error) {
+	rows, err := s.db.Query(`SELECT c.name, c.server, c.account_id, c.made, a.email, b.trial_ends FROM cells c
+		JOIN accounts a ON a.id = c.account_id JOIN billing b ON b.account_id = c.account_id
+		WHERE c.made = 1 AND a.email != '' AND b.status = '' AND b.subscription_id = '' AND b.trial_ends > 0 ORDER BY c.account_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []trialPanel
+	for rows.Next() {
+		var p trialPanel
+		if err := rows.Scan(&p.Cell.Name, &p.Cell.Server, &p.Cell.Account, &p.Cell.Made, &p.Email, &p.TrialEndsMs); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *frontDB) neverPaid(account int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM billing WHERE account_id = ? AND status = '' AND subscription_id = '' AND trial_ends > 0`, account).Scan(&n)
+	return n == 1, err
 }
 
 func (s *frontDB) cellOf(account int64) (cellRow, bool) {
@@ -170,6 +228,9 @@ func (s *frontDB) reserve(name string, account int64, token, version string, max
 	if err == nil {
 		_, err = tx.Exec(`INSERT OR IGNORE INTO billing (account_id, trial_ends) VALUES (?, ?)`, account, time.Now().Add(trialDays*24*time.Hour).UnixMilli())
 	}
+	if err == nil {
+		_, err = tx.Exec(`DELETE FROM mails WHERE account_id = ? AND kind IN (?, ?)`, account, firstDeletionWarning, lastDeletionWarning)
+	}
 	switch {
 	case err != nil && strings.Contains(err.Error(), "cells.name"):
 		return "", errTaken
@@ -198,8 +259,84 @@ func (s *frontDB) drop(name string) error {
 }
 
 func (s *frontDB) made(name string) error {
-	_, err := s.db.Exec(`UPDATE cells SET made = 1 WHERE name = ?`, name)
+	if _, err := s.db.Exec(`UPDATE cells SET made = 1 WHERE name = ?`, name); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE accounts SET panel_at = ? WHERE panel_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ?)`, time.Now().UnixMilli(), name)
 	return err
+}
+
+func (s *frontDB) report(name string, servers, deploys *int, now time.Time) error {
+	if _, err := s.db.Exec(`UPDATE cells SET seen_at = ?, servers = COALESCE(?, servers), deploys = COALESCE(?, deploys) WHERE name = ?`,
+		now.UnixMilli(), servers, deploys, name); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`UPDATE accounts SET server_at = ? WHERE server_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ? AND servers > 0)`, now.UnixMilli(), name); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE accounts SET deploy_at = ? WHERE deploy_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ? AND deploys > 0)`, now.UnixMilli(), name)
+	return err
+}
+
+func (s *frontDB) usage(account int64) (servers int, seenAt int64) {
+	servers = -1
+	s.db.QueryRow(`SELECT servers, seen_at FROM cells WHERE account_id = ?`, account).Scan(&servers, &seenAt)
+	return servers, seenAt
+}
+
+type funnelWeek struct {
+	Week    string `json:"week"`
+	Signups int    `json:"signups"`
+	Panels  int    `json:"panels"`
+	Servers int    `json:"servers"`
+	Deploys int    `json:"deploys"`
+	Cards   int    `json:"cards"`
+	Paying  int    `json:"paying"`
+}
+
+func (s *frontDB) funnel(now time.Time) ([]funnelWeek, error) {
+	rows, err := s.db.Query(`SELECT id, created_at, panel_at, server_at, deploy_at, card_at FROM accounts ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	type acct struct {
+		id, created, panel, server, deploy, card int64
+	}
+	var all []acct
+	for rows.Next() {
+		var a acct
+		if err := rows.Scan(&a.id, &a.created, &a.panel, &a.server, &a.deploy, &a.card); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []funnelWeek{}
+	for _, a := range all {
+		day := time.UnixMilli(a.created).UTC().Truncate(24 * time.Hour)
+		week := day.AddDate(0, 0, -(int(day.Weekday())+6)%7).Format("2006-01-02")
+		if len(out) == 0 || out[len(out)-1].Week != week {
+			out = append(out, funnelWeek{Week: week})
+		}
+		w := &out[len(out)-1]
+		w.Signups++
+		for _, m := range []struct {
+			at  int64
+			sum *int
+		}{{a.panel, &w.Panels}, {a.server, &w.Servers}, {a.deploy, &w.Deploys}, {a.card, &w.Cards}} {
+			if m.at != 0 {
+				*m.sum++
+			}
+		}
+		if standingOf(s.billingOf(a.id), now).State == "active" {
+			w.Paying++
+		}
+	}
+	return out, nil
 }
 
 func (s *frontDB) retire(name, server string, account int64, d time.Duration) error {
@@ -265,6 +402,7 @@ type subscription struct {
 	Account              int64
 	ID, Customer, Status string
 	PaidUntilMs, AtMs    int64
+	Addons               int
 }
 
 func (s *frontDB) takeEvent(id string, e subscription) (bool, error) {
@@ -283,12 +421,17 @@ func (s *frontDB) takeEvent(id string, e subscription) (bool, error) {
 		tx.QueryRow(`SELECT id FROM accounts WHERE id = ?`, e.Account).Scan(&account) != nil {
 		return false, tx.Commit()
 	}
-	if _, err := tx.Exec(`INSERT INTO billing (account_id, trial_ends, status, customer_id, subscription_id, paid_until, event_at) VALUES (?, 0, ?, ?, ?, ?, ?)
+	if _, err := tx.Exec(`INSERT INTO billing (account_id, trial_ends, status, customer_id, subscription_id, paid_until, event_at, addons) VALUES (?, 0, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (account_id) DO UPDATE SET status = excluded.status, customer_id = COALESCE(NULLIF(excluded.customer_id, ''), billing.customer_id),
-		subscription_id = excluded.subscription_id, paid_until = excluded.paid_until, event_at = excluded.event_at
+		subscription_id = excluded.subscription_id, paid_until = excluded.paid_until, event_at = excluded.event_at, addons = excluded.addons
 		WHERE excluded.event_at > billing.event_at AND (billing.subscription_id IN ('', excluded.subscription_id)
-		  OR billing.status NOT IN ('active', 'renewed', 'unpaused', 'past_due', 'on_hold'))`, account, e.Status, e.Customer, e.ID, e.PaidUntilMs, e.AtMs); err != nil {
+		  OR billing.status NOT IN ('active', 'renewed', 'unpaused', 'past_due', 'on_hold'))`, account, e.Status, e.Customer, e.ID, e.PaidUntilMs, e.AtMs, e.Addons); err != nil {
 		return false, err
+	}
+	if e.Status == "active" {
+		if _, err := tx.Exec(`UPDATE accounts SET card_at = ? WHERE card_at = 0 AND id = ?`, time.Now().UnixMilli(), account); err != nil {
+			return false, err
+		}
 	}
 	return true, tx.Commit()
 }

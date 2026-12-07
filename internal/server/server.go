@@ -296,7 +296,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	self := &workers.SelfBackup{St: st, V: v, Data: o.data, Etc: o.etc, Now: time.Now}
 	tokens := forgeTokens{gh: github.Tokens{C: gh, Q: st.Q, V: v}, gl: gitlab.Tokens{Q: st.Q, V: v}, gt: gitea.Tokens{Q: st.Q, V: v}}
 	mux := http.NewServeMux()
-	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, a.Limits.Servers, gw.Drop))
+	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, a.ServerCap, gw.Drop))
 	mux.Handle("/agent", gw.Handler())
 	mux.Handle("GET /agent/imports/{id}", api.ImportFile(a))
 	mux.Handle("/agent/", http.NotFoundHandler())
@@ -345,6 +345,9 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	runner.PublicURL = o.publicURL
 	runner.ImportDir = filepath.Join(o.data, "imports")
 	go every(ctx, 10*time.Minute, func() { runner.SweepUploads(ctx, time.Now()) })
+	if a.Billing != nil {
+		go every(ctx, 15*time.Minute, func() { a.BillingState(ctx) })
+	}
 	cleanup := &workers.Cleanup{St: st, GW: gw, Now: time.Now}
 	go every(ctx, time.Minute, func() { cleanup.Tick(ctx) })
 	runner.RestoreKeys, runner.V = a, v

@@ -101,6 +101,17 @@ func (q *Queries) CancelQueued(ctx context.Context, arg CancelQueuedParams) (int
 	return result.RowsAffected()
 }
 
+const countServicesLive = `-- name: CountServicesLive :one
+SELECT COUNT(*) FROM services s JOIN deploys d ON d.id = s.current_deploy_id WHERE d.state = 'live' AND s.deleted_at IS NULL
+`
+
+func (q *Queries) CountServicesLive(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countServicesLive)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDeploy = `-- name: CreateDeploy :exec
 INSERT INTO deploys (id, service_id, commit_sha, actor, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?)
 `

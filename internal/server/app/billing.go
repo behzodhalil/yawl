@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -23,6 +25,9 @@ type Billing struct {
 	mu   sync.Mutex
 	last *BillingState
 	at   time.Time
+
+	failed   error
+	failedAt time.Time
 }
 
 type BillingState struct {
@@ -30,6 +35,9 @@ type BillingState struct {
 	TrialEndsMs int64  `json:"trial_ends,omitempty"`
 	Deploys     bool   `json:"deploys"`
 	CardURL     string `json:"card_url,omitempty"`
+
+	Included    int    `json:"included_servers,omitempty"`
+	ExtraServer string `json:"extra_server,omitempty"`
 }
 
 func (a *App) BillingState(ctx context.Context) (BillingState, error) {
@@ -43,23 +51,48 @@ func (a *App) BillingState(ctx context.Context) (BillingState, error) {
 	if b.last != nil && now.Sub(b.at) < 30*time.Second {
 		return *b.last, nil
 	}
-	s, err := b.ask(ctx)
+	if b.last == nil && b.failed != nil && now.Sub(b.failedAt) < 30*time.Second {
+		return BillingState{}, b.failed
+	}
+	s, err := b.ask(ctx, a.usageURL(ctx))
 	switch {
 	case err == nil:
-		b.last, b.at = &s, now
+		b.last, b.at, b.failed = &s, now, nil
 	case b.last != nil:
 		slog.Warn("billing: the front did not answer", "err", err)
+		b.at = now
 		return *b.last, nil
 	default:
+		b.failed, b.failedAt = err, now
 		return BillingState{}, err
 	}
 	return s, nil
 }
 
-func (b *Billing) ask(ctx context.Context) (BillingState, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (a *App) usageURL(ctx context.Context) string {
+	u, err := url.Parse(a.Billing.URL)
+	if err != nil {
+		return a.Billing.URL
+	}
+	q := u.Query()
+	if n, err := a.St.Q.CountServers(ctx); err != nil {
+		slog.Warn("billing: a usage count failed", "count", "servers", "err", err)
+	} else {
+		q.Set("servers", strconv.FormatInt(n, 10))
+	}
+	if n, err := a.St.Q.CountServicesLive(ctx); err != nil {
+		slog.Warn("billing: a usage count failed", "count", "deploys", "err", err)
+	} else {
+		q.Set("deploys", strconv.FormatInt(n, 10))
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func (b *Billing) ask(ctx context.Context, u string) (BillingState, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", b.URL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return BillingState{}, err
 	}
@@ -93,4 +126,13 @@ func (a *App) unpaid(ctx context.Context) error {
 		return ErrUnpaid
 	}
 	return nil
+}
+
+func (a *App) ServerCap(ctx context.Context) int {
+	if a.Billing != nil {
+		if s, err := a.BillingState(ctx); err == nil && s.State == "active" {
+			return 0
+		}
+	}
+	return a.Limits.Servers
 }
