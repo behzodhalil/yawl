@@ -207,7 +207,7 @@ export function Shell({ crumb, active, children }: { crumb: ReactNode[]; active:
   );
 }
 
-type Billing = { state: string; trial_ends?: number; deploys: boolean; card_url?: string };
+export type Billing = { state: string; trial_ends?: number; deploys: boolean; card_url?: string; included_servers?: number; extra_server?: string };
 
 function BillingLine() {
   const b = useLoad<Billing>("/api/billing").data;

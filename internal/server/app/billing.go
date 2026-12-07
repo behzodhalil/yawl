@@ -35,6 +35,9 @@ type BillingState struct {
 	TrialEndsMs int64  `json:"trial_ends,omitempty"`
 	Deploys     bool   `json:"deploys"`
 	CardURL     string `json:"card_url,omitempty"`
+
+	Included    int    `json:"included_servers,omitempty"`
+	ExtraServer string `json:"extra_server,omitempty"`
 }
 
 func (a *App) BillingState(ctx context.Context) (BillingState, error) {
