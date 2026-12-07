@@ -383,7 +383,7 @@ func (r *Runner) step(ctx context.Context, j *job, step deploy.Step) (proto.Resu
 		}
 		name, timeout = proto.CmdRestore, 2*time.Hour
 		ra := proto.RestoreArgs{Kind: j.svc.Kind, Project: j.svc.Project, Env: j.svc.Env, Name: j.svc.Name, Version: int(j.svc.Version),
-			Password: pw, Storage: storage, Key: b.ObjectKey, SHA256: b.Sha256, RecoveryKey: key}
+			Password: pw, Storage: storage, Key: b.ObjectKey, SHA256: b.Sha256, RolesSHA256: b.RolesSha256, RecoveryKey: key}
 		if b.Kind == "base" {
 			src, err := r.St.Q.GetService(ctx, b.ServiceID)
 			if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -77,7 +78,7 @@ func TestDrillCountsRows(t *testing.T) {
 	if !res.OK || data.Skipped != "" || data.Rows["public.users"] != 42 || data.RestoreMs < 0 {
 		t.Fatalf("%+v %+v", res, data)
 	}
-	if string(stdin) != "PGDMP the dump" || len(rt.Ran) != 1 {
+	if string(stdin) != "0\nPGDMP the dump" || len(rt.Ran) != 1 {
 		t.Fatalf("stdin %q ran %d", stdin, len(rt.Ran))
 	}
 }
@@ -197,5 +198,143 @@ func TestSweepDrillsRemovesLeftovers(t *testing.T) {
 	}
 	if _, err := rt.Inspect(ctx, app); err != nil {
 		t.Fatalf("app removed: %v", err)
+	}
+}
+
+func TestDrillMemoryCapPerKind(t *testing.T) {
+	for _, c := range []struct {
+		kind, volume string
+		usedMemory   int64
+		capMB        int64
+	}{
+		{"", "", 0, 512}, {"postgres", "", 0, 512}, {"mysql", "", 0, 512}, {"mariadb", "", 0, 512},
+		{"mongodb", "", 0, 768}, {"clickhouse", "", 0, 1536},
+		{"valkey", "", 1 << 30, 1536}, {"valkey", "", 100 << 20, 512},
+		{"web", "uploads", 0, 64},
+	} {
+		d, rt, a := drillSetup(t, counts)
+		a.Kind, a.Volume, a.UsedMemoryBytes = c.kind, c.volume, c.usedMemory
+		runDrill(t, d, a)
+		if len(rt.Ran) != 1 || rt.Ran[0].Spec.Memory != c.capMB<<20 || rt.Ran[0].Spec.CPU != 1 || rt.Ran[0].Spec.Labels["yawl.drill"] != "1" || rt.Ran[0].Spec.Network != "" {
+			t.Fatalf("%s %s: %+v", c.kind, c.volume, rt.Ran)
+		}
+		d, rt, a = drillSetup(t, counts)
+		a.Kind, a.Volume, a.UsedMemoryBytes = c.kind, c.volume, c.usedMemory
+		stubHost(t, roomyDisk, uint64(c.capMB+256-1)<<20)
+		res, data := runDrill(t, d, a)
+		if !res.OK || !strings.HasPrefix(data.Skipped, "memory:") || !strings.Contains(data.Skipped, fmt.Sprintf("needs %d MB", c.capMB+256)) || len(rt.Ran) != 0 {
+			t.Fatalf("%s %s: %+v %+v", c.kind, c.volume, res, data)
+		}
+	}
+}
+
+func TestDrillImagePerKind(t *testing.T) {
+	for kind, image := range map[string]string{"mysql": "mysql:8.4", "mariadb": "mariadb:11.4", "mongodb": "mongo:8.0",
+		"clickhouse": "clickhouse/clickhouse-server:25.8", "valkey": "valkey/valkey:8"} {
+		d, rt, a := drillSetup(t, counts)
+		a.Kind, a.Version = kind, 8
+		runDrill(t, d, a)
+		if len(rt.Ran) != 1 || rt.Ran[0].Spec.Image != image || len(rt.Ran[0].Spec.Mounts) != 0 || rt.Ran[0].Spec.Cmd[0] != "sh" {
+			t.Fatalf("%s: %+v", kind, rt.Ran)
+		}
+	}
+}
+
+func TestDrillUnknownKindSkipped(t *testing.T) {
+	d, rt, a := drillSetup(t, counts)
+	a.Kind = "cassandra"
+	res, data := runDrill(t, d, a)
+	if !res.OK || !strings.HasPrefix(data.Skipped, "kind:") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v %+v", res, data)
+	}
+}
+
+func TestDrillScriptsKeepExpiringDataAndLoadLikeARestore(t *testing.T) {
+	for kind, marks := range map[string][]string{
+		"mongodb": {"ttlMonitorEnabled=false", "--bind_ip 127.0.0.1"},
+		"valkey":  {"--replicaof 127.0.0.1 1", "--port 0", `*LOADING*) : >"$still_loading"`},
+		"mysql":   {"--skip-networking"},
+	} {
+		s, _ := drillSpecFor(proto.DrillArgs{Kind: kind, Version: 8})
+		for _, m := range marks {
+			if !strings.Contains(s.Cmd[2], m) {
+				t.Fatalf("%s script lacks %q", kind, m)
+			}
+		}
+		if load := engines[kind].load; load != nil && !slices.Equal(s.Cmd[4:], load("localhost")) {
+			t.Fatalf("%s loads with %v", kind, s.Cmd[4:])
+		}
+	}
+}
+
+func rolesDrill(t *testing.T, rolesSum func([]byte) string) (proto.Result, *runtime.Fake) {
+	return rolesDrillOn(t, counts, rolesSum)
+}
+
+func rolesDrillOn(t *testing.T, onRun func(runtime.ContainerSpec, []byte) (string, int, string, error), rolesSum func([]byte) string) (proto.Result, *runtime.Fake) {
+	t.Helper()
+	d, rt, a := drillSetup(t, onRun)
+	id, _ := backup.DrillKey(d.DrillDir)
+	encrypt := func(s string) []byte {
+		var b bytes.Buffer
+		w, _ := age.Encrypt(&b, id.Recipient())
+		io.WriteString(w, s)
+		w.Close()
+		return b.Bytes()
+	}
+	dump, roles := encrypt("PGDMP the dump"), encrypt(ownRoles)
+	a.Storage.Endpoint = s3Keys(t, map[string][]byte{"k.dump.age": dump, "k.dump.roles.age": roles})
+	a.Key, a.SHA256, a.RolesSHA256 = "k.dump.age", sumOf(dump), rolesSum(roles)
+	res, _ := runDrill(t, d, a)
+	return res, rt
+}
+
+func TestDrillAppliesRolesBeforeTheDump(t *testing.T) {
+	res, rt := rolesDrill(t, sumOf)
+	if !res.OK || len(rt.Ran) != 1 {
+		t.Fatalf("%+v ran %+v", res, rt.Ran)
+	}
+	head, rest, _ := strings.Cut(string(rt.Ran[0].Stdin), "\n")
+	script, dump := rest[:len(rest)-len("PGDMP the dump")], rest[len(rest)-len("PGDMP the dump"):]
+	if head != fmt.Sprint(len(script)) || dump != "PGDMP the dump" || !strings.Contains(script, "BEGIN CREATE ROLE reports_reader;") {
+		t.Fatalf("stdin %q", rt.Ran[0].Stdin)
+	}
+	sh := rt.Ran[0].Spec.Cmd[2]
+	if apply, restore := strings.Index(sh, "-f "+backup.RolesFile), strings.Index(sh, "pg_restore"); !strings.HasPrefix(sh, "set -e\n"+backup.ReadRoles) || apply < 0 || apply > restore {
+		t.Fatalf("script applies roles at %d, restores at %d:\n%s", apply, restore, sh)
+	}
+}
+
+func TestDrillRefusesChangedRoles(t *testing.T) {
+	res, rt := rolesDrill(t, func([]byte) string { return sumOf([]byte("what the backup recorded")) })
+	if res.OK || !strings.Contains(res.Cause, "k.dump.roles.age") || !strings.Contains(res.Cause, "changed in storage") || len(rt.Ran) != 0 {
+		t.Fatalf("%+v ran %+v", res, rt.Ran)
+	}
+}
+
+func TestBaselineCountsSmallTablesExactly(t *testing.T) {
+	if exactCountBelowRows != 10000 || !strings.Contains(baselineSQL, "CASE WHEN c.reltuples BETWEEN 0 AND 9999 THEN "+countRows+" ELSE c.reltuples::bigint END") ||
+		!strings.Contains(countSQL, countRows) {
+		t.Fatalf("baseline %s\ncount %s", baselineSQL, countSQL)
+	}
+}
+
+func TestBaselineStopsOnTheServerToo(t *testing.T) {
+	s := postgresBaseline(backup.DB{Image: "pgvector/pgvector:pg17-trixie", Network: "n", Host: "acme-db", Password: "pw-123456"})
+	if !slices.Contains(s.Env, "PGOPTIONS=-c statement_timeout=290s -c lock_timeout=5s") || !slices.Contains(s.Env, "PGPASSWORD=pw-123456") ||
+		strings.Contains(strings.Join(s.Cmd, " "), "pw-123456") || 290*time.Second >= baselineTimeout {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestDrillSaysWhenRolesDidNotApply(t *testing.T) {
+	res, _ := rolesDrillOn(t, func(runtime.ContainerSpec, []byte) (string, int, string, error) {
+		return "", 97, "psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error\n", nil
+	}, sumOf)
+	if res.OK || !strings.HasPrefix(res.Cause, "roles apply failed: psql:/tmp/yawl-roles.sql:6: ERROR:  syntax error") {
+		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(drillScript, backup.ApplyRolesWith("gosu postgres psql -U app -d app")) {
+		t.Fatalf("drill script %s", drillScript)
 	}
 }

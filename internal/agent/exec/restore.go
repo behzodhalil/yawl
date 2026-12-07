@@ -62,7 +62,7 @@ func (d *Dispatcher) restore(ctx context.Context, a proto.RestoreArgs) proto.Res
 		return ok(struct{}{})
 	}
 	db := backup.DB{Image: image, Network: network, Host: a.Name, Password: string(pw)}
-	if err := backup.Restore(ctx, d.rt, db, id, target(a.Storage), a.Key, a.SHA256); err != nil {
+	if err := backup.Restore(ctx, d.rt, db, id, target(a.Storage), a.Key, a.SHA256, a.RolesSHA256); err != nil {
 		return hide(err.Error())
 	}
 	return ok(struct{}{})
@@ -101,11 +101,20 @@ func (d *Dispatcher) backupVolume(ctx context.Context, a proto.BackupVolumeArgs)
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
 	}
-	size, sum, err := backup.DumpVolume(ctx, d.rt, vol, rec, target(a.Storage), a.Key)
+	var extra []age.Recipient
+	var drillKey string
+	if a.Drill {
+		extra, drillKey = d.drillRecipient()
+	}
+	size, sum, count, err := backup.DumpVolumeCounted(ctx, d.rt, vol, rec, target(a.Storage), a.Key, extra...)
 	if err != nil {
 		return proto.Result{Cause: err.Error()}
 	}
-	return ok(proto.BackupData{Size: size, SHA256: sum})
+	var stats *proto.DBStats
+	if drillKey != "" && count != nil {
+		stats = &proto.DBStats{SizeBytes: count.Bytes, Tables: count.Rows()}
+	}
+	return ok(proto.BackupData{Size: size, SHA256: sum, DrillKey: drillKey, Stats: stats})
 }
 
 func (d *Dispatcher) restoreVolume(ctx context.Context, a proto.RestoreVolumeArgs) proto.Result {

@@ -84,7 +84,7 @@ func (r *Runner) rehearse(ctx context.Context, j *job) (proto.Result, error) {
 		if !drillsOn || l.Drill != 1 {
 			return skippedRehearsal("restore drills are off for " + l.Name + ", and a rehearsal restores what a drill would."), nil
 		}
-		b, err := r.St.Q.LatestDrillableBackup(ctx, l.ID)
+		b, err := r.St.Q.LatestDrillableBackup(ctx, db.LatestDrillableBackupParams{ServiceID: l.ID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return skippedRehearsal(l.Name + " has no backup this server can restore yet; rehearsals start after its next nightly backup."), nil
 		} else if err != nil {

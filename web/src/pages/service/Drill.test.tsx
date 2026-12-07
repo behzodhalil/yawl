@@ -45,6 +45,13 @@ describe("Drill", () => {
     expect(await screen.findByText(/It runs about an hour after the next backup\./)).toBeTruthy();
   });
 
+  it("gives the server's reason when there is no drill for this target", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, supported: false, reason: "restore drills are for databases and backed-up volumes; acme-db has backups off" } });
+    show();
+    expect(await screen.findByText("restore drills are for databases and backed-up volumes; acme-db has backups off")).toBeTruthy();
+    expect(screen.queryByText("No restore drill for this kind yet.")).toBeNull();
+  });
+
   it("starts a drill now", async () => {
     const calls = fakeApi({ ...admin, [`GET ${D}/drills`]: status, [`POST ${D}/drills`]: { id: "drl_3" } });
     show();
@@ -133,6 +140,31 @@ describe("Drill", () => {
     await screen.findByRole("link", { name: "Turn them on" });
     expect(screen.queryByText(/Last verified restore/)).toBeNull();
     expect(screen.queryByText(/No verified restore yet/)).toBeNull();
+  });
+
+  it("counts keys for Valkey and files for a volume", async () => {
+    const keys = { ...ok, tables: undefined, keys: 100 };
+    fakeApi({ ...admin, [`GET ${D}/drills`]: { ...status, last_ok: keys, drills: [keys] } });
+    show();
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 100 keys")).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Started", "State", "Restore time", "Restored"]);
+    expect(screen.getByText("100 keys", { selector: "td" })).toBeTruthy();
+  });
+
+  it("reads one volume's drills and counts its files", async () => {
+    const files = { ...ok, tables: undefined, files: 1 };
+    const calls = fakeApi({ ...admin, [`GET ${D}/drills?volume=up%20loads`]: { ...status, last_ok: files, drills: [files] }, [`POST ${D}/drills`]: { id: "drl_3" } });
+    render(<Drill project="acme" env="production" service="acme-db" volume="up loads" />);
+    expect(await screen.findByText("Last verified restore: 50 min ago · took 1m 23s · 1 file")).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run up loads drill now" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ volume: "up loads" }));
+  });
+
+  it("says a volume's drill is off for the service", async () => {
+    fakeApi({ ...admin, [`GET ${D}/drills?volume=uploads`]: { ...status, enabled: false } });
+    render(<Drill project="acme" env="production" service="acme-db" volume="uploads" />);
+    expect(await screen.findByText("Restore drill off for this service.")).toBeTruthy();
   });
 
   it("says table for one table", async () => {

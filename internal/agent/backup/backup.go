@@ -35,7 +35,7 @@ func (t Target) client() (*minio.Client, error) {
 
 func Dump(ctx context.Context, rt runtime.Runtime, db DB, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
 	return dumpWith(ctx, rt, runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
-		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key, extra...)
+		Cmd: []string{"pg_dump", "--format=custom", "-h", db.Host, "-U", "app", "app"}}, to, t, key, nil, extra...)
 }
 
 func VolumeDumpSpec(volume string) runtime.ContainerSpec {
@@ -43,15 +43,17 @@ func VolumeDumpSpec(volume string) runtime.ContainerSpec {
 		Cmd: []string{"tar", "-C", "/data", "-cf", "-", "."}, Labels: map[string]string{"yawl.backup": "1"}}
 }
 
-func DumpVolume(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
-	return dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, extra...)
+func DumpVolumeCounted(ctx context.Context, rt runtime.Runtime, volume string, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, *TarCount, error) {
+	c := countTar()
+	size, sum, err := dumpWith(ctx, rt, VolumeDumpSpec(volume), to, t, key, c, extra...)
+	return size, sum, c.Close(), err
 }
 
 func DumpSpec(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
-	return dumpWith(ctx, rt, spec, to, t, key, extra...)
+	return dumpWith(ctx, rt, spec, to, t, key, nil, extra...)
 }
 
-func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, extra ...age.Recipient) (int64, string, error) {
+func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpec, to seal.PublicKey, t Target, key string, tap io.Writer, extra ...age.Recipient) (int64, string, error) {
 	c, err := t.client()
 	if err != nil {
 		return 0, "", err
@@ -79,7 +81,11 @@ func dumpWith(ctx context.Context, rt runtime.Runtime, spec runtime.ContainerSpe
 	if err != nil {
 		return fail(err, false)
 	}
-	exit, stderr, err := rt.RunOnce(ctx, spec, nil, enc)
+	var out io.Writer = enc
+	if tap != nil {
+		out = io.MultiWriter(enc, tap)
+	}
+	exit, stderr, err := rt.RunOnce(ctx, spec, nil, out)
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("%s exited %d: %s", spec.Cmd[0], exit, stderr)
 	}
@@ -104,6 +110,12 @@ func Delete(ctx context.Context, t Target, keys []string) ([]string, error) {
 	var gone []string
 	var errs []error
 	for _, k := range keys {
+		if hasRoles(k) {
+			if err := c.RemoveObject(ctx, t.Bucket, RolesKey(k), minio.RemoveObjectOptions{}); err != nil {
+				errs = append(errs, fmt.Errorf("delete %s: %w", RolesKey(k), err))
+				continue
+			}
+		}
 		if err := c.RemoveObject(ctx, t.Bucket, k, minio.RemoveObjectOptions{}); err != nil {
 			errs = append(errs, fmt.Errorf("delete %s: %w", k, err))
 			continue
@@ -126,18 +138,32 @@ func Copy(ctx context.Context, from, to Target, key string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	st, err := src.StatObject(ctx, from.Bucket, key, minio.StatObjectOptions{})
+	n, err := copyObject(ctx, src, dst, from.Bucket, to.Bucket, key)
+	if err != nil || !hasRoles(key) {
+		return n, err
+	}
+	if _, err := src.StatObject(ctx, from.Bucket, RolesKey(key), minio.StatObjectOptions{}); minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return n, nil
+	}
+	if _, err := copyObject(ctx, src, dst, from.Bucket, to.Bucket, RolesKey(key)); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func copyObject(ctx context.Context, src, dst *minio.Client, from, to, key string) (int64, error) {
+	st, err := src.StatObject(ctx, from, key, minio.StatObjectOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("read %s: %w", key, err)
 	}
-	obj, err := src.GetObject(ctx, from.Bucket, key, minio.GetObjectOptions{})
+	obj, err := src.GetObject(ctx, from, key, minio.GetObjectOptions{})
 	if err != nil {
 		return 0, fmt.Errorf("read %s: %w", key, err)
 	}
 	defer obj.Close()
-	info, err := dst.PutObject(ctx, to.Bucket, key, obj, st.Size, minio.PutObjectOptions{PartSize: partSize})
+	info, err := dst.PutObject(ctx, to, key, obj, st.Size, minio.PutObjectOptions{PartSize: partSize})
 	if err != nil {
-		return 0, fmt.Errorf("write %s to %s: %w", key, to.Bucket, err)
+		return 0, fmt.Errorf("write %s to %s: %w", key, to, err)
 	}
 	return info.Size, nil
 }

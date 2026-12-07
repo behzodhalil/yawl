@@ -61,11 +61,11 @@ func (d *Drills) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	dbs, err := app.DrilledDatabases(ctx, d.St.Q)
+	targets, err := app.DrillTargets(ctx, d.St.Q)
 	if err != nil {
 		return err
 	}
-	if err := d.schedule(ctx, dbs, now, last); err != nil {
+	if err := d.schedule(ctx, targets, now, last); err != nil {
 		return err
 	}
 	queued, err := d.St.Q.QueuedDrills(ctx)
@@ -77,8 +77,8 @@ func (d *Drills) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, s := range dbs {
-		if err := d.checkMissed(ctx, s, d.Now()); err != nil {
+	for _, t := range targets {
+		if err := d.checkMissed(ctx, t, d.Now()); err != nil {
 			return err
 		}
 	}
@@ -93,21 +93,22 @@ func drillDueAt(now, last time.Time, backupAt string) (time.Time, bool) {
 	return due.Add(drillAfterBackup), ok
 }
 
-func (d *Drills) schedule(ctx context.Context, dbs []db.GetServiceRow, now, last time.Time) error {
+func (d *Drills) schedule(ctx context.Context, targets []app.DrillTarget, now, last time.Time) error {
 	a := app.New(d.St)
 	a.Now = d.Now
-	for _, svc := range dbs {
+	for _, t := range targets {
+		svc := t.Svc
 		due, ok := drillDueAt(now, last, svc.BackupAt)
 		if !ok {
 			continue
 		}
-		if n, err := d.St.Q.DrillsSince(ctx, db.DrillsSinceParams{ServiceID: svc.ID, CreatedAt: due.UnixMilli()}); err != nil || n > 0 {
+		if n, err := d.St.Q.DrillsSince(ctx, db.DrillsSinceParams{ServiceID: svc.ID, Volume: t.Volume, CreatedAt: due.UnixMilli()}); err != nil || n > 0 {
 			continue
 		}
-		_, err := d.St.Q.LatestDrillableBackup(ctx, svc.ID)
+		_, err := d.St.Q.LatestDrillableBackup(ctx, db.LatestDrillableBackupParams{ServiceID: svc.ID, Volume: t.Volume})
 		if err == nil {
-			if _, err := a.QueueDrill(ctx, svc.ID, "schedule"); err != nil {
-				slog.Warn("drill not queued", "service", svc.ID, "err", err)
+			if _, err := a.QueueDrill(ctx, svc.ID, t.Volume, "schedule"); err != nil {
+				slog.Warn("drill not queued", "service", svc.ID, "volume", t.Volume, "err", err)
 			}
 			continue
 		}
@@ -115,8 +116,8 @@ func (d *Drills) schedule(ctx context.Context, dbs []db.GetServiceRow, now, last
 			return err
 		}
 		ms := now.UnixMilli()
-		r := db.Drill{ID: store.NewID("drl_"), ServiceID: svc.ID, ServerID: svc.ServerID}
-		if err := d.St.Q.InsertDrill(ctx, db.InsertDrillParams{ID: r.ID, ServiceID: svc.ID, ServerID: svc.ServerID, CreatedAt: ms, UpdatedAt: ms}); err != nil {
+		r := db.Drill{ID: store.NewID("drl_"), ServiceID: svc.ID, Volume: t.Volume, ServerID: svc.ServerID}
+		if err := d.St.Q.InsertDrill(ctx, db.InsertDrillParams{ID: r.ID, ServiceID: svc.ID, Volume: t.Volume, ServerID: svc.ServerID, CreatedAt: ms, UpdatedAt: ms}); err != nil {
 			return err
 		}
 		if err := d.finish(ctx, r, svc, "skipped", "no backup has a drill key yet; it comes with the next backup (update the agent on "+d.serverName(ctx, svc)+" if this lasts)", 0, nil); err != nil {
@@ -133,8 +134,16 @@ func (d *Drills) serverName(ctx context.Context, svc db.GetServiceRow) string {
 	return svc.ServerID
 }
 
-func (d *Drills) checkMissed(ctx context.Context, svc db.GetServiceRow, now time.Time) error {
-	since, last, okAt := svc.CreatedAt, "never", int64(0)
+func (d *Drills) checkMissed(ctx context.Context, target app.DrillTarget, now time.Time) error {
+	svc := target.Svc
+	first, err := d.St.Q.FirstBackupAt(ctx, db.FirstBackupAtParams{ServiceID: svc.ID, Volume: target.Volume})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	since, last, okAt := max(svc.CreatedAt, first), "never", int64(0)
 	for _, k := range []string{"drill.on_at", "drill.on_at." + svc.ID} {
 		if v, err := d.St.Q.GetSetting(ctx, k); err == nil {
 			if t, _ := strconv.ParseInt(v, 10, 64); t > since {
@@ -145,7 +154,7 @@ func (d *Drills) checkMissed(ctx context.Context, svc db.GetServiceRow, now time
 	if now.Sub(time.UnixMilli(since)) < drillMissedAfter {
 		return nil
 	}
-	if ok, err := d.St.Q.LatestOKDrill(ctx, svc.ID); err == nil {
+	if ok, err := d.St.Q.LatestOKDrill(ctx, db.LatestOKDrillParams{ServiceID: svc.ID, Volume: target.Volume}); err == nil {
 		t := ok.CreatedAt
 		if ok.FinishedAt.Valid {
 			t = ok.FinishedAt.Int64
@@ -157,15 +166,19 @@ func (d *Drills) checkMissed(ctx context.Context, svc db.GetServiceRow, now time
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if n, err := d.St.Q.CountEventsFor(ctx, db.CountEventsForParams{Kind: "drill.missed", SubjectID: svc.ID, CreatedAt: since}); err != nil || n > 0 {
+	subject := svc.ID
+	if target.Volume != "" {
+		subject += ":" + target.Volume
+	}
+	if n, err := d.St.Q.CountEventsFor(ctx, db.CountEventsForParams{Kind: "drill.missed", SubjectID: subject, CreatedAt: since}); err != nil || n > 0 {
 		return err
 	}
 	limit := fmt.Sprintf("%d days", drillMissedAfter/(24*time.Hour))
-	text := fmt.Sprintf("%s: no restore drill has passed in %s (last: %s).", svc.Name, limit, last)
+	text := fmt.Sprintf("%s: no restore drill has passed in %s (last: %s).", backupName(svc.Name, target.Volume), limit, last)
 	label := svc.Project + "/" + svc.Env + "/" + svc.Name
 	return d.St.Tx(ctx, func(q *db.Queries) error {
-		return announceIncident(ctx, q, now.UnixMilli(), "drill.missed", svc.ID, map[string]string{"last": last},
-			app.DrillMissed(label, limit, app.LastGood(okAt), text), "drill:"+svc.ID, "open", label, false)
+		return announceIncident(ctx, q, now.UnixMilli(), "drill.missed", subject, map[string]string{"last": last},
+			app.DrillMissed(label, target.Volume, limit, app.LastGood(okAt), text), app.DrillIncident(svc.ID, target.Volume), "open", label, false)
 	})
 }
 
@@ -211,10 +224,11 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 			base = nil
 		}
 	}
-	args := proto.DrillArgs{Project: svc.Project, Env: svc.Env, Name: svc.Name, Version: int(svc.Version), Storage: storage,
-		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey}
+	args := proto.DrillArgs{Kind: svc.Kind, Volume: r.Volume, Project: svc.Project, Env: svc.Env, Name: svc.Name, Version: int(svc.Version), Storage: storage,
+		Key: bak.ObjectKey, SHA256: bak.Sha256, DrillKey: bak.DrillKey, RolesSHA256: bak.RolesSha256}
 	if base != nil {
 		args.DBSizeBytes = base.SizeBytes
+		args.UsedMemoryBytes = base.UsedMemory
 	}
 	cmd, err := proto.NewCommand("drill:"+r.ID, proto.CmdDrill, args)
 	if err != nil {
@@ -243,11 +257,11 @@ func (d *Drills) run(ctx context.Context, r db.Drill, busy map[string]bool) erro
 	if data.Skipped != "" {
 		return d.finish(ctx, r, svc, "skipped", data.Skipped, 0, nil)
 	}
-	state, cause := judge(base, data.Rows)
+	state, cause := judge(r.Volume, base, data.Rows)
 	return d.finish(ctx, r, svc, state, cause, data.RestoreMs, data.Rows)
 }
 
-func judge(base *proto.DBStats, rows map[string]int64) (state, cause string) {
+func judge(volume string, base *proto.DBStats, rows map[string]int64) (state, cause string) {
 	if base == nil {
 		return "ok", ""
 	}
@@ -256,7 +270,11 @@ func judge(base *proto.DBStats, rows map[string]int64) (state, cause string) {
 		if !ok {
 			return "failed", table + " is missing"
 		}
-		if want := base.Tables[table]; want > 0 && got == 0 {
+		want := base.Tables[table]
+		if volume != "" && got != want {
+			return "failed", fmt.Sprintf("%s: %d restored, %d at backup", table, got, want)
+		}
+		if want > 0 && got == 0 {
 			return "failed", fmt.Sprintf("%s came back empty (about %d rows at backup)", table, want)
 		}
 	}
@@ -271,27 +289,32 @@ func (d *Drills) finish(ctx context.Context, r db.Drill, svc db.GetServiceRow, s
 	}
 	now := d.Now().UnixMilli()
 	label := svc.Project + "/" + svc.Env + "/" + svc.Name
-	failedKey := "drill:" + svc.ID + ":failed"
+	name := backupName(svc.Name, r.Volume)
+	failedKey := app.DrillIncident(svc.ID, r.Volume) + ":failed"
 	return d.St.Tx(ctx, func(q *db.Queries) error {
 		if err := q.FinishDrill(ctx, db.FinishDrillParams{State: state, Cause: cause, RestoreMs: restoreMs, TablesJson: tables,
 			FinishedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now, ID: r.ID}); err != nil {
 			return err
 		}
 		body := map[string]any{"service": svc.ID, "backup": r.BackupID, "cause": cause}
+		okBody := map[string]any{"service": svc.ID, "backup": r.BackupID, "restore_ms": restoreMs, "tables": len(rows)}
+		if r.Volume != "" {
+			body["volume"], okBody["volume"] = r.Volume, r.Volume
+		}
 		switch state {
 		case "skipped":
 			return app.Event(ctx, q, now, "drill.skipped", r.ID, "system", body)
 		case "failed":
 			return announceIncident(ctx, q, now, "drill.failed", r.ID, body,
-				app.DrillFailed(label, cause, fmt.Sprintf("%s restore drill failed: %s", svc.Name, cause)), failedKey, "open", label, false)
+				app.DrillFailed(label, r.Volume, cause, fmt.Sprintf("%s restore drill failed: %s", name, cause)), failedKey, "open", label, false)
 		}
-		if err := app.Event(ctx, q, now, "drill.ok", r.ID, "system", map[string]any{"service": svc.ID, "backup": r.BackupID, "restore_ms": restoreMs, "tables": len(rows)}); err != nil {
+		if err := app.Event(ctx, q, now, "drill.ok", r.ID, "system", okBody); err != nil {
 			return err
 		}
-		if err := announceIncident(ctx, q, now, "drill.recovered", r.ID, nil, app.DrillOK(label, svc.Name+" restore drill passed again."),
+		if err := announceIncident(ctx, q, now, "drill.recovered", r.ID, nil, app.DrillOK(label, r.Volume, name+" restore drill passed again."),
 			failedKey, "close", label, true); err != nil {
 			return err
 		}
-		return announceIncident(ctx, q, now, "drill.recovered", r.ID, nil, notify.Message{}, "drill:"+svc.ID, "close", label, true)
+		return announceIncident(ctx, q, now, "drill.recovered", r.ID, nil, notify.Message{}, app.DrillIncident(svc.ID, r.Volume), "close", label, true)
 	})
 }

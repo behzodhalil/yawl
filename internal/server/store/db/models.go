@@ -44,21 +44,22 @@ type ApiToken struct {
 }
 
 type Backup struct {
-	ID         string
-	ServiceID  string
-	ObjectKey  string
-	State      string
-	Size       int64
-	Sha256     string
-	Cause      string
-	StartedAt  sql.NullInt64
-	FinishedAt sql.NullInt64
-	CreatedAt  int64
-	UpdatedAt  int64
-	Volume     string
-	Kind       string
-	DrillKey   string
-	StatsJson  string
+	ID          string
+	ServiceID   string
+	ObjectKey   string
+	State       string
+	Size        int64
+	Sha256      string
+	Cause       string
+	StartedAt   sql.NullInt64
+	FinishedAt  sql.NullInt64
+	CreatedAt   int64
+	UpdatedAt   int64
+	Volume      string
+	Kind        string
+	DrillKey    string
+	StatsJson   string
+	RolesSha256 string
 }
 
 type BackupCopy struct {
@@ -145,6 +146,7 @@ type Drill struct {
 	FinishedAt sql.NullInt64
 	CreatedAt  int64
 	UpdatedAt  int64
+	Volume     string
 }
 
 type EnvMove struct {

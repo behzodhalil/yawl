@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/moby/moby/client"
 
 	"github.com/behzodhalil/yawl/internal/agent/runtime"
@@ -31,27 +29,7 @@ func TestPITRReal(t *testing.T) {
 	d.Keys = kr
 	tag := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	project := "t" + tag
-	s3, err := rt.Start(ctx, runtime.ContainerSpec{Name: "yawl-test-s3-" + tag, Image: "chrislusf/seaweedfs", HostNetwork: true,
-		Env: []string{"AWS_ACCESS_KEY_ID=yawltest", "AWS_SECRET_ACCESS_KEY=yawltest-secret"},
-		Cmd: []string{"server", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3", "-s3.port=19000",
-			"-master.port=19333", "-volume.port=19080", "-filer.port=19888",
-			"-master.port.grpc=29333", "-volume.port.grpc=29080", "-filer.port.grpc=29888", "-s3.port.grpc=29000"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { rt.Remove(ctx, s3) })
-	storage := proto.Storage{Endpoint: "127.0.0.1:19000", Bucket: "backups", Region: "us-east-1", AccessKey: "yawltest", SecretKey: "yawltest-secret", Insecure: true}
-	mc, err := minio.New(storage.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(storage.AccessKey, storage.SecretKey, ""), Region: storage.Region})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(300 * time.Millisecond) {
-		if err := mc.MakeBucket(ctx, "backups", minio.MakeBucketOptions{Region: "us-east-1"}); err == nil {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatalf("s3: %v", err)
-		}
-	}
+	storage := realS3(t, rt, tag)
 	network := "yawl-" + project + "-production"
 	t.Cleanup(func() { rt.C.NetworkRemove(ctx, network, client.NetworkRemoveOptions{}) })
 	recPub, recPriv, _ := seal.GenerateKey()

@@ -55,13 +55,13 @@ const lockWatchScript = `while :; do psql -AtX -c "$LOCK_SQL"; sleep "$POLL_SECO
 
 const lockSQL = `SELECT json_build_object('at', (extract(epoch FROM clock_timestamp()) * 1000)::bigint, 'locks', coalesce(json_agg(json_build_array(n.nspname || '.' || c.relname, l.mode)), '[]'::json)) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace WHERE l.locktype = 'relation' AND l.granted AND l.pid <> pg_backend_pid() AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND c.relkind IN ('r', 'p', 'm')`
 
-type scratch struct {
+type scratchCopy struct {
 	db             proto.RehearseDB
 	host, password string
 	image          string
 }
 
-func (c scratch) clientEnv() []string {
+func (c scratchCopy) clientEnv() []string {
 	return []string{"PGHOST=" + c.host, "PGUSER=app", "PGDATABASE=app", "PGPASSWORD=" + c.password}
 }
 
@@ -110,10 +110,10 @@ func (d *Dispatcher) rehearse(ctx context.Context, a proto.RehearseArgs) proto.R
 	if cause != "" {
 		return rehearsalSkipped(cause)
 	}
-	copies := make([]scratch, len(a.Databases))
+	copies := make([]scratchCopy, len(a.Databases))
 	for i, db := range a.Databases {
 		_, _, _, image := dbNames("", rel.Project, rel.Env, db.Name, db.Version)
-		copies[i] = scratch{db: db, host: db.Name + "-rehearsal", password: rand.Text(), image: image}
+		copies[i] = scratchCopy{db: db, host: db.Name + "-rehearsal", password: rand.Text(), image: image}
 	}
 	env = rewriteRefs(env, copies)
 	if rel.Kind == "web" {
@@ -234,7 +234,7 @@ func stopped(ctx context.Context, cause string) string {
 	return cause
 }
 
-func rewriteRefs(env []string, copies []scratch) []string {
+func rewriteRefs(env []string, copies []scratchCopy) []string {
 	to := map[string]string{}
 	for _, c := range copies {
 		for _, k := range c.db.Vars {
