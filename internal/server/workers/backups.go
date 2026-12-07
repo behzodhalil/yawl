@@ -219,6 +219,11 @@ func (b *Backups) run(ctx context.Context, r db.Backup) error {
 			FinishedAt: sql.NullInt64{Int64: fin, Valid: true}, UpdatedAt: fin, ID: r.ID}); err != nil {
 			return err
 		}
+		if data.RolesSHA256 != "" {
+			if err := q.SetBackupRoles(ctx, db.SetBackupRolesParams{RolesSha256: data.RolesSHA256, ID: r.ID}); err != nil {
+				return err
+			}
+		}
 		if data.DrillKey != "" {
 			stats := ""
 			if data.Stats != nil {

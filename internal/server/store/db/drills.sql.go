@@ -162,7 +162,7 @@ func (q *Queries) InsertDrill(ctx context.Context, arg InsertDrillParams) error 
 }
 
 const latestDrillableBackup = `-- name: LatestDrillableBackup :one
-SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' AND kind = 'dump' AND drill_key != '' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, service_id, object_key, state, size, sha256, cause, started_at, finished_at, created_at, updated_at, volume, kind, drill_key, stats_json, roles_sha256 FROM backups WHERE service_id = ? AND volume = ? AND state = 'ok' AND kind = 'dump' AND drill_key != '' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 type LatestDrillableBackupParams struct {
@@ -189,6 +189,7 @@ func (q *Queries) LatestDrillableBackup(ctx context.Context, arg LatestDrillable
 		&i.Kind,
 		&i.DrillKey,
 		&i.StatsJson,
+		&i.RolesSha256,
 	)
 	return i, err
 }
@@ -364,6 +365,20 @@ type SetBackupDrillParams struct {
 
 func (q *Queries) SetBackupDrill(ctx context.Context, arg SetBackupDrillParams) error {
 	_, err := q.db.ExecContext(ctx, setBackupDrill, arg.DrillKey, arg.StatsJson, arg.ID)
+	return err
+}
+
+const setBackupRoles = `-- name: SetBackupRoles :exec
+UPDATE backups SET roles_sha256 = ? WHERE id = ?
+`
+
+type SetBackupRolesParams struct {
+	RolesSha256 string
+	ID          string
+}
+
+func (q *Queries) SetBackupRoles(ctx context.Context, arg SetBackupRolesParams) error {
+	_, err := q.db.ExecContext(ctx, setBackupRoles, arg.RolesSha256, arg.ID)
 	return err
 }
 

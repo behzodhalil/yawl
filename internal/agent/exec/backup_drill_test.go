@@ -38,7 +38,7 @@ func runBackup(t *testing.T, baselineExit int, mutate func(*proto.BackupArgs, *D
 	a := proto.BackupArgs{
 		Project: "acme", Env: "production", Name: "acme-db", Version: 17, Password: sealTo("pw-123456"),
 		Storage: proto.Storage{Endpoint: s3Complete(t, false), Bucket: "backups", Region: "us-east-1", AccessKey: "ak", SecretKey: "sk-123456", Insecure: true},
-		Key:     "k", RecoveryPubkey: rec.String()}
+		Key:     "k.dump.age", RecoveryPubkey: rec.String()}
 	mutate(&a, d)
 	res := d.Handle(context.Background(), cmd(t, proto.CmdBackup, a))
 	if !res.OK {
@@ -184,5 +184,59 @@ func TestBackupWithoutDrillRunsNoBaselineForAnyKind(t *testing.T) {
 		if !res.OK || data.DrillKey != "" || data.Stats != nil || len(rt.Ran) != 1 {
 			t.Fatalf("%s: %+v %+v ran %d", kind, res, data, len(rt.Ran))
 		}
+	}
+}
+
+func TestBackupKeepsRolesNextToTheDump(t *testing.T) {
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { a.Drill = true })
+	if len(data.RolesSHA256) != 64 {
+		t.Fatalf("%+v", data)
+	}
+	dump, roles := ranIndex(rt, "pg_dump"), ranIndex(rt, "pg_dumpall")
+	if roles < 0 || roles < dump {
+		t.Fatalf("pg_dump at %d, pg_dumpall at %d", dump, roles)
+	}
+	s := rt.Ran[roles].Spec
+	if strings.Join(s.Cmd, " ") != "pg_dumpall --roles-only -h acme-db -U app -l app" || !slices.Contains(s.Env, "PGPASSWORD=pw-123456") ||
+		s.Network != "yawl-acme-production" || s.Image != "pgvector/pgvector:pg17-trixie" {
+		t.Fatalf("roles container %+v", s)
+	}
+}
+
+func TestRolesFailureFailsBackupNot(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	data, rt, _ := runBackup(t, 0, func(_ *proto.BackupArgs, d *Dispatcher) {
+		fake := d.rt.(*runtime.Fake)
+		next := fake.OnRun
+		fake.OnRun = func(s runtime.ContainerSpec, in []byte) (string, int, string, error) {
+			if s.Cmd[0] == "pg_dumpall" {
+				return "", 1, "permission denied", nil
+			}
+			return next(s, in)
+		}
+	})
+	if data.RolesSHA256 != "" || data.SHA256 == "" || ranIndex(rt, "pg_dumpall") < 0 {
+		t.Fatalf("%+v", data)
+	}
+	if !strings.Contains(logs.String(), "roles not backed up") || !strings.Contains(logs.String(), "db=acme-db") || !strings.Contains(logs.String(), "permission denied") {
+		t.Fatalf("%s", logs.String())
+	}
+}
+
+func TestOtherBackupsKeepNoRoles(t *testing.T) {
+	for _, mutate := range []func(*proto.BackupArgs){func(a *proto.BackupArgs) { a.Base = true }, func(a *proto.BackupArgs) { a.Kind = "mysql" }} {
+		data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { mutate(a) })
+		if data.RolesSHA256 != "" || ranIndex(rt, "pg_dumpall") >= 0 {
+			t.Fatalf("%+v", data)
+		}
+	}
+}
+
+func TestRolesOnlyForDumpKeys(t *testing.T) {
+	data, rt, _ := runBackup(t, 0, func(a *proto.BackupArgs, _ *Dispatcher) { a.Key = "k.sql.age" })
+	if data.RolesSHA256 != "" || ranIndex(rt, "pg_dumpall") >= 0 || data.SHA256 == "" {
+		t.Fatalf("%+v ran %+v", data, rt.Ran)
 	}
 }

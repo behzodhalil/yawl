@@ -17,7 +17,7 @@ func TestDrillStreamParsesCounts(t *testing.T) {
 		}
 		return "{\"public.users\":42}\n", 0, "", nil
 	}}
-	rows, err := drillStream(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
+	rows, err := drillStream(nil)(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
 	if err != nil || len(rows) != 1 || rows["public.users"] != 42 {
 		t.Fatalf("rows %v err %v", rows, err)
 	}
@@ -26,7 +26,7 @@ func TestDrillStreamParsesCounts(t *testing.T) {
 func TestDrillStreamChangedInStorage(t *testing.T) {
 	enc, id := encrypted(t, []byte("PGDMP the dump"))
 	rt := &runtime.Fake{}
-	_, err := drillStream(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf([]byte("other")))
+	_, err := drillStream(nil)(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf([]byte("other")))
 	if err == nil || !strings.Contains(err.Error(), "changed in storage") || strings.Contains(err.Error(), "nothing was restored") {
 		t.Fatalf("err %v", err)
 	}
@@ -40,7 +40,7 @@ func TestDrillStreamFailedRestoreSaysWhy(t *testing.T) {
 	rt := &runtime.Fake{OnRun: func(runtime.ContainerSpec, []byte) (string, int, string, error) {
 		return "", 1, "pg_restore: error: could not execute query", nil
 	}}
-	_, err := drillStream(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
+	_, err := drillStream(nil)(context.Background(), rt, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), id, sumOf(enc.Bytes()))
 	if err == nil || !strings.Contains(err.Error(), "could not execute query") {
 		t.Fatalf("err %v", err)
 	}
@@ -49,7 +49,7 @@ func TestDrillStreamFailedRestoreSaysWhy(t *testing.T) {
 func TestDrillStreamWrongKeyNamesTheDrillKey(t *testing.T) {
 	enc, _ := encrypted(t, []byte("PGDMP the dump"))
 	_, other := encrypted(t, nil)
-	_, err := drillStream(context.Background(), &runtime.Fake{}, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), other, sumOf(enc.Bytes()))
+	_, err := drillStream(nil)(context.Background(), &runtime.Fake{}, runtime.ContainerSpec{Cmd: []string{"sh"}}, bytes.NewReader(enc.Bytes()), other, sumOf(enc.Bytes()))
 	if err == nil || !strings.HasPrefix(err.Error(), "decrypt with this server's drill key failed: ") || strings.Contains(err.Error(), "recovery key") {
 		t.Fatalf("err %v", err)
 	}

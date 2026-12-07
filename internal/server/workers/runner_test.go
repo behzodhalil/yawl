@@ -89,7 +89,7 @@ func (f *fakeSender) answer(c proto.Command) proto.Result {
 	case proto.CmdBackup:
 		var a proto.BackupArgs
 		json.Unmarshal(c.Args, &a)
-		d := proto.BackupData{Size: 1234, SHA256: "abc123"}
+		d := proto.BackupData{Size: 1234, SHA256: "abc123", RolesSHA256: "def456"}
 		if a.Drill {
 			d.DrillKey, d.Stats = "ab12cd34", &proto.DBStats{SizeBytes: 9, Tables: map[string]int64{"public.t": 3}}
 		}
@@ -685,6 +685,7 @@ func restoreDeploy(t *testing.T) (*store.Store, string) {
 	ctx := context.Background()
 	st.Q.InsertBackup(ctx, db.InsertBackupParams{ID: "bak_1", ServiceID: "svc_db", ObjectKey: "yawl/acme/production/acme-db/x-bak_1.dump.age", CreatedAt: 1, UpdatedAt: 1})
 	st.Q.FinishBackup(ctx, db.FinishBackupParams{State: "ok", UpdatedAt: 1, ID: "bak_1"})
+	st.Q.SetBackupRoles(ctx, db.SetBackupRolesParams{RolesSha256: "def456", ID: "bak_1"})
 	a := app.New(st)
 	id, err := a.Restore(ctx, "svc_db", "bak_1", "acme-db-2", "unused", "owner")
 	if err != nil {
@@ -708,7 +709,7 @@ func TestRunnerRestoreSendsKey(t *testing.T) {
 	var a proto.RestoreArgs
 	json.Unmarshal(gw.sent[1].Args, &a)
 	if a.Name != "acme-db-2" || a.Key != "yawl/acme/production/acme-db/x-bak_1.dump.age" || a.RecoveryKey != "sealed-recovery" ||
-		a.Password != "pw-a" || a.Storage.Bucket != "acme-backups" || a.Version != 17 {
+		a.Password != "pw-a" || a.Storage.Bucket != "acme-backups" || a.Version != 17 || a.RolesSHA256 != "def456" {
 		t.Fatalf("restore args %+v", a)
 	}
 	if d, _ := st.Q.GetDeploy(context.Background(), id); d.State != "live" {

@@ -62,7 +62,7 @@ func (d *Dispatcher) restore(ctx context.Context, a proto.RestoreArgs) proto.Res
 		return ok(struct{}{})
 	}
 	db := backup.DB{Image: image, Network: network, Host: a.Name, Password: string(pw)}
-	if err := backup.Restore(ctx, d.rt, db, id, target(a.Storage), a.Key, a.SHA256); err != nil {
+	if err := backup.Restore(ctx, d.rt, db, id, target(a.Storage), a.Key, a.SHA256, a.RolesSHA256); err != nil {
 		return hide(err.Error())
 	}
 	return ok(struct{}{})

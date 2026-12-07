@@ -423,7 +423,7 @@ func TestBackupAsksForDrill(t *testing.T) {
 		t.Fatal("Drill not asked")
 	}
 	r := backupRows(t, st)[0]
-	if r.DrillKey != "ab12cd34" || r.StatsJson != `{"size":9,"tables":{"public.t":3}}` {
+	if r.DrillKey != "ab12cd34" || r.StatsJson != `{"size":9,"tables":{"public.t":3}}` || r.RolesSha256 != "def456" {
 		t.Fatalf("row %+v", r)
 	}
 }

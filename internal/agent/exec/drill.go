@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,17 +21,22 @@ import (
 	"github.com/behzodhalil/yawl/internal/proto"
 )
 
-const baselineSQL = `SELECT json_build_object('size', pg_database_size(current_database()), 'tables', coalesce((SELECT json_object_agg(n.nspname || '.' || c.relname, c.reltuples::bigint) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relpersistence <> 't' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'), '{}'::json))`
+const (
+	exactCountBelowRows = 10000
+	countRows           = "(xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint"
+	userTables          = "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relpersistence <> 't' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'"
+	countSQL            = "SELECT coalesce(json_object_agg(n.nspname || '.' || c.relname, " + countRows + "), '{}'::json) " + userTables
+)
 
-const countSQL = `SELECT coalesce(json_object_agg(n.nspname || '.' || c.relname, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint), '{}'::json) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relpersistence <> 't' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'`
+var baselineSQL = "SELECT json_build_object('size', pg_database_size(current_database()), 'tables', coalesce((SELECT json_object_agg(n.nspname || '.' || c.relname, " +
+	"CASE WHEN c.reltuples BETWEEN 0 AND " + strconv.Itoa(exactCountBelowRows-1) + " THEN " + countRows + " ELSE c.reltuples::bigint END) " + userTables + "), '{}'::json))"
 
-const drillScript = `set -e
-mkdir -p "$PGDATA"
+var drillScript = "set -e\n" + backup.ReadRoles + `mkdir -p "$PGDATA"
 chown postgres "$PGDATA"
 gosu postgres initdb -D "$PGDATA" -U app --auth=trust >/dev/null
 gosu postgres pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start >/dev/null
 gosu postgres createdb -U app app
-gosu postgres pg_restore -U app -d app --no-owner --no-privileges --exit-on-error
+` + backup.ApplyRolesWith("gosu postgres psql -U app -d app") + `gosu postgres pg_restore -U app -d app --no-owner --no-privileges --exit-on-error
 gosu postgres psql -U app -d app -AtX -c "$COUNT_SQL"`
 
 const (
@@ -85,7 +91,7 @@ func (d *Dispatcher) drillRecipient() ([]age.Recipient, string) {
 }
 
 func postgresBaseline(db backup.DB) runtime.ContainerSpec {
-	return runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password},
+	return runtime.ContainerSpec{Image: db.Image, Network: db.Network, Env: []string{"PGPASSWORD=" + db.Password, "PGOPTIONS=-c statement_timeout=290s -c lock_timeout=5s"},
 		Cmd: []string{"psql", "-h", db.Host, "-U", "app", "-d", "app", "-AtX", "-c", baselineSQL}}
 }
 
@@ -134,13 +140,16 @@ func (d *Dispatcher) drill(ctx context.Context, a proto.DrillArgs) proto.Result 
 	if why := roomForDrill(spec.Memory, a.DBSizeBytes); why != "" {
 		return skipped(why)
 	}
-	restore := backup.Drill
-	if a.Volume != "" {
-		restore = backup.DrillTar
-	}
 	var rows map[string]int64
 	restoreMs, err := whileDiskHolds(ctx, func(run context.Context) (err error) {
-		rows, err = restore(run, d.rt, spec, id, target(a.Storage), a.Key, a.SHA256)
+		switch {
+		case a.Volume != "":
+			rows, err = backup.DrillTar(run, d.rt, spec, id, target(a.Storage), a.Key, a.SHA256)
+		case isPostgres(a.Kind):
+			rows, err = backup.DrillPostgres(run, d.rt, spec, id, target(a.Storage), a.Key, a.SHA256, a.RolesSHA256)
+		default:
+			rows, err = backup.Drill(run, d.rt, spec, id, target(a.Storage), a.Key, a.SHA256)
+		}
 		return err
 	})
 	if err != nil {
