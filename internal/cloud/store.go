@@ -27,6 +27,16 @@ const retiredServer = `ALTER TABLE retired ADD COLUMN server TEXT NOT NULL DEFAU
 
 const retiredAccount = `ALTER TABLE retired ADD COLUMN account INTEGER NOT NULL DEFAULT 0`
 
+var usageColumns = []string{
+	`ALTER TABLE cells ADD COLUMN servers INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE cells ADD COLUMN deploys INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE cells ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN panel_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN server_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN deploy_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN card_at INTEGER NOT NULL DEFAULT 0`,
+}
+
 var (
 	errTaken   = errors.New("taken")
 	errHasCell = errors.New("has a cell")
@@ -54,7 +64,7 @@ func openStore(path string) (*frontDB, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	for _, c := range []string{serverColumn, retiredServer, retiredAccount} {
+	for _, c := range append([]string{serverColumn, retiredServer, retiredAccount}, usageColumns...) {
 		if _, err := db.Exec(c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
 		}
@@ -198,8 +208,84 @@ func (s *frontDB) drop(name string) error {
 }
 
 func (s *frontDB) made(name string) error {
-	_, err := s.db.Exec(`UPDATE cells SET made = 1 WHERE name = ?`, name)
+	if _, err := s.db.Exec(`UPDATE cells SET made = 1 WHERE name = ?`, name); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE accounts SET panel_at = ? WHERE panel_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ?)`, time.Now().UnixMilli(), name)
 	return err
+}
+
+func (s *frontDB) report(name string, servers, deploys *int, now time.Time) error {
+	if _, err := s.db.Exec(`UPDATE cells SET seen_at = ?, servers = COALESCE(?, servers), deploys = COALESCE(?, deploys) WHERE name = ?`,
+		now.UnixMilli(), servers, deploys, name); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`UPDATE accounts SET server_at = ? WHERE server_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ? AND servers > 0)`, now.UnixMilli(), name); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE accounts SET deploy_at = ? WHERE deploy_at = 0 AND id = (SELECT account_id FROM cells WHERE name = ? AND deploys > 0)`, now.UnixMilli(), name)
+	return err
+}
+
+func (s *frontDB) usage(account int64) (servers int, seenAt int64) {
+	servers = -1
+	s.db.QueryRow(`SELECT servers, seen_at FROM cells WHERE account_id = ?`, account).Scan(&servers, &seenAt)
+	return servers, seenAt
+}
+
+type funnelWeek struct {
+	Week    string `json:"week"`
+	Signups int    `json:"signups"`
+	Panels  int    `json:"panels"`
+	Servers int    `json:"servers"`
+	Deploys int    `json:"deploys"`
+	Cards   int    `json:"cards"`
+	Paying  int    `json:"paying"`
+}
+
+func (s *frontDB) funnel(now time.Time) ([]funnelWeek, error) {
+	rows, err := s.db.Query(`SELECT id, created_at, panel_at, server_at, deploy_at, card_at FROM accounts ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	type acct struct {
+		id, created, panel, server, deploy, card int64
+	}
+	var all []acct
+	for rows.Next() {
+		var a acct
+		if err := rows.Scan(&a.id, &a.created, &a.panel, &a.server, &a.deploy, &a.card); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []funnelWeek{}
+	for _, a := range all {
+		day := time.UnixMilli(a.created).UTC().Truncate(24 * time.Hour)
+		week := day.AddDate(0, 0, -(int(day.Weekday())+6)%7).Format("2006-01-02")
+		if len(out) == 0 || out[len(out)-1].Week != week {
+			out = append(out, funnelWeek{Week: week})
+		}
+		w := &out[len(out)-1]
+		w.Signups++
+		for _, m := range []struct {
+			at  int64
+			sum *int
+		}{{a.panel, &w.Panels}, {a.server, &w.Servers}, {a.deploy, &w.Deploys}, {a.card, &w.Cards}} {
+			if m.at != 0 {
+				*m.sum++
+			}
+		}
+		if standingOf(s.billingOf(a.id), now).State == "active" {
+			w.Paying++
+		}
+	}
+	return out, nil
 }
 
 func (s *frontDB) retire(name, server string, account int64, d time.Duration) error {
@@ -289,6 +375,11 @@ func (s *frontDB) takeEvent(id string, e subscription) (bool, error) {
 		WHERE excluded.event_at > billing.event_at AND (billing.subscription_id IN ('', excluded.subscription_id)
 		  OR billing.status NOT IN ('active', 'renewed', 'unpaused', 'past_due', 'on_hold'))`, account, e.Status, e.Customer, e.ID, e.PaidUntilMs, e.AtMs); err != nil {
 		return false, err
+	}
+	if e.Status == "active" {
+		if _, err := tx.Exec(`UPDATE accounts SET card_at = ? WHERE card_at = 0 AND id = ?`, time.Now().UnixMilli(), account); err != nil {
+			return false, err
+		}
 	}
 	return true, tx.Commit()
 }

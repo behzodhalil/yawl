@@ -84,6 +84,16 @@ func (f *front) cellBilling(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	count := func(key string) *int {
+		n, err := strconv.Atoi(r.URL.Query().Get(key))
+		if err != nil {
+			return nil
+		}
+		return &n
+	}
+	if err := f.st.report(name, count("servers"), count("deploys"), time.Now()); err != nil {
+		slog.Error("cloud: keep a panel's usage", "cell", name, "err", err)
+	}
 	s := standing{State: "free", Deploys: true}
 	if f.billingOn() {
 		s = standingOf(f.st.billingOf(account), time.Now())

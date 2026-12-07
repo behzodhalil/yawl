@@ -257,6 +257,75 @@ func TestBillingWebhook(t *testing.T) {
 	}
 }
 
+func cellAsksWith(t *testing.T, f *frontWorld, name, token, query string) {
+	req, _ := http.NewRequest("GET", f.srv.URL+"/cells/"+name+"/billing"+query, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+}
+
+func TestCellBillingRecordsUsage(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	tok := f.cells.made[0].BillingToken
+	st := f.st(t)
+	if n, seen := st.usage(1); n != -1 || seen != 0 {
+		t.Fatalf("%d %d", n, seen)
+	}
+	before := time.Now().UnixMilli()
+	cellAsksWith(t, f, "acme", tok, "?servers=4&deploys=2")
+	n, seen := st.usage(1)
+	var serverAt, deployAt int64
+	st.db.QueryRow(`SELECT server_at, deploy_at FROM accounts WHERE id = 1`).Scan(&serverAt, &deployAt)
+	if n != 4 || seen < before || serverAt == 0 || deployAt == 0 {
+		t.Fatalf("%d %d %d %d", n, seen, serverAt, deployAt)
+	}
+	cellAsksWith(t, f, "acme", tok, "?servers=0")
+	var again int64
+	st.db.QueryRow(`SELECT server_at FROM accounts WHERE id = 1`).Scan(&again)
+	if n, _ := st.usage(1); n != 0 || again != serverAt {
+		t.Fatalf("%d %d %d", n, again, serverAt)
+	}
+}
+
+func TestCellBillingWithoutUsageKeepsCounts(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	tok := f.cells.made[0].BillingToken
+	cellAsksWith(t, f, "acme", tok, "?servers=4&deploys=2")
+	cellAsksWith(t, f, "acme", tok, "")
+	cellAsksWith(t, f, "acme", tok, "?servers=x&deploys=")
+	if n, _ := f.st(t).usage(1); n != 4 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func TestWebhookSetsCardAt(t *testing.T) {
+	f, _ := billingFront(t)
+	f.person(t, "c1").post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	now := time.Now()
+	cardAt := func() (at int64) {
+		f.st(t).db.QueryRow(`SELECT card_at FROM accounts WHERE id = 1`).Scan(&at)
+		return at
+	}
+	if cardAt() != 0 {
+		t.Fatal("set before any card")
+	}
+	signed(t, f, "evt_1", now, f.event("subscription.active", "active", 1, now, now.Add(30*24*time.Hour)))
+	first := cardAt()
+	if first == 0 {
+		t.Fatal("not set")
+	}
+	time.Sleep(2 * time.Millisecond)
+	signed(t, f, "evt_2", now, f.event("subscription.renewed", "active", 1, now.Add(time.Second), now.Add(60*24*time.Hour)))
+	if cardAt() != first {
+		t.Fatal("moved by a later event")
+	}
+}
+
 func TestBillingOff(t *testing.T) {
 	f := newFront(t, nil)
 	p := f.person(t, "c1")
