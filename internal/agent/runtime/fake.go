@@ -24,6 +24,8 @@ type Fake struct {
 	Stopped         []string
 	Graces          []time.Duration
 	Networks        []string
+	Internal        []string
+	NetsRemoved     []map[string]string
 	Pruned          []string
 	States          map[string]State
 	Tails           map[string]string
@@ -111,6 +113,20 @@ func (f *Fake) EnsureNetwork(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Networks = append(f.Networks, name)
+	return nil
+}
+
+func (f *Fake) InternalNetwork(_ context.Context, name string, _ map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Internal = append(f.Internal, name)
+	return nil
+}
+
+func (f *Fake) RemoveNetworks(_ context.Context, labels map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.NetsRemoved = append(f.NetsRemoved, labels)
 	return nil
 }
 

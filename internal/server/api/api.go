@@ -239,15 +239,12 @@ func (h *handler) deploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Commit  string `json:"commit"`
-		NoCache bool   `json:"no_cache"`
+		Commit   string `json:"commit"`
+		NoCache  bool   `json:"no_cache"`
+		Rehearse bool   `json:"rehearse"`
 	}
 	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
-	queue := h.a.Deploy
-	if in.NoCache {
-		queue = h.a.DeployNoCache
-	}
-	id, err := queue(r.Context(), svc.ID, in.Commit, actor(r))
+	id, err := h.a.DeployWith(r.Context(), svc.ID, in.Commit, actor(r), app.DeployFlags{NoCache: in.NoCache, Rehearse: in.Rehearse})
 	if errors.Is(err, app.ErrUnpaid) {
 		http.Error(w, err.Error(), http.StatusPaymentRequired)
 		return

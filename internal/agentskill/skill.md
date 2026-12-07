@@ -75,6 +75,7 @@ Service fields:
 - `port`: the port a web service listens on. A worker and a database have none.
 - `health_path`: starts with `/`. `health_timeout`, `drain_timeout`: durations like `30s`.
 - `release`, `release_timeout`: web and worker; an argument list run on the new image before it starts, like a migration (default timeout 10m). A database has none.
+- `rehearse`: false stops the release running first on a copy of each Postgres database it refers to, restored from the newest backup and cut off from the network (on by default; a failure there stops the deploy). `yawl deploy --rehearse` asks for it when a database is over 2 GB.
 - `command`: web, worker and cron; replaces the image's command, as an argument list.
 - `domains`: web only; lowercase hosts, or a host with a path like `acme.uz/api`. sslip.io hosts are Yawl's own.
 - `www`: web only; `bare` or `www`, the name the other answers a 301 to.
@@ -96,4 +97,4 @@ Apps reach a database by reference: `yawl env set web DATABASE_URL --ref db.url`
 
 ## The plan
 
-`yawl apply` prints one line a change: `create`, `update`, `unchanged`, or `warn`. It refuses a file that breaks a rule above, with the field and the reason. A service with a volume is down a few seconds while its new version starts; a volume dropped from the file stays on disk until the service is deleted. A change to domains, `www`, `noindex`, `auto_deploy`, `watch`, `tags`, `preview` or backups takes effect without a deploy; any other change needs one.
+`yawl apply` prints one line a change: `create`, `update`, `unchanged`, or `warn`. It refuses a file that breaks a rule above, with the field and the reason. A service with a volume is down a few seconds while its new version starts; a volume dropped from the file stays on disk until the service is deleted. A change to domains, `www`, `noindex`, `auto_deploy`, `watch`, `tags`, `preview`, `rehearse` or backups takes effect without a deploy; any other change needs one.

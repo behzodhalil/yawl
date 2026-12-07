@@ -59,6 +59,7 @@ type ServiceForm struct {
 	Steps             spec.Steps    `json:"steps"`
 	NoIndex           bool          `json:"noindex"`
 	NoPreview         bool          `json:"no_preview"`
+	NoRehearse        bool          `json:"no_rehearse"`
 	WWW               string        `json:"www"`
 	Watch             []string      `json:"watch"`
 	Replicas          int           `json:"replicas,omitempty"`
@@ -80,7 +81,7 @@ func formOf(s spec.Service) ServiceForm {
 		Version: s.Version, BackupAt: s.BackupAt, OutsidePort: s.OutsidePort, Allow: nonNil(s.Allow),
 		Schedule: s.Schedule, Timezone: s.Timezone, Command: nonNil(s.Command), TimeoutSec: int64(s.Timeout / time.Second),
 		Volumes: nonNilVolumes(s.Volumes), CPUCores: float64(s.CPU), Memory: memoryText(s.Memory), Image: s.Image,
-		Backup: spec.IsDatabase(s.Kind) && s.BackupOn(), PITR: s.PITR, Builder: s.Builder, Root: s.Root, Steps: s.Steps, NoIndex: s.NoIndex, NoPreview: !s.PreviewOn(), WWW: s.WWW, Watch: nonNil(s.Watch), Replicas: s.Replicas, Tags: s.Tags, Keep: s.Keep}
+		Backup: spec.IsDatabase(s.Kind) && s.BackupOn(), PITR: s.PITR, Builder: s.Builder, Root: s.Root, Steps: s.Steps, NoIndex: s.NoIndex, NoPreview: !s.PreviewOn(), NoRehearse: !s.RehearseOn(), WWW: s.WWW, Watch: nonNil(s.Watch), Replicas: s.Replicas, Tags: s.Tags, Keep: s.Keep}
 }
 
 func memoryText(s spec.Size) string {
@@ -106,13 +107,16 @@ func (f ServiceForm) spec() (spec.Service, error) {
 	if f.Backup && spec.BackupChosen(spec.Kind(f.Kind)) {
 		backup = &f.Backup
 	}
-	var preview *bool
+	var preview, rehearse *bool
 	if f.NoPreview {
 		preview = new(bool)
 	}
+	if f.NoRehearse {
+		rehearse = new(bool)
+	}
 	return spec.Service{Backup: backup, PITR: f.PITR, Builder: f.Builder, Root: f.Root, Steps: f.Steps, NoIndex: f.NoIndex, Preview: preview, WWW: f.WWW, Watch: f.Watch, Replicas: f.Replicas, Tags: f.Tags, Keep: f.Keep, Name: f.Name, Kind: spec.Kind(f.Kind), Repo: f.Repo, Branch: f.Branch, Port: f.Port, HealthPath: f.HealthPath,
 		HealthTimeout: time.Duration(f.HealthTimeoutSec) * time.Second, DrainTimeout: time.Duration(f.DrainTimeoutSec) * time.Second,
-		AutoDeploy: f.AutoDeploy, Release: f.Release, ReleaseTimeout: time.Duration(f.ReleaseTimeoutSec) * time.Second,
+		AutoDeploy: f.AutoDeploy, Release: f.Release, ReleaseTimeout: time.Duration(f.ReleaseTimeoutSec) * time.Second, Rehearse: rehearse,
 		Domains: f.Domains, Version: f.Version, BackupAt: f.BackupAt, OutsidePort: f.OutsidePort, Allow: f.Allow,
 		Schedule: f.Schedule, Timezone: f.Timezone, Command: f.Command, Timeout: time.Duration(f.TimeoutSec) * time.Second,
 		Volumes: f.Volumes, CPU: spec.Cores(f.CPUCores), Memory: mem, Image: f.Image}, err

@@ -204,6 +204,20 @@ describe("ServiceFrame deploy", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Deploy without cache" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ commit: "", no_cache: true }));
   });
+  it("deploys with a rehearsal from its menu when there is a release command", async () => {
+    const calls = fakeApi({ [`GET ${S}`]: apiView, "GET /api/checks": { off: true }, [`GET ${S}/deploys`]: [], [`POST ${S}/deploys`]: { deploy_id: "dep_r" } });
+    render(<ServiceFrame p={p} tab="settings">{null}</ServiceFrame>);
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Deploy with rehearsal" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ commit: "", rehearse: true }));
+  });
+  it("offers no rehearsal without a release command", async () => {
+    fakeApi({ [`GET ${S}`]: { ...apiView, form: { ...apiView.form, release: [] } }, "GET /api/checks": { off: true }, [`GET ${S}/deploys`]: [] });
+    render(<ServiceFrame p={p} tab="settings">{null}</ServiceFrame>);
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy options" }));
+    expect(screen.getByRole("menuitem", { name: "Deploy without cache" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Deploy with rehearsal" })).toBeNull();
+  });
   it("says the live version under the name", async () => {
     fakeApi({ [`GET ${S}`]: apiView, "GET /api/checks": { off: true },
       [`GET ${S}/deploys`]: [{ id: "d1", state: "live", live: true, can_roll_back: false, rollback: false, commit: "c03d9e5aa", subject: "Fix invoice rounding", by: "dilnoza", created_at: Date.now() - 3_600_000 }] });

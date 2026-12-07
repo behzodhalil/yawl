@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { Shell } from "../../Shell";
 import { recordRecent } from "../../palette";
-import { startDeploy } from "../../serviceActions";
+import { startDeploy, type DeployOptions } from "../../serviceActions";
 import { actorName, commitSubject, outsideLine, serviceWord, shortSha, stateKind } from "../../format";
 import { navigate } from "../../router";
 import type { Checks, DeployRow, Off, ProjectView, ServiceView } from "../../types";
@@ -97,7 +97,7 @@ export function ServiceFrame({ p, tab, children }: { p: P; tab: string; children
               <span className="text-kumo-subtle">
                 {isDb(kind) ? `${DB_NAMES[kind]} ${DB_SHOWN[kind] ?? view.data.form.version}` : kind === "web" ? "Web service" : kind === "cron" ? "Cron job" : "Background worker"} on {view.data.server}
               </span>
-              <Actions path={path} base={base} project={p.project} env={p.env} name={p.service} kind={kind} stopped={!!view.data.stopped} canRollBack={!!deploys.data?.some((d) => d.can_roll_back)} rollTo={deploys.data?.find((d) => d.rollback_target)} reload={view.reload} />
+              <Actions path={path} base={base} project={p.project} env={p.env} name={p.service} kind={kind} releases={(view.data.form.release ?? []).length > 0} stopped={!!view.data.stopped} canRollBack={!!deploys.data?.some((d) => d.can_roll_back)} rollTo={deploys.data?.find((d) => d.rollback_target)} reload={view.reload} />
             </div>
             {(live || outside || view.data.url) && (
               <p className="text-sm text-kumo-subtle">
@@ -142,7 +142,7 @@ function Waiting({ path, base, settingsAt, deploys, withVars }: { path: string; 
   );
 }
 
-function Actions({ path, base, project, env, name, kind, stopped, canRollBack, rollTo, reload }: { path: string; base: string; project: string; env: string; name: string; kind: string; stopped: boolean; canRollBack: boolean; rollTo?: DeployRow; reload: () => void }) {
+function Actions({ path, base, project, env, name, kind, releases, stopped, canRollBack, rollTo, reload }: { path: string; base: string; project: string; env: string; name: string; kind: string; releases: boolean; stopped: boolean; canRollBack: boolean; rollTo?: DeployRow; reload: () => void }) {
   const [asking, setAsking] = useState<string[] | null>(null);
   const [rolling, setRolling] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -153,10 +153,10 @@ function Actions({ path, base, project, env, name, kind, stopped, canRollBack, r
     setErr("");
     try { await api("POST", `${path}/${what}`); reload(); } catch (e) { setErr(errText(e)); }
   });
-  const deploy = (noCache: boolean) => once(async () => {
+  const deploy = (options: DeployOptions = {}) => once(async () => {
     setErr("");
     try {
-      navigate(`${base}/deploys/${await startDeploy(path, noCache)}`);
+      navigate(`${base}/deploys/${await startDeploy(path, options)}`);
     } catch (e) {
       setErr(errText(e));
     }
@@ -172,9 +172,10 @@ function Actions({ path, base, project, env, name, kind, stopped, canRollBack, r
     <div className="ml-auto flex flex-col items-end gap-1.5">
       <ButtonGroup>
         {stopped ? <Button variant="primary" disabled={busy} onClick={() => act("start")}>Start</Button>
-          : builds && <Button variant="primary" disabled={busy} onClick={() => deploy(false)}>Deploy</Button>}
+          : builds && <Button variant="primary" disabled={busy} onClick={() => deploy()}>Deploy</Button>}
         <Menu label={builds && !stopped ? "Deploy options" : "More actions"} trigger={<Icon name={builds && !stopped ? "down" : "more"} />} variant={builds && !stopped ? "primary" : "secondary"}>
-          {builds && !stopped && <><MenuItem icon="build" description="Builds every layer again from scratch." onClick={() => deploy(true)}>Deploy without cache</MenuItem><DropdownMenu.Separator /></>}
+          {builds && !stopped && <><MenuItem icon="build" description="Builds every layer again from scratch." onClick={() => deploy({ no_cache: true })}>Deploy without cache</MenuItem>
+            {releases && <MenuItem icon="db" description="Runs the release on a copy of the database first, whatever its size." onClick={() => deploy({ rehearse: true })}>Deploy with rehearsal</MenuItem>}<DropdownMenu.Separator /></>}
           {!stopped && <MenuItem icon="restart" description="The running version starts again; nothing is built." onClick={() => act("restart")}>Restart</MenuItem>}
           {(!builds || canRollBack) && <MenuItem icon="history" description="Goes back to the previous version." onClick={() => setRolling(true)}>Roll back…</MenuItem>}
           <MenuItem icon="copy" description="To another environment or project." onClick={() => setCopying(true)}>Copy or move…</MenuItem>

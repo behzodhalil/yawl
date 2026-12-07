@@ -81,6 +81,12 @@ func TestDeployNoCacheFlag(t *testing.T) {
 	if body != `{"commit":"","no_cache":true}` {
 		t.Fatalf("%s", body)
 	}
+	if err := Run(context.Background(), "deploy", []string{"api", "--rehearse"}); err != nil {
+		t.Fatal(err)
+	}
+	if body != `{"commit":"","no_cache":false,"rehearse":true}` {
+		t.Fatalf("%s", body)
+	}
 }
 
 func TestDeployByTag(t *testing.T) {

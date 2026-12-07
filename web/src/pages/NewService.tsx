@@ -142,6 +142,10 @@ function RuntimeFields({ form, up }: { form: ServiceForm; up: Up }) {
       <Field label="Release command" hint="Runs on the new version before it starts, after a database snapshot. One argument per line.">
         {(id) => <Textarea id={id} className="font-mono" rows={3} value={form.release.join("\n")} onChange={(e) => up({ release: e.target.value.split("\n") })} />}
       </Field>
+      {releaseLines(form.release.join("\n")).length > 0 && (
+        <Switch label="Rehearse on a copy of the database first" labelTooltip="Before each deploy, the release runs on a copy of each Postgres database it refers to, restored from the newest backup and cut off from everything else. A failure there stops the deploy."
+          checked={!form.no_rehearse} onCheckedChange={(on) => up({ no_rehearse: !on })} />
+      )}
       <VolumesField volumes={form.volumes ?? []} set={(volumes) => up({ volumes })} />
     </>
   );

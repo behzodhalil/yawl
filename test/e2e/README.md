@@ -15,6 +15,7 @@ Ports 80 and 443 on the Docker host must be free.
 | `TestE2ECrashMasksSecret` | §10: a secret the app prints shows as •••• in the cause and on Telegram |
 | `TestE2EBackupRestore` | acceptance 4: last night's backup restored into a new database, the app switched to it |
 | `TestE2EReleaseAndRollback` | §9: release after snapshot; a failing release keeps the old version (0 failed requests); rollback names the snapshot |
+| `TestE2ERehearsal` | record 67: the release runs first on a copy restored from the newest backup; a release failing there stops the deploy before snapshot and release, and leaves nothing behind |
 | `TestE2EAutoRollback` | §9 "After live": a version failing 3 probes in its first 5 minutes is rolled back by itself, with a message |
 | `TestE2ELogsSearchMasked` | §14: `yawl logs -q` searches on the agent and masks secret values |
 | `TestE2EDomainWrongDNS` | §12: a domain pointing elsewhere is shown with the record to set and is not routed |

@@ -89,11 +89,11 @@ WHERE d.created_at > ? AND d.commit_sha != '' AND s.repo != '' ORDER BY d.create
 -- name: SetStatusSent :exec
 UPDATE deploys SET status_sent = ? WHERE id = ?;
 -- name: CancelDeploy :execrows
-UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling');
+UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing');
 -- name: CancelQueued :execrows
 UPDATE deploys SET state = 'superseded', cause = 'Canceled.', finished_at = ?, updated_at = ? WHERE id = ? AND state = 'queued';
 -- name: RequestCancel :execrows
-UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling');
+UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state IN ('queued', 'building', 'pulling', 'rehearsing');
 -- name: QueuedNoCache :one
 SELECT COUNT(*) FROM deploys WHERE service_id = ? AND state = 'queued' AND no_cache = 1 AND move_id = '' AND import_id = '' AND restore_from = '';
 -- name: SetDeployNoCache :exec

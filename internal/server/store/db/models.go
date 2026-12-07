@@ -107,6 +107,7 @@ type Deploy struct {
 	NoCache         int64
 	ImportID        string
 	RestoreStorage  string
+	Rehearse        int64
 }
 
 type DeployStep struct {
@@ -473,6 +474,7 @@ type Service struct {
 	SettingsAt       int64
 	StepsJson        string
 	Drill            int64
+	Rehearse         int64
 }
 
 type Session struct {

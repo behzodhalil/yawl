@@ -33,7 +33,7 @@ const same = (a: ServiceForm, b: ServiceForm) => JSON.stringify(cleanForm(a), bl
 const PARTS: Record<string, (keyof ServiceForm)[]> = {
   source: ["version", "builder", "root"],
   git: ["branch", "auto_deploy", "watch", "no_preview"],
-  runtime: ["port", "health_path", "release", "volumes", "backup", "backup_at", "schedule", "timezone", "command", "timeout"],
+  runtime: ["port", "health_path", "release", "no_rehearse", "volumes", "backup", "backup_at", "schedule", "timezone", "command", "timeout"],
   resources: ["cpu", "memory", "replicas"],
   domains: ["domains", "www", "noindex"],
 };
