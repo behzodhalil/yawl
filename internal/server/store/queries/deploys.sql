@@ -98,5 +98,5 @@ UPDATE deploys SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state I
 SELECT COUNT(*) FROM deploys WHERE service_id = ? AND state = 'queued' AND no_cache = 1 AND move_id = '' AND import_id = '' AND restore_from = '';
 -- name: SetDeployNoCache :exec
 UPDATE deploys SET no_cache = 1 WHERE id = ?;
--- name: CountDeploysEverLive :one
-SELECT COUNT(*) FROM deploys WHERE state IN ('live', 'superseded');
+-- name: CountServicesLive :one
+SELECT COUNT(*) FROM services s JOIN deploys d ON d.id = s.current_deploy_id WHERE d.state = 'live' AND s.deleted_at IS NULL;

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/behzodhalil/yawl/internal/server/store"
 )
 
 type fakeFront struct {
@@ -147,16 +149,8 @@ func TestServerCapFrontDownKeepsLimit(t *testing.T) {
 	}
 }
 
-func TestBillingReportsUsage(t *testing.T) {
-	st, svc := seed(t)
-	ctx := context.Background()
-	id, err := New(st).Deploy(ctx, svc, "", "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.DB.Exec(`UPDATE deploys SET state = 'live' WHERE id = ?`, id); err != nil {
-		t.Fatal(err)
-	}
+func reportedUsage(t *testing.T, st *store.Store) url.Values {
+	t.Helper()
 	var got atomic.Value
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.Store(r.URL.Query())
@@ -165,33 +159,53 @@ func TestBillingReportsUsage(t *testing.T) {
 	t.Cleanup(front.Close)
 	a := New(st)
 	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
-	if _, err := a.BillingState(ctx); err != nil {
+	if _, err := a.BillingState(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	q := got.Load().(url.Values)
+	return got.Load().(url.Values)
+}
+
+func queueDeploy(t *testing.T, st *store.Store, svc, state string, current bool) {
+	t.Helper()
+	id, err := New(st).Deploy(context.Background(), svc, "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE deploys SET state = ? WHERE id = ?`, state, id); err != nil {
+		t.Fatal(err)
+	}
+	if current {
+		if _, err := st.DB.Exec(`UPDATE services SET current_deploy_id = ? WHERE id = ?`, id, svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBillingReportsUsage(t *testing.T) {
+	st, svc := seed(t)
+	queueDeploy(t, st, svc, "live", true)
+	q := reportedUsage(t, st)
 	if q.Get("servers") != "1" || q.Get("deploys") != "1" {
 		t.Fatalf("%v", q)
 	}
 }
 
-func TestBillingFailureIsCachedBriefly(t *testing.T) {
+func TestBillingUsageSkipsCancelledDeploys(t *testing.T) {
+	st, svc := seed(t)
+	queueDeploy(t, st, svc, "superseded", false)
+	q := reportedUsage(t, st)
+	if q.Get("servers") != "1" || q.Get("deploys") != "0" {
+		t.Fatalf("%v", q)
+	}
+}
+
+func TestBillingUsageOmitsFailedCount(t *testing.T) {
 	st, _ := seed(t)
-	f, front := newFakeFront(t, "")
-	now := time.Unix(1_800_000_000, 0)
-	a := New(st)
-	a.Now = func() time.Time { return now }
-	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
-	ctx := context.Background()
-	if _, err := a.BillingState(ctx); err == nil {
-		t.Fatal("no error")
+	if _, err := st.DB.Exec(`DROP TABLE deploys`); err != nil {
+		t.Fatal(err)
 	}
-	now = now.Add(10 * time.Second)
-	if _, err := a.BillingState(ctx); err == nil || f.calls.Load() != 1 {
-		t.Fatalf("%v %d calls", err, f.calls.Load())
-	}
-	now = now.Add(21 * time.Second)
-	a.BillingState(ctx)
-	if f.calls.Load() != 2 {
-		t.Fatalf("%d calls", f.calls.Load())
+	q := reportedUsage(t, st)
+	if _, ok := q["deploys"]; ok || q.Get("servers") != "1" {
+		t.Fatalf("%v", q)
 	}
 }

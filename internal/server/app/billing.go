@@ -71,10 +71,14 @@ func (a *App) usageURL(ctx context.Context) string {
 		return a.Billing.URL
 	}
 	q := u.Query()
-	if n, err := a.St.Q.CountServers(ctx); err == nil {
+	if n, err := a.St.Q.CountServers(ctx); err != nil {
+		slog.Warn("billing: a usage count failed", "count", "servers", "err", err)
+	} else {
 		q.Set("servers", strconv.FormatInt(n, 10))
 	}
-	if n, err := a.St.Q.CountDeploysEverLive(ctx); err == nil {
+	if n, err := a.St.Q.CountServicesLive(ctx); err != nil {
+		slog.Warn("billing: a usage count failed", "count", "deploys", "err", err)
+	} else {
 		q.Set("deploys", strconv.FormatInt(n, 10))
 	}
 	u.RawQuery = q.Encode()

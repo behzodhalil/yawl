@@ -101,12 +101,12 @@ func (q *Queries) CancelQueued(ctx context.Context, arg CancelQueuedParams) (int
 	return result.RowsAffected()
 }
 
-const countDeploysEverLive = `-- name: CountDeploysEverLive :one
-SELECT COUNT(*) FROM deploys WHERE state IN ('live', 'superseded')
+const countServicesLive = `-- name: CountServicesLive :one
+SELECT COUNT(*) FROM services s JOIN deploys d ON d.id = s.current_deploy_id WHERE d.state = 'live' AND s.deleted_at IS NULL
 `
 
-func (q *Queries) CountDeploysEverLive(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countDeploysEverLive)
+func (q *Queries) CountServicesLive(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countServicesLive)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
