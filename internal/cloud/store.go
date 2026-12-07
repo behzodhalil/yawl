@@ -37,6 +37,11 @@ var usageColumns = []string{
 	`ALTER TABLE accounts ADD COLUMN card_at INTEGER NOT NULL DEFAULT 0`,
 }
 
+var addonColumns = []string{
+	`ALTER TABLE billing ADD COLUMN addons INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE billing ADD COLUMN addons_at INTEGER NOT NULL DEFAULT 0`,
+}
+
 var (
 	errTaken   = errors.New("taken")
 	errHasCell = errors.New("has a cell")
@@ -64,7 +69,7 @@ func openStore(path string) (*frontDB, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	for _, c := range append([]string{serverColumn, retiredServer, retiredAccount}, usageColumns...) {
+	for _, c := range append(append([]string{serverColumn, retiredServer, retiredAccount}, usageColumns...), addonColumns...) {
 		if _, err := db.Exec(c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
 		}
@@ -351,6 +356,7 @@ type subscription struct {
 	Account              int64
 	ID, Customer, Status string
 	PaidUntilMs, AtMs    int64
+	Addons               int
 }
 
 func (s *frontDB) takeEvent(id string, e subscription) (bool, error) {
@@ -369,11 +375,11 @@ func (s *frontDB) takeEvent(id string, e subscription) (bool, error) {
 		tx.QueryRow(`SELECT id FROM accounts WHERE id = ?`, e.Account).Scan(&account) != nil {
 		return false, tx.Commit()
 	}
-	if _, err := tx.Exec(`INSERT INTO billing (account_id, trial_ends, status, customer_id, subscription_id, paid_until, event_at) VALUES (?, 0, ?, ?, ?, ?, ?)
+	if _, err := tx.Exec(`INSERT INTO billing (account_id, trial_ends, status, customer_id, subscription_id, paid_until, event_at, addons) VALUES (?, 0, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (account_id) DO UPDATE SET status = excluded.status, customer_id = COALESCE(NULLIF(excluded.customer_id, ''), billing.customer_id),
-		subscription_id = excluded.subscription_id, paid_until = excluded.paid_until, event_at = excluded.event_at
+		subscription_id = excluded.subscription_id, paid_until = excluded.paid_until, event_at = excluded.event_at, addons = excluded.addons
 		WHERE excluded.event_at > billing.event_at AND (billing.subscription_id IN ('', excluded.subscription_id)
-		  OR billing.status NOT IN ('active', 'renewed', 'unpaused', 'past_due', 'on_hold'))`, account, e.Status, e.Customer, e.ID, e.PaidUntilMs, e.AtMs); err != nil {
+		  OR billing.status NOT IN ('active', 'renewed', 'unpaused', 'past_due', 'on_hold'))`, account, e.Status, e.Customer, e.ID, e.PaidUntilMs, e.AtMs, e.Addons); err != nil {
 		return false, err
 	}
 	if e.Status == "active" {

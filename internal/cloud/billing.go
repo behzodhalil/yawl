@@ -21,6 +21,11 @@ import (
 
 const trialDays = 14
 
+const (
+	includedServers = 3
+	addonRetryAfter = time.Hour
+)
+
 const unpaidSays = "New deploys are paused until this panel's subscription is paid; running apps keep running."
 
 func (f *front) billingOn() bool { return f.cfg.DodoKey != "" }
@@ -46,11 +51,20 @@ func (f *front) accountSig(id int64) string {
 }
 
 type standing struct {
-	State     string `json:"state"`
-	TrialEnds int64  `json:"trial_ends,omitempty"`
-	Deploys   bool   `json:"deploys"`
-	CardURL   string `json:"card_url,omitempty"`
+	State       string `json:"state"`
+	TrialEnds   int64  `json:"trial_ends,omitempty"`
+	Deploys     bool   `json:"deploys"`
+	CardURL     string `json:"card_url,omitempty"`
+	Included    int    `json:"included_servers,omitempty"`
+	ExtraServer string `json:"extra_server,omitempty"`
 }
+
+type addon struct {
+	AddonID  string `json:"addon_id"`
+	Quantity int    `json:"quantity"`
+}
+
+func wantAddons(servers int) int { return max(0, servers-includedServers) }
 
 func standingOf(b billingRow, now time.Time) standing {
 	ms := now.UnixMilli()
@@ -87,7 +101,7 @@ func (f *front) cellBilling(w http.ResponseWriter, r *http.Request) {
 	}
 	count := func(key string) *int {
 		n, err := strconv.Atoi(r.URL.Query().Get(key))
-		if err != nil {
+		if err != nil || n < 0 {
 			return nil
 		}
 		return &n
@@ -99,6 +113,7 @@ func (f *front) cellBilling(w http.ResponseWriter, r *http.Request) {
 	if f.billingOn() {
 		s = standingOf(f.st.billingOf(account), time.Now())
 		s.CardURL = f.cfg.PublicURL + "/billing"
+		s.Included, s.ExtraServer = includedServers, f.cfg.ExtraServerPrice
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s)
@@ -146,7 +161,11 @@ func (f *front) card(w http.ResponseWriter, r *http.Request, id int64) {
 		to = out.Link
 	} else {
 		login, email := f.st.person(id)
-		in := map[string]any{"product_cart": []map[string]any{{"product_id": f.cfg.DodoProduct, "quantity": 1}}, "return_url": back,
+		item := map[string]any{"product_id": f.cfg.DodoProduct, "quantity": 1}
+		if servers, _ := f.st.usage(id); wantAddons(servers) > 0 {
+			item["addons"] = []addon{{f.cfg.DodoAddon, wantAddons(servers)}}
+		}
+		in := map[string]any{"product_cart": []map[string]any{item}, "return_url": back,
 			"metadata": map[string]string{"account": strconv.FormatInt(id, 10), "sig": f.accountSig(id)}}
 		if email != "" { // without one Dodo asks on its page
 			in["customer"] = map[string]string{"email": email, "name": login}
@@ -191,6 +210,9 @@ func (f *front) dodo(ctx context.Context, path string, in, out any) error {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("Dodo answered %d: %s", res.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if out == nil {
+		return nil
 	}
 	return json.Unmarshal(b, out)
 }
@@ -250,6 +272,7 @@ func (f *front) webhook(w http.ResponseWriter, r *http.Request) {
 				CustomerID string `json:"customer_id"`
 			}
 			Metadata map[string]string
+			Addons   []addon
 		}
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
@@ -277,6 +300,11 @@ func (f *front) webhook(w http.ResponseWriter, r *http.Request) {
 	if !ev.Data.NextBillingDate.IsZero() {
 		sub.PaidUntilMs = ev.Data.NextBillingDate.UnixMilli()
 	}
+	for _, a := range ev.Data.Addons {
+		if a.AddonID == f.cfg.DodoAddon {
+			sub.Addons += a.Quantity
+		}
+	}
 	fits, err := f.st.takeEvent(r.Header.Get("webhook-id"), sub)
 	if err != nil { // not kept: Dodo sends it again
 		slog.Error("cloud: a Dodo event", "err", err)
@@ -286,4 +314,66 @@ func (f *front) webhook(w http.ResponseWriter, r *http.Request) {
 	if !fits {
 		slog.Warn("cloud: a Dodo event for no account", "subscription", sub.ID, "account", account)
 	}
+}
+
+func (f *front) syncAddons(ctx context.Context, now time.Time) error {
+	if !f.billingOn() {
+		return nil
+	}
+	rows, err := f.st.db.Query(`SELECT b.account_id, b.trial_ends, b.status, b.subscription_id, b.paid_until, b.addons, b.addons_at, c.servers
+		FROM billing b JOIN cells c ON c.account_id = b.account_id WHERE b.subscription_id != '' AND c.servers >= 0`)
+	if err != nil {
+		return err
+	}
+	type paidCell struct {
+		account         int64
+		b               billingRow
+		addons, servers int
+		addonsAtMs      int64
+	}
+	var all []paidCell
+	for rows.Next() {
+		var p paidCell
+		if err := rows.Scan(&p.account, &p.b.TrialEndsMs, &p.b.Status, &p.b.Subs, &p.b.PaidUntilMs, &p.addons, &p.addonsAtMs, &p.servers); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range all {
+		want := wantAddons(p.servers)
+		if standingOf(p.b, now).State != "active" || want == p.addons || now.Sub(time.UnixMilli(p.addonsAtMs)) < addonRetryAfter {
+			continue
+		}
+		if err := f.changeAddons(ctx, p.account, p.b.Subs, want, now); err != nil {
+			errs = append(errs, fmt.Errorf("account %d: %w", p.account, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *front) changeAddons(ctx context.Context, account int64, subscription string, want int, now time.Time) error {
+	if _, err := f.st.db.Exec(`UPDATE billing SET addons_at = ? WHERE account_id = ?`, now.UnixMilli(), account); err != nil {
+		return err
+	}
+	addons := []addon{}
+	if want > 0 {
+		addons = append(addons, addon{f.cfg.DodoAddon, want})
+	}
+	in := struct {
+		ProductID            string  `json:"product_id"`
+		Quantity             int     `json:"quantity"`
+		ProrationBillingMode string  `json:"proration_billing_mode"`
+		Addons               []addon `json:"addons"`
+	}{f.cfg.DodoProduct, 1, "prorated_immediately", addons}
+	if err := f.dodo(ctx, "/subscriptions/"+url.PathEscape(subscription)+"/change-plan", in, nil); err != nil {
+		return err
+	}
+	_, err := f.st.db.Exec(`UPDATE billing SET addons = ? WHERE account_id = ?`, want, account)
+	return err
 }

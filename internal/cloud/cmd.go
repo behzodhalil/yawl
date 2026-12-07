@@ -142,9 +142,9 @@ func dodoFrom(cfg *Config, getenv func(string) string, or func(v, env, def strin
 	if cfg.DodoKey = getenv("YAWL_CLOUD_DODO_API_KEY"); cfg.DodoKey == "" {
 		return nil
 	}
-	cfg.DodoSecret, cfg.DodoProduct = getenv("YAWL_CLOUD_DODO_WEBHOOK_SECRET"), getenv("YAWL_CLOUD_DODO_PRODUCT")
+	cfg.DodoSecret, cfg.DodoProduct, cfg.DodoAddon = getenv("YAWL_CLOUD_DODO_WEBHOOK_SECRET"), getenv("YAWL_CLOUD_DODO_PRODUCT"), getenv("YAWL_CLOUD_DODO_ADDON")
 	var missing []string
-	for k, v := range map[string]string{"YAWL_CLOUD_DODO_WEBHOOK_SECRET": cfg.DodoSecret, "YAWL_CLOUD_DODO_PRODUCT": cfg.DodoProduct} {
+	for k, v := range map[string]string{"YAWL_CLOUD_DODO_WEBHOOK_SECRET": cfg.DodoSecret, "YAWL_CLOUD_DODO_PRODUCT": cfg.DodoProduct, "YAWL_CLOUD_DODO_ADDON": cfg.DodoAddon} {
 		if v == "" {
 			missing = append(missing, k)
 		}
@@ -159,5 +159,6 @@ func dodoFrom(cfg *Config, getenv func(string) string, or func(v, env, def strin
 	}
 	cfg.DodoAPI = or("", "YAWL_CLOUD_DODO_API", "https://"+mode+".dodopayments.com")
 	cfg.Price = or("", "YAWL_CLOUD_PRICE", "$3.99 a month")
+	cfg.ExtraServerPrice = or("", "YAWL_CLOUD_EXTRA_SERVER_PRICE", "$2 a month")
 	return nil
 }

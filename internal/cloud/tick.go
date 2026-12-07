@@ -13,14 +13,24 @@ const (
 )
 
 func (f *front) tick(ctx context.Context, now time.Time) {
-	f.logSilentCells(now)
+	jobs := []struct {
+		name string
+		run  func() error
+	}{
+		{"logSilentCells", func() error { return f.logSilentCells(now) }},
+		{"syncAddons", func() error { return f.syncAddons(ctx, now) }},
+	}
+	for _, j := range jobs {
+		if err := j.run(); err != nil {
+			slog.Error("cloud: a tick job failed", "job", j.name, "err", err)
+		}
+	}
 }
 
-func (f *front) logSilentCells(now time.Time) {
+func (f *front) logSilentCells(now time.Time) error {
 	rows, err := f.st.db.Query(`SELECT name FROM cells WHERE made = 1 AND COALESCE(NULLIF(seen_at, 0), created_at) < ? ORDER BY name`, now.Add(-silentAfter).UnixMilli())
 	if err != nil {
-		slog.Error("cloud: look for silent cells", "err", err)
-		return
+		return err
 	}
 	defer rows.Close()
 	var names []string
@@ -33,6 +43,7 @@ func (f *front) logSilentCells(now time.Time) {
 	if len(names) > 0 {
 		slog.Error("cloud: cells have not asked for billing in an hour", "cells", strings.Join(names, ","))
 	}
+	return rows.Err()
 }
 
 func runTick(ctx context.Context, tick func(context.Context, time.Time)) {

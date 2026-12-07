@@ -44,7 +44,8 @@ type Config struct {
 	HTTP                                                   *http.Client
 	Poll, Wait                                             time.Duration
 	CellScheme                                             string
-	DodoAPI, DodoKey, DodoSecret, DodoProduct, Price       string
+	DodoAPI, DodoKey, DodoSecret, DodoProduct, DodoAddon   string
+	Price, ExtraServerPrice                                string
 	Servers                                                []CellServer
 	DNS                                                    DNS
 }
