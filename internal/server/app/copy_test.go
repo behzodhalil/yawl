@@ -108,7 +108,7 @@ func TestCopyServiceLimit(t *testing.T) {
 	st.DB.Exec(`INSERT INTO environments (id, project_id, name, server_id, created_at, updated_at) VALUES ('env_qa', 'prj_1', 'qa', 'srv_1', 1, 1)`)
 	n, _ := st.Q.CountLiveServices(ctx)
 	a.Limits = Limits{Services: int(n)}
-	if _, err := a.CopyService(ctx, "svc_api", "acme", "qa", nil, "", false, "owner"); err == nil || !strings.Contains(err.Error(), "services in the beta") {
+	if _, err := a.CopyService(ctx, "svc_api", "acme", "qa", nil, "", false, "owner"); err == nil || !strings.Contains(err.Error(), "This panel allows") {
 		t.Fatalf("%v", err)
 	}
 	if _, err := a.CopyService(ctx, "svc_api", "acme", "qa", nil, "", true, "owner"); err != nil {

@@ -65,7 +65,7 @@ func newRigOn(t *testing.T, wrap func(db.DBTX) db.DBTX) *rig {
 	}
 	gw := gateway.New(q, ca, nil)
 	mux := http.NewServeMux()
-	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, 0, gw.Drop))
+	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, func(context.Context) int { return 0 }, gw.Drop))
 	mux.Handle("/agent", gw.Handler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

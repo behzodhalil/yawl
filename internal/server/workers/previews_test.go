@@ -573,7 +573,7 @@ func TestPreviewOverLimit(t *testing.T) {
 	st.DB.QueryRow(`SELECT state, cause FROM previews WHERE id = 'pre_12'`).Scan(&state, &cause)
 	var envs int
 	st.DB.QueryRow(`SELECT COUNT(*) FROM environments WHERE name = 'pr-12'`).Scan(&envs)
-	if envs != 0 || !strings.Contains(cause, "services in the beta") {
+	if envs != 0 || !strings.Contains(cause, "This panel allows") {
 		t.Fatalf("%s %q envs %d", state, cause, envs)
 	}
 }

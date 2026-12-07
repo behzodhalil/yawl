@@ -24,13 +24,13 @@ func TestLimits(t *testing.T) {
 		t.Fatalf("at the limit: %v", err)
 	}
 	three, _ := spec.Parse([]byte("project: acme\nenvironment: production\nserver: hel1\nservices:\n  - {name: api, kind: web, repo: https://x/y, port: 8080}\n  - {name: web, kind: web, repo: https://x/y, port: 8080}\n  - {name: jobs, kind: worker, repo: https://x/y}\n"))
-	if _, err := a.Apply(ctx, three, "owner", false); err == nil || err.Error() != "This panel allows 2 services in the beta." {
+	if _, err := a.Apply(ctx, three, "owner", false); err == nil || err.Error() != "This panel allows 2 services." {
 		t.Fatalf("over the limit: %v", err)
 	}
 	if _, err := a.Claim(ctx, mustClaim(t, a), "me@acme.uz", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.Invite(ctx, "developer", "me@acme.uz"); err == nil || !strings.Contains(err.Error(), "This panel allows 1 members in the beta.") {
+	if _, _, err := a.Invite(ctx, "developer", "me@acme.uz"); err == nil || !strings.Contains(err.Error(), "This panel allows 1 members.") {
 		t.Fatalf("invite over the limit: %v", err)
 	}
 }
@@ -60,5 +60,11 @@ func TestLimitsOtherPaths(t *testing.T) {
 	}
 	if err := a.RestoreFromTrash(ctx, "service", "svc_db", "owner"); !errors.As(err, new(LimitError)) {
 		t.Fatalf("restore from the trash: %v", err)
+	}
+}
+
+func TestLimitErrorWording(t *testing.T) {
+	if got := OverLimit(5, "members").Error(); got != "This panel allows 5 members." {
+		t.Fatal(got)
 	}
 }

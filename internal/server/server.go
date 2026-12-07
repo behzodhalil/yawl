@@ -296,7 +296,7 @@ func serve(ctx context.Context, o opts, st *store.Store, a *app.App) error {
 	self := &workers.SelfBackup{St: st, V: v, Data: o.data, Etc: o.etc, Now: time.Now}
 	tokens := forgeTokens{gh: github.Tokens{C: gh, Q: st.Q, V: v}, gl: gitlab.Tokens{Q: st.Q, V: v}, gt: gitea.Tokens{Q: st.Q, V: v}}
 	mux := http.NewServeMux()
-	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, a.Limits.Servers, gw.Drop))
+	mux.Handle("POST /agent/join", join.HandlerLimited(st, ca, a.ServerCap, gw.Drop))
 	mux.Handle("/agent", gw.Handler())
 	mux.Handle("GET /agent/imports/{id}", api.ImportFile(a))
 	mux.Handle("/agent/", http.NotFoundHandler())

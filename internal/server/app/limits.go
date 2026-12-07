@@ -34,7 +34,7 @@ type LimitError struct {
 }
 
 func (e LimitError) Error() string {
-	return fmt.Sprintf("This panel allows %d %s in the beta.", e.N, e.What)
+	return fmt.Sprintf("This panel allows %d %s.", e.N, e.What)
 }
 
 func OverLimit(n int, what string) error { return LimitError{n, what} }

@@ -116,3 +116,32 @@ func TestBillingAsksTheFront(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+const active = `{"state":"active","deploys":true}`
+
+func serverCap(t *testing.T, answer string) int {
+	st, _ := seed(t)
+	_, front := newFakeFront(t, answer)
+	a := New(st)
+	a.Limits = Limits{Servers: 3}
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	return a.ServerCap(context.Background())
+}
+
+func TestServerCapActiveIsUncapped(t *testing.T) {
+	if n := serverCap(t, active); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestServerCapTrialKeepsLimit(t *testing.T) {
+	if n := serverCap(t, trialing); n != 3 {
+		t.Fatal(n)
+	}
+}
+
+func TestServerCapFrontDownKeepsLimit(t *testing.T) {
+	if n := serverCap(t, ""); n != 3 {
+		t.Fatal(n)
+	}
+}

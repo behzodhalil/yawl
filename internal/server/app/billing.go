@@ -94,3 +94,12 @@ func (a *App) unpaid(ctx context.Context) error {
 	}
 	return nil
 }
+
+func (a *App) ServerCap(ctx context.Context) int {
+	if a.Billing != nil {
+		if s, err := a.BillingState(ctx); err == nil && s.State == "active" {
+			return 0
+		}
+	}
+	return a.Limits.Servers
+}
