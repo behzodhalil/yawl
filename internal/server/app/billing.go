@@ -25,6 +25,9 @@ type Billing struct {
 	mu   sync.Mutex
 	last *BillingState
 	at   time.Time
+
+	failed   error
+	failedAt time.Time
 }
 
 type BillingState struct {
@@ -45,14 +48,18 @@ func (a *App) BillingState(ctx context.Context) (BillingState, error) {
 	if b.last != nil && now.Sub(b.at) < 30*time.Second {
 		return *b.last, nil
 	}
+	if b.last == nil && b.failed != nil && now.Sub(b.failedAt) < 30*time.Second {
+		return BillingState{}, b.failed
+	}
 	s, err := b.ask(ctx, a.usageURL(ctx))
 	switch {
 	case err == nil:
-		b.last, b.at = &s, now
+		b.last, b.at, b.failed = &s, now, nil
 	case b.last != nil:
 		slog.Warn("billing: the front did not answer", "err", err)
 		return *b.last, nil
 	default:
+		b.failed, b.failedAt = err, now
 		return BillingState{}, err
 	}
 	return s, nil

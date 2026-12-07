@@ -162,15 +162,16 @@ func HandlerLimited(st *store.Store, ca *CA, limit func(context.Context) int, dr
 			return
 		}
 		ctx, now := r.Context(), time.Now()
+		serverCap := limit(ctx)
 		var resp Response
 		err = st.Tx(ctx, func(q *db.Queries) error {
 			panel := IsPanel(ctx, q, req.Token)
 			if _, err := q.GetServerByName(ctx, req.Name); errors.Is(err, sql.ErrNoRows) {
-				if max := limit(ctx); max > 0 {
+				if serverCap > 0 {
 					if n, err := q.CountServers(ctx); err != nil {
 						return err
-					} else if n >= int64(max) {
-						return ErrServerLimit{max}
+					} else if n >= int64(serverCap) {
+						return ErrServerLimit{serverCap}
 					}
 				}
 			}

@@ -173,3 +173,25 @@ func TestBillingReportsUsage(t *testing.T) {
 		t.Fatalf("%v", q)
 	}
 }
+
+func TestBillingFailureIsCachedBriefly(t *testing.T) {
+	st, _ := seed(t)
+	f, front := newFakeFront(t, "")
+	now := time.Unix(1_800_000_000, 0)
+	a := New(st)
+	a.Now = func() time.Time { return now }
+	a.Billing = &Billing{URL: front.URL, Token: "cell-tok"}
+	ctx := context.Background()
+	if _, err := a.BillingState(ctx); err == nil {
+		t.Fatal("no error")
+	}
+	now = now.Add(10 * time.Second)
+	if _, err := a.BillingState(ctx); err == nil || f.calls.Load() != 1 {
+		t.Fatalf("%v %d calls", err, f.calls.Load())
+	}
+	now = now.Add(21 * time.Second)
+	a.BillingState(ctx)
+	if f.calls.Load() != 2 {
+		t.Fatalf("%d calls", f.calls.Load())
+	}
+}

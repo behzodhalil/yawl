@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/behzodhalil/yawl/internal/server/store/db"
 )
 
 func TestJoinServerLimit(t *testing.T) {
@@ -51,5 +53,22 @@ func TestJoinAsksLimitEachTime(t *testing.T) {
 func TestServerLimitWording(t *testing.T) {
 	if got := (ErrServerLimit{3}).Error(); got != "This panel allows 3 servers. Add a card in Yawl Cloud to join more." {
 		t.Fatal(got)
+	}
+}
+
+func TestJoinLimitAskedOutsideTransaction(t *testing.T) {
+	st, ctx := testStore(t), context.Background()
+	ca, _ := LoadOrCreateCA(t.TempDir())
+	var wrote error
+	limit := func(c context.Context) int {
+		cc, cancel := context.WithTimeout(c, 2*time.Second)
+		defer cancel()
+		wrote = st.Tx(cc, func(q *db.Queries) error { _, err := q.CountServers(cc); return err })
+		return 0
+	}
+	h := HandlerLimited(st, ca, limit, func(string) {})
+	s, _ := NewToken(ctx, st.Q, time.Now())
+	if code := joinAs(t, h, s, "hel1", "1.2.3.4", wgKey(1)); code != 200 || wrote != nil {
+		t.Fatalf("%d %v", code, wrote)
 	}
 }
