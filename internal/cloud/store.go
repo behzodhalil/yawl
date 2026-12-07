@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, used_by INTEGER REFER
 CREATE TABLE IF NOT EXISTS billing (account_id INTEGER PRIMARY KEY REFERENCES accounts(id), trial_ends INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT '', customer_id TEXT NOT NULL DEFAULT '', subscription_id TEXT NOT NULL DEFAULT '',
   paid_until INTEGER NOT NULL DEFAULT 0, event_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS dodo_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL);`
+CREATE TABLE IF NOT EXISTS dodo_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mails (account_id INTEGER NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account_id, kind));`
 
 const serverColumn = `ALTER TABLE cells ADD COLUMN server TEXT NOT NULL DEFAULT ''`
 
@@ -85,6 +86,17 @@ func (s *frontDB) account(githubID int64, login, email string) (int64, error) {
 	}
 	var id int64
 	return id, s.db.QueryRow(`SELECT id FROM accounts WHERE github_id = ?`, githubID).Scan(&id)
+}
+
+func (s *frontDB) mailedAt(account int64, kind string) int64 {
+	var at int64
+	s.db.QueryRow(`SELECT at FROM mails WHERE account_id = ? AND kind = ?`, account, kind).Scan(&at)
+	return at
+}
+
+func (s *frontDB) mailed(account int64, kind string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO mails (account_id, kind, at) VALUES (?, ?, ?)`, account, kind, now.UnixMilli())
+	return err
 }
 
 func (s *frontDB) cellOf(account int64) (cellRow, bool) {

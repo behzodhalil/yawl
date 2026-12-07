@@ -19,6 +19,7 @@ func (f *front) tick(ctx context.Context, now time.Time) {
 	}{
 		{"logSilentCells", func() error { return f.logSilentCells(now) }},
 		{"syncAddons", func() error { return f.syncAddons(ctx, now) }},
+		{"trialMail", func() error { return f.trialMail(ctx, now) }},
 	}
 	for _, j := range jobs {
 		if err := j.run(); err != nil {

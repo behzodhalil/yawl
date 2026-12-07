@@ -78,6 +78,9 @@ func configFrom(args []string, getenv func(string) string) (Config, string, erro
 		}
 		cfg.DNS = Cloudflare{API: or("", "YAWL_CLOUD_DNS_API", "https://api.cloudflare.com/client/v4"), Token: tok, Zone: zone}
 	}
+	if cfg.Mail, err = mailerFrom(getenv); err != nil {
+		return Config{}, "", err
+	}
 	if err := dodoFrom(&cfg, getenv, or); err != nil {
 		return Config{}, "", err
 	}

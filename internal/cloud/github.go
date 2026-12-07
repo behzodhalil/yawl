@@ -47,6 +47,9 @@ func (f *front) githubUser(ctx context.Context, code string) (ghUser, error) {
 	if u.ID == 0 {
 		return ghUser{}, fmt.Errorf("GitHub sent no account")
 	}
+	if e := f.primaryEmail(ctx, tok.AccessToken); e != "" {
+		u.Email = e
+	}
 	return u, nil
 }
 
@@ -61,4 +64,23 @@ func (f *front) json(req *http.Request, out any) error {
 		return fmt.Errorf("GitHub answered %d", res.StatusCode)
 	}
 	return json.Unmarshal(b, out)
+}
+
+func (f *front) primaryEmail(ctx context.Context, token string) string {
+	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(f.cfg.GitHubAPI, "/")+"/user/emails", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	var all []struct {
+		Email             string `json:"email"`
+		Primary, Verified bool
+	}
+	if f.json(req, &all) != nil {
+		return ""
+	}
+	for _, e := range all {
+		if e.Primary && e.Verified {
+			return e.Email
+		}
+	}
+	return ""
 }

@@ -48,6 +48,7 @@ type Config struct {
 	Price, ExtraServerPrice                                string
 	Servers                                                []CellServer
 	DNS                                                    DNS
+	Mail                                                   Mailer
 }
 
 type CellServer struct {
