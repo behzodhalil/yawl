@@ -2,9 +2,12 @@ package cloud
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net"
 	"net/mail"
@@ -94,13 +97,20 @@ func (m *smtpMailer) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
-	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r", ""), "\n", "\r\n")
-	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		from, rcpt, mime.BEncoding.Encode("utf-8", subject), text)
+	io.WriteString(w, mailText(from, rcpt, subject, body, time.Now()))
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
 	return c.Quit()
+}
+
+func mailText(from, to *mail.Address, subject, body string, at time.Time) string {
+	id := make([]byte, 16)
+	rand.Read(id)
+	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
+	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r", ""), "\n", "\r\n")
+	return fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
+		from, to, mime.BEncoding.Encode("utf-8", subject), at.Format(time.RFC1123Z), hex.EncodeToString(id), domain, text)
 }
 
 type trialReminder struct {

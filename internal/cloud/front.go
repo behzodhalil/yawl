@@ -475,20 +475,25 @@ func (f *front) deleteCell(w http.ResponseWriter, r *http.Request, id int64) {
 			"Version": c.Version, "Error": "Type " + c.Name + " to delete it."})
 		return
 	}
-	if err := f.cfg.Cells.Delete(r.Context(), c.Name); err != nil && !gone(err) {
+	if err := f.removeCell(r.Context(), c, id); err != nil {
 		slog.Error("cloud: delete a cell", "name", c.Name, "err", err)
 		f.render(w, r, 502, "error", map[string]any{"Error": "Your panel could not be deleted just now; try again in a minute."})
 		return
 	}
+	http.Redirect(w, r, "/new", http.StatusSeeOther)
+}
+
+func (f *front) removeCell(ctx context.Context, c cellRow, account int64) error {
+	if err := f.cfg.Cells.Delete(ctx, c.Name); err != nil && !gone(err) {
+		return err
+	}
 	if s, ok := f.server(c.Server); ok && s.Name != f.cfg.Servers[0].Name && f.cfg.DNS != nil {
-		if err := f.cfg.DNS.Remove(r.Context(), f.host(c.Name), s.IP); err != nil {
+		if err := f.cfg.DNS.Remove(ctx, f.host(c.Name), s.IP); err != nil {
 			slog.Error("cloud: remove a cell's record", "name", c.Name, "err", err)
 		}
 	}
-	if err := f.st.retire(c.Name, c.Server, id, 48*time.Hour); err != nil {
-		slog.Error("cloud: retire a cell", "name", c.Name, "err", err)
-		f.render(w, r, 502, "error", map[string]any{"Error": "Your panel could not be deleted just now; try again in a minute."})
-		return
+	if err := f.st.retire(c.Name, c.Server, account, 48*time.Hour); err != nil {
+		return fmt.Errorf("retire: %w", err)
 	}
-	http.Redirect(w, r, "/new", http.StatusSeeOther)
+	return nil
 }

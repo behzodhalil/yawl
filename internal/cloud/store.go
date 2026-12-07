@@ -99,6 +99,31 @@ func (s *frontDB) mailed(account int64, kind string, now time.Time) error {
 	return err
 }
 
+type trialPanel struct {
+	Cell        cellRow
+	Email       string
+	TrialEndsMs int64
+}
+
+func (s *frontDB) neverPaidPanels() ([]trialPanel, error) {
+	rows, err := s.db.Query(`SELECT c.name, c.server, c.account_id, c.made, a.email, b.trial_ends FROM cells c
+		JOIN accounts a ON a.id = c.account_id JOIN billing b ON b.account_id = c.account_id
+		WHERE c.made = 1 AND a.email != '' AND b.status = '' AND b.subscription_id = '' AND b.trial_ends > 0 ORDER BY c.account_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []trialPanel
+	for rows.Next() {
+		var p trialPanel
+		if err := rows.Scan(&p.Cell.Name, &p.Cell.Server, &p.Cell.Account, &p.Cell.Made, &p.Email, &p.TrialEndsMs); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 func (s *frontDB) cellOf(account int64) (cellRow, bool) {
 	var c cellRow
 	err := s.db.QueryRow(`SELECT name, claim_token, version, server, account_id, made FROM cells WHERE account_id = ?`, account).Scan(&c.Name, &c.ClaimToken, &c.Version, &c.Server, &c.Account, &c.Made)
@@ -196,6 +221,9 @@ func (s *frontDB) reserve(name string, account int64, token, version string, max
 	_, err = tx.Exec(`INSERT INTO cells (name, account_id, claim_token, version, server, created_at) VALUES (?, ?, ?, ?, ?, ?)`, name, account, token, version, srv, time.Now().UnixMilli())
 	if err == nil {
 		_, err = tx.Exec(`INSERT OR IGNORE INTO billing (account_id, trial_ends) VALUES (?, ?)`, account, time.Now().Add(trialDays*24*time.Hour).UnixMilli())
+	}
+	if err == nil {
+		_, err = tx.Exec(`DELETE FROM mails WHERE account_id = ? AND kind IN (?, ?)`, account, firstDeletionWarning, lastDeletionWarning)
 	}
 	switch {
 	case err != nil && strings.Contains(err.Error(), "cells.name"):

@@ -3,7 +3,9 @@ package cloud
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -16,11 +18,15 @@ type fakeMailer struct {
 	mu   sync.Mutex
 	sent []sentMail
 	fail error
+	down bool
 }
 
 func (m *fakeMailer) Send(ctx context.Context, to, subject, body string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.down {
+		return errors.New("smtp down")
+	}
 	if m.fail != nil {
 		err := m.fail
 		m.fail = nil
@@ -146,5 +152,30 @@ func TestMailConfigNeedsHostAndFrom(t *testing.T) {
 	m, err := mailerFrom(func(string) string { return "" })
 	if m != nil || err != nil {
 		t.Fatalf("%v %v", m, err)
+	}
+}
+
+func TestMailHasDateAndMessageID(t *testing.T) {
+	from, _ := mail.ParseAddress("Yawl Cloud <cloud@useyawl.com>")
+	to, _ := mail.ParseAddress("b@acme.uz")
+	at := time.Date(2026, 12, 7, 9, 30, 0, 0, time.UTC)
+	raw := mailText(from, to, "Hi", "line\n", at)
+	if !strings.Contains(raw, "\r\nDate: Mon, 07 Dec 2026 09:30:00 +0000\r\n") {
+		t.Fatalf("%q", raw)
+	}
+	m, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := m.Header.Date(); err != nil || !d.Equal(at) {
+		t.Fatalf("%v %v", d, err)
+	}
+	id := m.Header.Get("Message-ID")
+	if !regexp.MustCompile(`^<[0-9a-f]{32}@useyawl\.com>$`).MatchString(id) {
+		t.Fatalf("%q", id)
+	}
+	again, _ := mail.ReadMessage(strings.NewReader(mailText(from, to, "Hi", "line\n", at)))
+	if again.Header.Get("Message-ID") == id {
+		t.Fatal("two mails share a Message-ID")
 	}
 }
