@@ -461,7 +461,7 @@ func TestSyncAddonsRaises(t *testing.T) {
 	paying(st, 0)
 	now := time.Now()
 	f.tick(context.Background(), now)
-	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[{"addon_id":"adn_srv","quantity":2}]}`
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately_keep_cycle","addons":[{"addon_id":"adn_srv","quantity":2}]}`
 	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 2 {
 		t.Fatalf("%q %d", d.plans, addonsOf(st))
 	}
@@ -476,7 +476,7 @@ func TestSyncAddonsLowers(t *testing.T) {
 	st := f.st(t)
 	paying(st, 2)
 	f.tick(context.Background(), time.Now())
-	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[]}`
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately_keep_cycle","addons":[]}`
 	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 0 {
 		t.Fatalf("%q %d", d.plans, addonsOf(st))
 	}
@@ -586,7 +586,7 @@ func TestSyncAddonsDropsWhenPanelDeleted(t *testing.T) {
 	}
 	now := time.Now()
 	f.tick(context.Background(), now)
-	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately","addons":[]}`
+	want := `sub_1 {"product_id":"pdt_yawl","quantity":1,"proration_billing_mode":"prorated_immediately_keep_cycle","addons":[]}`
 	if len(d.plans) != 1 || d.plans[0] != want || addonsOf(st) != 0 {
 		t.Fatalf("%q %d", d.plans, addonsOf(st))
 	}

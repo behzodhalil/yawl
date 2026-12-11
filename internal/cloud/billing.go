@@ -370,7 +370,7 @@ func (f *front) changeAddons(ctx context.Context, account int64, subscription st
 		Quantity             int     `json:"quantity"`
 		ProrationBillingMode string  `json:"proration_billing_mode"`
 		Addons               []addon `json:"addons"`
-	}{f.cfg.DodoProduct, 1, "prorated_immediately", addons}
+	}{f.cfg.DodoProduct, 1, "prorated_immediately_keep_cycle", addons}
 	if err := f.dodo(ctx, "/subscriptions/"+url.PathEscape(subscription)+"/change-plan", in, nil); err != nil {
 		return err
 	}
