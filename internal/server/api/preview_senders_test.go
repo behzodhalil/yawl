@@ -59,7 +59,7 @@ func TestPreviewSendersWebhook(t *testing.T) {
 		VALUES ('pre_9', 'prj_1', 'env_1', 9, 'acme/api', 't', 'search', 'good', 'live', 'env_pr9', 1, 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"ref":"refs/heads/search","after":"bad0004","deleted":false,"repository":{"full_name":"Acme/API"},"pusher":{"name":"mallory"},"sender":{"login":"mallory"}}`
+	body := `{"ref":"refs/heads/search","after":"bad0004","deleted":false,"repository":{"full_name":"Acme/API"},"pusher":{"name":"mallory"},"sender":{"login":"mallory"},"installation":{"id":7}}`
 	if code, out := b.hook(t, "push", sign("whsec", body), body); code != 202 || deploys(t) != 0 {
 		t.Fatalf("%d %s, deploys %d", code, out, deploys(t))
 	}

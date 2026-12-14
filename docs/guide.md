@@ -44,7 +44,7 @@ How to use and run Yawl, past the first deploy. Start with the [README](../READM
 
 **A web service's address.** On a web service's Settings, *Access* sets a password (HTTP basic auth; Yawl keeps only a hash) and *Show the maintenance page* answers every host with a 503 page; both act at once. In `yawl.yaml`, `www: bare` (or `www`) makes `www.acme.uz` answer a 301 to `acme.uz` when both are in `domains`, and `noindex: true` asks search engines to stay away (previews always do). A domain can carry a path, `acme.uz/api`: requests for `/api` and below go to that service with `/api` taken off and sent in `X-Forwarded-Prefix`, and everything else on `acme.uz` to the service that has the host itself.
 
-**GitHub and GitLab.** `yawl github connect` (or Settings, GitHub) connects a GitHub App for private repositories and a deploy on every push. GitLab.com and self-hosted GitLab connect in Settings with an access token: private clones, a deploy on every push, a preview per merge request.
+**GitHub and GitLab.** `yawl github connect` (or Settings, GitHub) connects a GitHub App for private repositories and a deploy on every push. Install the App from Integrations, GitHub: Yawl links that installation to the panel and ignores installations made anywhere else, so the App can also be public. GitLab.com and self-hosted GitLab connect in Settings with an access token: private clones, a deploy on every push, a preview per merge request.
 
 ## Data
 

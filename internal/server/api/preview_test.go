@@ -16,7 +16,7 @@ func prBody(action string, number int, headRepo string) string {
 }
 
 func prBodyState(action string, number int, headRepo, state, title string) string {
-	return fmt.Sprintf(`{"action":%q,"number":%d,"pull_request":{"state":%q,"title":%q,"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":%q}},"base":{"repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"}}`, action, number, state, title, headRepo)
+	return fmt.Sprintf(`{"action":%q,"number":%d,"pull_request":{"state":%q,"title":%q,"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":%q}},"base":{"repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"},"installation":{"id":7}}`, action, number, state, title, headRepo)
 }
 
 func previewBox(t *testing.T) *ghBox {
@@ -174,7 +174,7 @@ func TestPRMergedKeepsMergeCommit(t *testing.T) {
 	b := previewBox(t)
 	body := prBody("opened", 12, "acme/api")
 	b.hook(t, "pull_request", sign("whsec", body), body)
-	body = `{"action":"closed","number":12,"pull_request":{"state":"closed","title":"Faster search","merged":true,"merge_commit_sha":"e51f0d2aaaa","base":{"ref":"main"},"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"}}`
+	body = `{"action":"closed","number":12,"pull_request":{"state":"closed","title":"Faster search","merged":true,"merge_commit_sha":"e51f0d2aaaa","base":{"ref":"main"},"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"},"installation":{"id":7}}`
 	if code, out := b.hook(t, "pull_request", sign("whsec", body), body); code != 202 {
 		t.Fatalf("%d %s", code, out)
 	}
@@ -200,7 +200,7 @@ func TestPRClosedUnmergedNoMergeCommit(t *testing.T) {
 
 func TestPRKeepsAuthorAndBase(t *testing.T) {
 	b := previewBox(t)
-	body := `{"action":"opened","number":12,"pull_request":{"state":"open","title":"Faster search","base":{"ref":"development"},"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"},"sender":{"login":"octocat"}}`
+	body := `{"action":"opened","number":12,"pull_request":{"state":"open","title":"Faster search","base":{"ref":"development"},"head":{"ref":"search","sha":"abc1234def","repo":{"full_name":"acme/api"}}},"repository":{"full_name":"Acme/API"},"sender":{"login":"octocat"},"installation":{"id":7}}`
 	b.hook(t, "pull_request", sign("whsec", body), body)
 	var author, base string
 	testDB.QueryRow(`SELECT author, base FROM previews`).Scan(&author, &base)

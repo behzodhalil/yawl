@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -28,7 +29,7 @@ var testKey, _ = rsa.GenerateKey(rand.Reader, 2048)
 
 func testApp() App {
 	b := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(testKey)})
-	return App{ID: 4242, Slug: "yawl-ab12", PEM: string(b), WebhookSecret: "whsec"}
+	return App{ID: 4242, Slug: "yawl-ab12", PEM: string(b), WebhookSecret: "whsec", Linked: []int64{77}}
 }
 
 func TestManifest(t *testing.T) {
@@ -168,7 +169,7 @@ func tokensWith(t *testing.T, c *Client, connected bool) Tokens {
 func TestTokenNotInstalled(t *testing.T) {
 	c := fakeGitHub(t, false, new(map[string]any))
 	_, err := tokensWith(t, c, true).Token(context.Background(), "https://github.com/Acme/API.git")
-	want := "The Yawl GitHub App is not installed on acme/api. Install it: https://github.example/apps/yawl-ab12/installations/new"
+	want := "The Yawl GitHub App is not installed on acme/api. Install it from Integrations → GitHub in Yawl."
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
@@ -302,5 +303,64 @@ func TestConvertEscapesCode(t *testing.T) {
 	c.Convert(context.Background(), "a/../../user")
 	if got != "/app-manifests/a%2F..%2F..%2Fuser/conversions" {
 		t.Fatalf("path %q", got)
+	}
+}
+
+func TestInstallState(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	a := testApp()
+	state := InstallState(a, now)
+	if !ValidInstallState(a, state, now.Add(59*time.Minute)) {
+		t.Fatal("fresh state rejected")
+	}
+	other := a
+	other.WebhookSecret = "other"
+	exp, _, _ := strings.Cut(state, ".")
+	for name, ok := range map[string]bool{
+		"expired":        ValidInstallState(a, state, now.Add(61*time.Minute)),
+		"another secret": ValidInstallState(other, state, now),
+		"forged":         ValidInstallState(a, exp+".00", now),
+		"empty":          ValidInstallState(a, "", now),
+	} {
+		if ok {
+			t.Fatalf("%s state accepted", name)
+		}
+	}
+}
+
+func TestTokenNotLinked(t *testing.T) {
+	c := fakeGitHub(t, true, new(map[string]any))
+	a := testApp()
+	a.Linked = []int64{5}
+	if _, err := c.InstallationToken(context.Background(), a, "acme/api"); !errors.Is(err, ErrNotLinked) {
+		t.Fatalf("err = %v, want ErrNotLinked", err)
+	}
+}
+
+func TestReadyLinksExistingInstallationsOnce(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/app/installations" {
+			calls++
+			w.Write([]byte(`[{"id":77},{"id":78}]`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	tk := tokensWith(t, &Client{API: srv.URL, HTTP: srv.Client(), Now: time.Now}, false)
+	unlinked := testApp()
+	unlinked.Linked = nil
+	if err := Save(context.Background(), tk.Q, tk.V, unlinked); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		a, ok, err := Ready(context.Background(), tk.C, tk.Q, tk.V)
+		if err != nil || !ok || fmt.Sprint(a.Linked) != "[77 78]" {
+			t.Fatalf("Ready = %v %v %v", a.Linked, ok, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("listed the installations %d times", calls)
 	}
 }

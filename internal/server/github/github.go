@@ -31,10 +31,11 @@ import (
 )
 
 type App struct {
-	ID            int64  `json:"id"`
-	Slug          string `json:"slug"`
-	PEM           string `json:"pem"`
-	WebhookSecret string `json:"webhook_secret"`
+	ID            int64   `json:"id"`
+	Slug          string  `json:"slug"`
+	PEM           string  `json:"pem"`
+	WebhookSecret string  `json:"webhook_secret"`
+	Linked        []int64 `json:"linked"`
 }
 
 type Client struct {
@@ -43,7 +44,29 @@ type Client struct {
 	Now      func() time.Time
 }
 
-var ErrNotInstalled = errors.New("app not installed on repository")
+var (
+	ErrNotInstalled = errors.New("app not installed on repository")
+	ErrNotLinked    = errors.New("app installation not linked to this panel")
+)
+
+const installStateTTL = time.Hour
+
+func InstallState(a App, now time.Time) string {
+	exp := strconv.FormatInt(now.Add(installStateTTL).Unix(), 10)
+	return exp + "." + installMAC(a, exp)
+}
+
+func ValidInstallState(a App, state string, now time.Time) bool {
+	exp, mac, ok := strings.Cut(state, ".")
+	unix, err := strconv.ParseInt(exp, 10, 64)
+	return ok && err == nil && now.Unix() < unix && hmac.Equal([]byte(mac), []byte(installMAC(a, exp)))
+}
+
+func installMAC(a App, exp string) string {
+	m := hmac.New(sha256.New, []byte(a.WebhookSecret))
+	m.Write([]byte("install:" + exp))
+	return hex.EncodeToString(m.Sum(nil))
+}
 
 func Manifest(publicURL, name string) ([]byte, error) {
 	u := strings.TrimRight(publicURL, "/")
@@ -107,6 +130,9 @@ func (c *Client) token(ctx context.Context, a App, fullName string, perms map[st
 	if err := c.call(ctx, "GET", "/repos/"+fullName+"/installation", jwt, nil, &inst); err != nil {
 		return "", err
 	}
+	if !a.links(inst.ID) {
+		return "", ErrNotLinked
+	}
 	_, repo, _ := strings.Cut(fullName, "/")
 	body, _ := json.Marshal(map[string]any{"repositories": []string{repo}, "permissions": perms})
 	var out struct{ Token string }
@@ -131,15 +157,18 @@ func (c *Client) Repos(ctx context.Context, a App) ([]Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	var installs []struct{ ID int64 }
-	if err := c.call(ctx, "GET", "/app/installations?per_page=100", jwt, nil, &installs); err != nil {
+	installs, err := c.installations(ctx, jwt)
+	if err != nil {
 		return nil, err
 	}
 	body, _ := json.Marshal(map[string]any{"permissions": map[string]string{"metadata": "read"}})
 	out := []Repo{}
-	for _, in := range installs {
+	for _, id := range installs {
+		if !a.links(id) {
+			continue
+		}
 		var tok struct{ Token string }
-		if err := c.call(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", in.ID), jwt, body, &tok); err != nil {
+		if err := c.call(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", id), jwt, body, &tok); err != nil {
 			return nil, err
 		}
 		for page := 1; ; page++ {
@@ -169,6 +198,61 @@ func (c *Client) Repos(ctx context.Context, a App) ([]Repo, error) {
 	}
 	slices.SortStableFunc(out, func(x, y Repo) int { return cmp.Compare(y.PushedAt, x.PushedAt) })
 	return out, nil
+}
+
+func (c *Client) installations(ctx context.Context, jwt string) ([]int64, error) {
+	var installs []struct{ ID int64 }
+	if err := c.call(ctx, "GET", "/app/installations?per_page=100", jwt, nil, &installs); err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(installs))
+	for _, in := range installs {
+		ids = append(ids, in.ID)
+	}
+	return ids, nil
+}
+
+func (a App) links(installation int64) bool {
+	return a.Linked == nil || slices.Contains(a.Linked, installation)
+}
+
+func Ready(ctx context.Context, c *Client, q *db.Queries, v *vault.Vault) (App, bool, error) {
+	a, ok, err := Load(ctx, q, v)
+	if err != nil || !ok || a.Linked != nil {
+		return a, ok, err
+	}
+	jwt, err := JWT(a, c.Now())
+	if err != nil {
+		return a, ok, err
+	}
+	if a.Linked, err = c.installations(ctx, jwt); err != nil {
+		return a, ok, err
+	}
+	return a, ok, Save(ctx, q, v, a)
+}
+
+func Link(ctx context.Context, c *Client, q *db.Queries, v *vault.Vault, a App, installation int64) (App, error) {
+	if slices.Contains(a.Linked, installation) {
+		return a, nil
+	}
+	jwt, err := JWT(a, c.Now())
+	if err != nil {
+		return a, err
+	}
+	if err := c.call(ctx, "GET", fmt.Sprintf("/app/installations/%d", installation), jwt, nil, nil); err != nil {
+		return a, err
+	}
+	a.Linked = append(a.Linked, installation)
+	return a, Save(ctx, q, v, a)
+}
+
+func Unlink(ctx context.Context, q *db.Queries, v *vault.Vault, a App, installation int64) error {
+	i := slices.Index(a.Linked, installation)
+	if i < 0 {
+		return nil
+	}
+	a.Linked = slices.Delete(a.Linked, i, i+1)
+	return Save(ctx, q, v, a)
 }
 
 func (c *Client) call(ctx context.Context, method, path, jwt string, body []byte, out any) error {
@@ -222,7 +306,7 @@ type Statuses struct {
 }
 
 func (s Statuses) Status(ctx context.Context, fullName, sha, state, context_, description, target string) error {
-	a, connected, err := Load(ctx, s.Q, s.V)
+	a, connected, err := Ready(ctx, s.C, s.Q, s.V)
 	if err != nil {
 		return err
 	}
@@ -230,8 +314,8 @@ func (s Statuses) Status(ctx context.Context, fullName, sha, state, context_, de
 		return &APIError{Status: 404, msg: "GitHub is not connected", unconnected: true}
 	}
 	tok, err := s.C.token(ctx, a, fullName, map[string]string{"statuses": "write"})
-	if errors.Is(err, ErrNotInstalled) {
-		return &APIError{Status: 404, msg: "The Yawl GitHub App is not installed on " + fullName}
+	if errors.Is(err, ErrNotInstalled) || errors.Is(err, ErrNotLinked) {
+		return &APIError{Status: 404, msg: notInstalled(fullName, err)}
 	} else if err != nil {
 		return err
 	}
@@ -279,15 +363,22 @@ func (t Tokens) Token(ctx context.Context, repo string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	a, connected, err := Load(ctx, t.Q, t.V)
+	a, connected, err := Ready(ctx, t.C, t.Q, t.V)
 	if err != nil || !connected {
 		return "", err
 	}
 	tok, err := t.C.InstallationToken(ctx, a, name)
-	if errors.Is(err, ErrNotInstalled) {
-		return "", fmt.Errorf("The Yawl GitHub App is not installed on %s. Install it: %s/apps/%s/installations/new", name, t.C.Web, a.Slug)
+	if errors.Is(err, ErrNotInstalled) || errors.Is(err, ErrNotLinked) {
+		return "", errors.New(notInstalled(name, err))
 	}
 	return tok, err
+}
+
+func notInstalled(fullName string, err error) string {
+	if errors.Is(err, ErrNotLinked) {
+		return "The Yawl GitHub App on " + fullName + " was installed outside this Yawl. Install it again from Integrations → GitHub in Yawl to link it."
+	}
+	return "The Yawl GitHub App is not installed on " + fullName + ". Install it from Integrations → GitHub in Yawl."
 }
 
 type Comments struct {
@@ -297,7 +388,7 @@ type Comments struct {
 }
 
 func (c Comments) Comment(ctx context.Context, fullName string, number, id int64, body string) (int64, error) {
-	a, connected, err := Load(ctx, c.Q, c.V)
+	a, connected, err := Ready(ctx, c.C, c.Q, c.V)
 	if err != nil {
 		return 0, err
 	}

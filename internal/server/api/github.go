@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,14 +63,37 @@ func (h *ghHandler) routes() http.Handler {
 	mux.HandleFunc("GET /github/setup", h.setup)
 	mux.HandleFunc("GET /github/callback", h.callback)
 	mux.HandleFunc("POST /github/webhook", h.webhook)
-	mux.HandleFunc("GET /github/installed", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "GitHub is connected to Yawl. You can close this tab.")
-	})
+	mux.HandleFunc("GET /github/installed", h.installed)
 	return mux
 }
 
-func (h *ghHandler) installURL(slug string) string {
-	return h.gh.Web + "/apps/" + slug + "/installations/new"
+func (h *ghHandler) installURL(a github.App) string {
+	return h.gh.Web + "/apps/" + a.Slug + "/installations/new?state=" + github.InstallState(a, h.a.Now())
+}
+
+func (h *ghHandler) installed(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok, err := github.Ready(ctx, h.gh, h.a.St.Q, h.v)
+	if err != nil {
+		http.Error(w, "GitHub could not list the installations: "+err.Error(), http.StatusBadGateway)
+		return
+	} else if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query()
+	id, _ := strconv.ParseInt(q.Get("installation_id"), 10, 64)
+	if id != 0 && github.ValidInstallState(a, q.Get("state"), h.a.Now()) {
+		if a, err = github.Link(ctx, h.gh, h.a.St.Q, h.v, a, id); err != nil {
+			http.Error(w, "GitHub did not confirm the installation: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+	}
+	if !slices.Contains(a.Linked, id) {
+		http.Error(w, "This installation is not linked to Yawl. Install the app from Integrations → GitHub in Yawl.", http.StatusForbidden)
+		return
+	}
+	fmt.Fprintln(w, "GitHub is connected to Yawl. You can close this tab.")
 }
 
 func reachable(public string) bool {
@@ -91,11 +115,11 @@ func (h *ghHandler) status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"connected": false})
 		return
 	}
-	writeJSON(w, map[string]any{"connected": true, "slug": a.Slug, "install_url": h.installURL(a.Slug)})
+	writeJSON(w, map[string]any{"connected": true, "slug": a.Slug, "install_url": h.installURL(a)})
 }
 
 func (h *ghHandler) repos(w http.ResponseWriter, r *http.Request) {
-	a, ok, err := github.Load(r.Context(), h.a.St.Q, h.v)
+	a, ok, err := github.Ready(r.Context(), h.gh, h.a.St.Q, h.v)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -118,7 +142,7 @@ func (h *ghHandler) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	} else if ok {
-		writeJSON(w, map[string]any{"connected": true, "install_url": h.installURL(a.Slug)})
+		writeJSON(w, map[string]any{"connected": true, "install_url": h.installURL(a)})
 		return
 	}
 	if !reachable(h.publicURL) {
@@ -204,12 +228,12 @@ func (h *ghHandler) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, h.installURL(a.Slug), http.StatusFound)
+	http.Redirect(w, r, h.installURL(a), http.StatusFound)
 }
 
 func (h *ghHandler) webhook(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	a, ok, err := github.Load(ctx, h.a.St.Q, h.v)
+	a, ok, err := github.Ready(ctx, h.gh, h.a.St.Q, h.v)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -238,7 +262,25 @@ func (h *ghHandler) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}
-	switch r.Header.Get("X-GitHub-Event") {
+	var from struct {
+		Action       string
+		Installation struct{ ID int64 }
+	}
+	json.Unmarshal(body, &from)
+	event := r.Header.Get("X-GitHub-Event")
+	if event == "installation" && from.Action == "deleted" {
+		if err := github.Unlink(ctx, h.a.St.Q, h.v, a, from.Installation.ID); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if event != "ping" && !slices.Contains(a.Linked, from.Installation.ID) {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	switch event {
 	case "ping":
 		writeJSON(w, map[string]bool{"ok": true})
 		return
