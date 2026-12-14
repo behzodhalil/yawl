@@ -14,7 +14,7 @@ export function GitHub() {
       <p className="text-kumo-subtle">Yawl makes a GitHub App of its own for this panel. Install it on the repositories you deploy.</p>
       {gh.data?.connected && (
         <Callout tone="ok" title={`Connected as ${gh.data.slug}`}>
-          Install the app on more repositories: <a className={linkVariants({ variant: "inline" })} href={gh.data.install_url} target="_blank" rel="noreferrer">{gh.data.install_url}</a>
+          {gh.data.install_url && <>Install the app on more repositories: <a className={linkVariants({ variant: "inline" })} href={gh.data.install_url} target="_blank" rel="noreferrer">{gh.data.install_url}</a></>}
         </Callout>
       )}
       {!gh.data?.connected && <div><Button variant="primary" disabled={busy} onClick={() => run(async () => {
