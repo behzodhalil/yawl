@@ -163,12 +163,12 @@ func (c *Client) Repos(ctx context.Context, a App) ([]Repo, error) {
 	}
 	body, _ := json.Marshal(map[string]any{"permissions": map[string]string{"metadata": "read"}})
 	out := []Repo{}
-	for _, id := range installs {
-		if !a.links(id) {
+	for _, in := range installs {
+		if !a.links(in.ID) {
 			continue
 		}
 		var tok struct{ Token string }
-		if err := c.call(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", id), jwt, body, &tok); err != nil {
+		if err := c.call(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", in.ID), jwt, body, &tok); err != nil {
 			return nil, err
 		}
 		for page := 1; ; page++ {
@@ -200,16 +200,34 @@ func (c *Client) Repos(ctx context.Context, a App) ([]Repo, error) {
 	return out, nil
 }
 
-func (c *Client) installations(ctx context.Context, jwt string) ([]int64, error) {
-	var installs []struct{ ID int64 }
-	if err := c.call(ctx, "GET", "/app/installations?per_page=100", jwt, nil, &installs); err != nil {
+type installation struct {
+	ID      int64
+	Account struct{ Login string }
+}
+
+func (c *Client) installations(ctx context.Context, jwt string) ([]installation, error) {
+	var installs []installation
+	err := c.call(ctx, "GET", "/app/installations?per_page=100", jwt, nil, &installs)
+	return installs, err
+}
+
+func (c *Client) trustedOwners(ctx context.Context, q *db.Queries, jwt string) (map[string]bool, error) {
+	var app struct{ Owner struct{ Login string } }
+	if err := c.call(ctx, "GET", "/app", jwt, nil, &app); err != nil {
 		return nil, err
 	}
-	ids := make([]int64, 0, len(installs))
-	for _, in := range installs {
-		ids = append(ids, in.ID)
+	svcs, err := q.ListServices(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return ids, nil
+	owners := map[string]bool{strings.ToLower(app.Owner.Login): true}
+	for _, s := range svcs {
+		if name, ok := spec.GitHubRepo(s.Repo); ok {
+			owner, _, _ := strings.Cut(name, "/")
+			owners[owner] = true
+		}
+	}
+	return owners, nil
 }
 
 func (a App) links(installation int64) bool {
@@ -225,8 +243,19 @@ func Ready(ctx context.Context, c *Client, q *db.Queries, v *vault.Vault) (App, 
 	if err != nil {
 		return a, ok, err
 	}
-	if a.Linked, err = c.installations(ctx, jwt); err != nil {
+	owners, err := c.trustedOwners(ctx, q, jwt)
+	if err != nil {
 		return a, ok, err
+	}
+	installs, err := c.installations(ctx, jwt)
+	if err != nil {
+		return a, ok, err
+	}
+	a.Linked = []int64{}
+	for _, in := range installs {
+		if owners[strings.ToLower(in.Account.Login)] {
+			a.Linked = append(a.Linked, in.ID)
+		}
 	}
 	return a, ok, Save(ctx, q, v, a)
 }

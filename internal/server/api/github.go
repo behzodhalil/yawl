@@ -115,7 +115,11 @@ func (h *ghHandler) status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"connected": false})
 		return
 	}
-	writeJSON(w, map[string]any{"connected": true, "slug": a.Slug, "install_url": h.installURL(a)})
+	out := map[string]any{"connected": true, "slug": a.Slug}
+	if m, _ := member(r); m.Role == "admin" {
+		out["install_url"] = h.installURL(a)
+	}
+	writeJSON(w, out)
 }
 
 func (h *ghHandler) repos(w http.ResponseWriter, r *http.Request) {
@@ -224,6 +228,7 @@ func (h *ghHandler) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GitHub did not hand over the App: "+err.Error(), http.StatusBadGateway)
 		return
 	}
+	a.Linked = []int64{}
 	if err := github.Save(ctx, h.a.St.Q, h.v, a); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -337,12 +337,16 @@ func TestTokenNotLinked(t *testing.T) {
 	}
 }
 
-func TestReadyLinksExistingInstallationsOnce(t *testing.T) {
+func TestReadyLinksTheOwnersInstallationsOnce(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/app" {
+			w.Write([]byte(`{"owner":{"login":"Acme"}}`))
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/app/installations" {
 			calls++
-			w.Write([]byte(`[{"id":77},{"id":78}]`))
+			w.Write([]byte(`[{"id":77,"account":{"login":"acme"}},{"id":78,"account":{"login":"mallory"}}]`))
 			return
 		}
 		http.NotFound(w, r)
@@ -356,7 +360,7 @@ func TestReadyLinksExistingInstallationsOnce(t *testing.T) {
 	}
 	for range 2 {
 		a, ok, err := Ready(context.Background(), tk.C, tk.Q, tk.V)
-		if err != nil || !ok || fmt.Sprint(a.Linked) != "[77 78]" {
+		if err != nil || !ok || fmt.Sprint(a.Linked) != "[77]" {
 			t.Fatalf("Ready = %v %v %v", a.Linked, ok, err)
 		}
 	}

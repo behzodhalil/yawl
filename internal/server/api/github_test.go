@@ -57,10 +57,13 @@ func ghSetup(t *testing.T, publicURL string) *ghBox {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /app/installations":
-			json.NewEncoder(w).Encode([]map[string]any{{"id": 7}, {"id": 8}})
+		case "GET /app":
+			json.NewEncoder(w).Encode(map[string]any{"owner": map[string]any{"login": "behzod"}})
 			return
-		case "GET /app/installations/8":
+		case "GET /app/installations":
+			json.NewEncoder(w).Encode([]map[string]any{{"id": 7, "account": map[string]any{"login": "Acme"}}, {"id": 8, "account": map[string]any{"login": "mallory"}}})
+			return
+		case "GET /app/installations/7", "GET /app/installations/8":
 			json.NewEncoder(w).Encode(map[string]any{"id": 8})
 			return
 		case "POST /app/installations/7/access_tokens":
@@ -136,7 +139,8 @@ func TestConnectFlow(t *testing.T) {
 	}
 
 	res, _ = b.get(t, "/github/callback?code=code-1&state="+state[1])
-	if res.StatusCode != 302 || !strings.HasPrefix(res.Header.Get("Location"), "https://github.example/apps/yawl-ab12/installations/new?state=") {
+	install, found := strings.CutPrefix(res.Header.Get("Location"), "https://github.example/apps/yawl-ab12/installations/new?state=")
+	if res.StatusCode != 302 || !found {
 		t.Fatalf("callback %d -> %q", res.StatusCode, res.Header.Get("Location"))
 	}
 	if res, body := b.get(t, "/github/callback?code=code-1&state="+state[1]); res.StatusCode != 403 ||
@@ -157,7 +161,10 @@ func TestConnectFlow(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(string(body), `"install_url":"https://github.example/apps/yawl-ab12/installations/new?state=`) {
 		t.Fatalf("connect when connected: %d %s", res.StatusCode, body)
 	}
-	if res, body := b.get(t, "/github/installed?installation_id=7&setup_action=install"); res.StatusCode != 200 || body != "GitHub is connected to Yawl. You can close this tab.\n" {
+	if res, _ := b.get(t, "/github/installed?installation_id=7&setup_action=install"); res.StatusCode != 403 {
+		t.Fatalf("installed without a state on a new App: %d", res.StatusCode)
+	}
+	if res, body := b.get(t, "/github/installed?installation_id=7&setup_action=install&state="+install); res.StatusCode != 200 || body != "GitHub is connected to Yawl. You can close this tab.\n" {
 		t.Fatalf("installed: %d %q", res.StatusCode, body)
 	}
 }
@@ -416,5 +423,32 @@ func TestWebhookUnlinksDeletedInstallation(t *testing.T) {
 	body := pushBody("refs/heads/main", false)
 	if code, _ := b.hook(t, "push", sign("whsec", body), body); code != 202 || deploys(t) != 0 {
 		t.Fatalf("push after unlink: %d deploys=%d", code, deploys(t))
+	}
+}
+
+func TestInstallURLOnlyForAdmins(t *testing.T) {
+	b := ghSetup(t, "https://yawl.example.com")
+	b.connected(t)
+	testDB.Exec(`INSERT INTO owner (id, email, password_hash, role, created_at, updated_at) VALUES ('own_viewer', 'v@acme.uz', 'x', 'viewer', 2, 2)`)
+	viewer, _ := b.a.CreateToken(context.Background(), "viewer-ci")
+	testDB.Exec(`UPDATE api_tokens SET owner_id = 'own_viewer' WHERE name = 'viewer-ci'`)
+	if res, body := call(t, b.srv, viewer, "GET", "/api/github", ""); res.StatusCode != 200 || strings.Contains(string(body), "install_url") {
+		t.Fatalf("viewer: %d %s", res.StatusCode, body)
+	}
+}
+
+func TestReadyLinksOnlyOwnersOfConfiguredRepos(t *testing.T) {
+	b := ghSetup(t, "https://yawl.example.com")
+	b.connected(t)
+	if err := github.Save(context.Background(), b.st.Q, b.v, github.App{ID: 4242, Slug: "yawl-ab12", PEM: ghPEM, WebhookSecret: "whsec"}); err != nil {
+		t.Fatal(err)
+	}
+	theirs := strings.Replace(pushBody("refs/heads/main", false), `"installation":{"id":7}`, `"installation":{"id":8}`, 1)
+	if code, _ := b.hook(t, "push", sign("whsec", theirs), theirs); code != 202 || deploys(t) != 0 {
+		t.Fatalf("push from an unknown account deployed: %d deploys=%d", code, deploys(t))
+	}
+	ours := pushBody("refs/heads/main", false)
+	if code, out := b.hook(t, "push", sign("whsec", ours), ours); code != 202 || deploys(t) != 1 {
+		t.Fatalf("push from the service's owner: %d %s deploys=%d", code, out, deploys(t))
 	}
 }
