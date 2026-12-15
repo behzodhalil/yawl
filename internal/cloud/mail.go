@@ -26,7 +26,7 @@ type Mailer interface {
 	Send(ctx context.Context, to, subject, body string) error
 }
 
-type smtpMailer struct{ host, port, username, password, from string }
+type smtpMailer struct{ host, port, username, password, from, replyTo string }
 
 func mailerFrom(getenv func(string) string) (Mailer, error) {
 	host, from := getenv("YAWL_CLOUD_SMTP_HOST"), getenv("YAWL_CLOUD_MAIL_FROM")
@@ -39,11 +39,15 @@ func mailerFrom(getenv func(string) string) (Mailer, error) {
 	if _, err := mail.ParseAddress(from); err != nil {
 		return nil, fmt.Errorf("YAWL_CLOUD_MAIL_FROM: %w", err)
 	}
+	replyTo := getenv("YAWL_CLOUD_MAIL_REPLY_TO")
+	if _, err := mail.ParseAddress(replyTo); replyTo != "" && err != nil {
+		return nil, fmt.Errorf("YAWL_CLOUD_MAIL_REPLY_TO: %w", err)
+	}
 	port := getenv("YAWL_CLOUD_SMTP_PORT")
 	if port == "" {
 		port = "587"
 	}
-	return &smtpMailer{host, port, getenv("YAWL_CLOUD_SMTP_USERNAME"), getenv("YAWL_CLOUD_SMTP_PASSWORD"), from}, nil
+	return &smtpMailer{host, port, getenv("YAWL_CLOUD_SMTP_USERNAME"), getenv("YAWL_CLOUD_SMTP_PASSWORD"), from, replyTo}, nil
 }
 
 func (m *smtpMailer) Send(ctx context.Context, to, subject, body string) error {
@@ -54,6 +58,12 @@ func (m *smtpMailer) Send(ctx context.Context, to, subject, body string) error {
 	rcpt, err := mail.ParseAddress(to)
 	if err != nil {
 		return fmt.Errorf("mail: To: %w", err)
+	}
+	var replyTo *mail.Address
+	if m.replyTo != "" {
+		if replyTo, err = mail.ParseAddress(m.replyTo); err != nil {
+			return fmt.Errorf("mail: Reply-To: %w", err)
+		}
 	}
 	cfg := &tls.Config{ServerName: m.host}
 	d := &net.Dialer{Timeout: smtpDialTimeout}
@@ -97,19 +107,23 @@ func (m *smtpMailer) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
-	io.WriteString(w, mailText(from, rcpt, subject, body, time.Now()))
+	io.WriteString(w, mailText(from, rcpt, replyTo, subject, body, time.Now()))
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
 	return c.Quit()
 }
 
-func mailText(from, to *mail.Address, subject, body string, at time.Time) string {
+func mailText(from, to, replyTo *mail.Address, subject, body string, at time.Time) string {
 	id := make([]byte, 16)
 	rand.Read(id)
 	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
 	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r", ""), "\n", "\r\n")
-	return fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
+	head := ""
+	if replyTo != nil {
+		head = "Reply-To: " + replyTo.String() + "\r\n"
+	}
+	return head + fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
 		from, to, mime.BEncoding.Encode("utf-8", subject), at.Format(time.RFC1123Z), hex.EncodeToString(id), domain, text)
 }
 

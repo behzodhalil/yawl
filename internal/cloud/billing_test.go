@@ -595,3 +595,23 @@ func TestSyncAddonsDropsWhenPanelDeleted(t *testing.T) {
 		t.Fatalf("%q", d.plans)
 	}
 }
+
+func TestPagesTellServerPrice(t *testing.T) {
+	f, _ := billingFront(t)
+	res, err := http.Get(f.srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	page := string(b)
+	if !strings.Contains(page, "3 servers included, then $2 a month for each extra server; members and services are not limited.") || strings.Contains(page, "5 members") {
+		t.Fatalf("landing: %s", page)
+	}
+	p := f.person(t, "c1")
+	p.post("/new", url.Values{"name": {"acme"}, "terms": {"on"}})
+	b, _ = io.ReadAll(p.get("/me").Body)
+	if me := string(b); !strings.Contains(me, "3 servers included, then $2 a month for each extra server; members and services are not limited") || strings.Contains(me, "5 members") {
+		t.Fatalf("me: %s", me)
+	}
+}

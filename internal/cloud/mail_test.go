@@ -164,7 +164,7 @@ func TestMailHasDateAndMessageID(t *testing.T) {
 	from, _ := mail.ParseAddress("Yawl Cloud <cloud@useyawl.com>")
 	to, _ := mail.ParseAddress("b@acme.uz")
 	at := time.Date(2026, 12, 7, 9, 30, 0, 0, time.UTC)
-	raw := mailText(from, to, "Hi", "line\n", at)
+	raw := mailText(from, to, nil, "Hi", "line\n", at)
 	if !strings.Contains(raw, "\r\nDate: Mon, 07 Dec 2026 09:30:00 +0000\r\n") {
 		t.Fatalf("%q", raw)
 	}
@@ -179,8 +179,29 @@ func TestMailHasDateAndMessageID(t *testing.T) {
 	if !regexp.MustCompile(`^<[0-9a-f]{32}@useyawl\.com>$`).MatchString(id) {
 		t.Fatalf("%q", id)
 	}
-	again, _ := mail.ReadMessage(strings.NewReader(mailText(from, to, "Hi", "line\n", at)))
+	again, _ := mail.ReadMessage(strings.NewReader(mailText(from, to, nil, "Hi", "line\n", at)))
 	if again.Header.Get("Message-ID") == id {
 		t.Fatal("two mails share a Message-ID")
+	}
+}
+
+func TestMailReplyTo(t *testing.T) {
+	from, _ := mail.ParseAddress("Yawl Cloud <noreply@useyawl.com>")
+	to, _ := mail.ParseAddress("b@acme.uz")
+	reply, _ := mail.ParseAddress("useyawl@gmail.com")
+	m, err := mail.ReadMessage(strings.NewReader(mailText(from, to, reply, "Hi", "line\n", time.Now())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Header.Get("Reply-To"); got != "<useyawl@gmail.com>" {
+		t.Fatalf("%q", got)
+	}
+	m, _ = mail.ReadMessage(strings.NewReader(mailText(from, to, nil, "Hi", "line\n", time.Now())))
+	if got := m.Header.Get("Reply-To"); got != "" {
+		t.Fatalf("%q", got)
+	}
+	env := map[string]string{"YAWL_CLOUD_SMTP_HOST": "smtp.test", "YAWL_CLOUD_MAIL_FROM": "a@b.c", "YAWL_CLOUD_MAIL_REPLY_TO": "not an address"}
+	if _, err := mailerFrom(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "YAWL_CLOUD_MAIL_REPLY_TO") {
+		t.Fatal(err)
 	}
 }
