@@ -221,8 +221,9 @@ func (f *front) render(w http.ResponseWriter, r *http.Request, status int, page 
 	if id, ok := f.account(r); ok {
 		data["Login"] = f.st.login(id)
 	}
+	data["Included"] = includedServers
 	if f.billingOn() {
-		data["Price"] = f.cfg.Price
+		data["Price"], data["ExtraServer"] = f.cfg.Price, f.cfg.ExtraServerPrice
 	}
 	pages.ExecuteTemplate(w, "layout", data)
 }

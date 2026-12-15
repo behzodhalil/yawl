@@ -87,13 +87,15 @@ main .page{margin:0 auto;max-width:760px;width:100%;padding:40px 24px;display:fl
 {{- else}}<path d="M20 12L4 12"/>
 {{- end}}</svg>{{.Word}}</span>{{end}}
 
+{{define "limits"}}{{.Included}} servers included{{with .ExtraServer}}, then {{.}} for each extra server{{end}}; members and services are not limited{{end}}
+
 {{define "landing"}}
 <div class="auth"><div class="box">
 <div class="logo"><svg viewBox="0 0 54 54" width="16" height="16" fill="currentColor" aria-hidden="true" style="flex:none;margin-right:8px"><rect y="18" width="36" height="36"/><rect x="42" width="12" height="12"/></svg>Yawl Cloud</div>
 <div class="col" style="gap:6px"><h1>Sign in to Yawl Cloud</h1>
 <p class="muted">Your own Yawl panel, hosted for you. Your apps run on servers you rent and join to it.</p></div>
 <a class="btn pri wide" href="/auth/github">{{template "github"}}Continue with GitHub</a>
-<p class="fine">By continuing you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>. {{if .Price}}{{.Price}} after a 14-day trial, no card to start.{{else}}Free in beta.{{end}} 3 servers, 5 members and 20 services per panel.</p>
+<p class="fine">By continuing you agree to the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>. {{if .Price}}{{.Price}} after a 14-day trial, no card to start.{{else}}Free in beta.{{end}} {{template "limits" .}}.</p>
 </div></div>
 {{end}}
 
@@ -118,7 +120,7 @@ main .page{margin:0 auto;max-width:760px;width:100%;padding:40px 24px;display:fl
 {{with .Badge}}<dt>Status</dt><dd>{{template "badge" .}}</dd>{{end}}
 <dt>Address</dt><dd><code>{{.URL}}</code></dd>
 {{if .Version}}<dt>Version</dt><dd><code>{{.Version}}</code></dd>{{end}}
-<dt>Limits</dt><dd class="muted">3 servers, 5 members, 20 services</dd>
+<dt>Limits</dt><dd class="muted">{{template "limits" .}}</dd>
 </dl></div>
 {{with .Billing}}<div class="card pad col" style="gap:12px">
 <h2>Billing</h2>
