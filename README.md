@@ -14,6 +14,12 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center"><b>Yawl Cloud</b>: we run the panel, your apps stay on your servers. $3.99 a month with 3 servers, 14 days free, no card. <a href="https://app.useyawl.com/">Start free trial</a></p>
+
+<p align="center"><img src=".github/assets/drill.png" width="800" alt="Restore drill on a Postgres database: last verified restore 20 h ago, took 6s, four nightly drills passed."></p>
+
+<p align="center">Every night Yawl restores the newest backup of each database into a throwaway container and checks it.</p>
+
 ## What is Yawl
 
 Yawl is a self-hosted PaaS. You push to Git, and Yawl builds, deploys and rolls back on failure, on servers you rent. Apps, databases and backups stay on your machines, and a watcher outside them tells you when something breaks.

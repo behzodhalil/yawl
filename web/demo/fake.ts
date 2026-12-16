@@ -28,10 +28,11 @@ type Keys = { pub: Uint8Array; priv: Uint8Array };
 type Server = { id: string; name: string; ip: string; version: string; disk: number; keys: Keys;
   os: string; osId: string; kernel: string; cores: number; mem: number; diskTotal: number; use: number; booted: number };
 type Deploy = { id: string; svc: string; commit: string; digest?: string; subject: string; by: string; rollback: boolean; created: number; fail?: string; restore?: boolean };
-type Service = { id: string; project: string; env: string; form: ServiceForm; deploys: Deploy[]; public?: boolean; stopped?: boolean; maintenance?: boolean; passwordUser?: string; settingsAt?: number };
+type Service = { id: string; project: string; env: string; form: ServiceForm; deploys: Deploy[]; public?: boolean; stopped?: boolean; maintenance?: boolean; passwordUser?: string; settingsAt?: number; drillOff?: boolean };
 type Env = { project: string; name: string; server: string; preview?: boolean };
 type Var = { project: string; env: string; service: string; key: string; agentBox?: string; recoveryBox?: string; ref?: string; build: boolean; updated: number };
 type Backup = { id: string; svc: string; created: number; size: number; volume?: string };
+type Drill = { id: string; svc: string; backup: string; created: number; restoreMs: number; count: number; volume?: string };
 type Move = { id: string; project: string; env: string; from: string; to: string; started: number; cause: string; failed: boolean };
 
 const now = () => Date.now();
@@ -50,6 +51,8 @@ const envs: Env[] = [];
 const services: Service[] = [];
 const vars: Var[] = [];
 const backups: Backup[] = [];
+const drills: Drill[] = [];
+let drillsOn = true;
 let gitlabHosts: string[] = [];
 let giteaHosts: string[] = [];
 const registries: { host: string; username: string }[] = [{ host: "ghcr.io", username: "acme-bot" }];
@@ -209,6 +212,8 @@ export async function boot() {
     { at: now() - day, actor: "API token CLI on laptop (owner@acme.uz)", text: "spec.applied", kind: "spec.applied" });
   const db = svcOf("acme", "production", "db")!;
   [4, 3, 2, 1].forEach((n) => backups.push({ id: id("bak_"), svc: db.id, created: now() - n * day + 3 * hour, size: 38_000_000 + n * 1_200_000 }));
+  backups.forEach((b, i) => drills.push({ id: id("drl_"), svc: b.svc, backup: b.id, created: b.created + hour, restoreMs: (b.volume ? 9_400 : 4_600) + i * 170,
+    count: b.volume ? 1_843 : Object.keys(DATA).length, volume: b.volume }));
   statusPages.push({ id: "sp_acme", slug: "acme", title: "Acme status", server_id: servers[1].id, domain: "status.acme.uz", watcher: false, rows: [
     { id: "sr_web", name: "Website", subject: "service:" + svcOf("acme", "production", "web")!.id },
     { id: "sr_api", name: "API", subject: "service:" + svcOf("acme", "production", "api")!.id },
@@ -587,6 +592,24 @@ function handle(method: string, path: string, q: URLSearchParams, body: any): Re
       backups.push({ id: id("bak_"), svc: s.id, created: now(), size: body?.volume ? 219_000_000 : 39_600_000, volume: body?.volume });
       return ok({ id: backups[backups.length - 1].id });
     }
+    if (rest === "/drill" && method === "PUT") return (s.drillOff = !body?.enabled), ok();
+    if (rest === "/drills") {
+      const vol: string | undefined = (method === "POST" ? body?.volume : q.get("volume")) || undefined;
+      if (!vol && !isDb(s.form.kind)) return ok({ supported: false, reason: `${name} has no database to restore.`, enabled: false, panel_enabled: drillsOn, last_ok: null, drills: [], rpo_ms: 0, rto_ms: 0 });
+      const latest = backups.filter((b) => b.svc === s.id && b.volume === vol).at(-1);
+      if (method === "POST") {
+        if (!latest) return err(400, "There is no backup to restore yet.");
+        const d: Drill = { id: id("drl_"), svc: s.id, backup: latest.id, created: now(), restoreMs: 4_900, count: vol ? 1_843 : Object.keys(DATA).length, volume: vol };
+        return drills.push(d), ok({ id: d.id });
+      }
+      const done = (d: Drill) => now() - d.created > d.restoreMs;
+      const view = (d: Drill) => ({ id: d.id, backup_id: d.backup, state: done(d) ? "ok" : "running", created_at: d.created,
+        ...(done(d) && { restore_ms: d.restoreMs, finished_at: d.created + d.restoreMs, ...(vol ? { files: d.count } : { tables: d.count }) }) });
+      const mine = drills.filter((d) => d.svc === s.id && d.volume === vol).reverse();
+      const lastOk = mine.find(done);
+      return ok({ supported: true, enabled: !s.drillOff, panel_enabled: drillsOn, last_ok: lastOk ? view(lastOk) : null, drills: mine.map(view),
+        rpo_ms: latest ? now() - latest.created : 0, rto_ms: lastOk?.restoreMs ?? 0 });
+    }
     if (rest === "/restore" && s.form.kind !== "postgres") {
       return ok({ deploy: newDeploy(s, current(s)?.commit ?? commits[3], true, { restore: true }).id });
     }
@@ -642,6 +665,7 @@ function handle(method: string, path: string, q: URLSearchParams, body: any): Re
 
   if (path === "/api/recovery-key") return method === "GET" ? ok({ set: true, fingerprint: b64(recovery.pub).slice(0, 8) }) : ok();
   if (path === "/api/adopt") return method === "GET" ? ok({ adopting: false, lines: [], seen: "" }) : ok();
+  if (path === "/api/settings/drill") return method === "PUT" ? ((drillsOn = !!body?.enabled), ok()) : ok({ enabled: drillsOn });
   if (path === "/api/settings/storage") {
     if (method === "PUT") storage = { set: true, endpoint: body.endpoint, bucket: body.bucket, region: body.region, access_key_end: String(body.access_key).slice(-4) };
     return method === "PUT" ? ok() : ok(storage);
