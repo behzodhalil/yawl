@@ -101,7 +101,8 @@ main .page{margin:0 auto;max-width:760px;width:100%;padding:40px 24px;display:fl
 
 {{define "new"}}
 <div class="ph"><div><h1>Create your panel</h1><p class="sub">One panel per account.</p></div></div>
-<form class="card pad col" style="gap:16px" method="post" action="/new">
+{{if .Full}}<div class="callout" role="status"><span>Yawl Cloud is full for now. {{if .Email}}You are on the waitlist: we will write to {{.Email}} when a spot opens.{{else}}GitHub gave us no email for you, so check back here in a few days.{{end}}</span></div>
+{{else}}<form class="card pad col" style="gap:16px" method="post" action="/new">
 <div class="field"><label for="name">Name</label>
 <input id="name" class="in" name="name" value="{{.Name}}" placeholder="acme" autocomplete="off" required>
 <span class="hint">Lowercase letters, digits and dashes. Your panel will be at <code>{{.Example}}</code>, with your name for acme.</span></div>
@@ -109,7 +110,7 @@ main .page{margin:0 auto;max-width:760px;width:100%;padding:40px 24px;display:fl
 <label class="check"><input type="checkbox" name="terms"><span>I accept the <a href="/terms" style="text-decoration:underline">terms</a> and the <a href="/privacy" style="text-decoration:underline">privacy notice</a>.</span></label>
 {{if .Error}}<div class="callout bad" role="alert"><span>{{.Error}}</span></div>{{end}}
 <div><button class="btn pri">Create panel</button></div>
-</form>
+</form>{{end}}
 {{end}}
 
 {{define "me"}}
@@ -155,7 +156,7 @@ main .page{margin:0 auto;max-width:760px;width:100%;padding:40px 24px;display:fl
 {{define "privacy"}}
 <div class="ph"><div><h1>Privacy</h1></div></div>
 <div class="legal">
-<p>From GitHub we keep your account number, user name and email: to know it is you.</p>
+<p>From GitHub we keep your account number, user name and email: to know it is you, and to write to you when a spot opens if Yawl Cloud is full.</p>
 <p>Your panel's variables are sealed in your browser to your own servers: we cannot read them.</p>
 <p>Some settings in your panel are kept encrypted with a key on our machine: Git tokens, storage keys and a Hetzner token if you add one. Someone with root on our machine could read those. We do not look at them.</p>
 <p>Your panel's database is backed up every night to our storage, encrypted, and kept 14 days.</p>
