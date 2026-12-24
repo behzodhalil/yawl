@@ -283,8 +283,18 @@ func (f *front) newPage(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	} else if has {
 		data["Name"], data["Error"] = c.Name, "Your panel "+c.Name+" was not finished. Press the button to finish it."
+	} else if full, err := f.st.full(f.cfg.MaxCells, f.cfg.Servers); err == nil && full {
+		data = f.onWaitlist(id)
 	}
 	f.render(w, r, 200, "new", data)
+}
+
+func (f *front) onWaitlist(id int64) map[string]any {
+	if err := f.st.waitlist(id, time.Now()); err != nil {
+		slog.Error("cloud: put an account on the waitlist", "account", id, "err", err)
+	}
+	_, email := f.st.person(id)
+	return map[string]any{"Full": true, "Email": email}
 }
 
 func (f *front) host(name string) string { return strings.ReplaceAll(f.cfg.CellHost, "{name}", name) }
@@ -335,7 +345,7 @@ func (f *front) create(w http.ResponseWriter, r *http.Request, id int64) {
 		again(name + " is taken.")
 		return
 	case errors.Is(err, errFull):
-		again("Yawl Cloud is full for now.")
+		f.render(w, r, 400, "new", f.onWaitlist(id))
 		return
 	case errors.Is(err, errInvite):
 		again("That invite code is not one of ours.")

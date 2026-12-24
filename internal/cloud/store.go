@@ -36,6 +36,7 @@ var usageColumns = []string{
 	`ALTER TABLE accounts ADD COLUMN server_at INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE accounts ADD COLUMN deploy_at INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE accounts ADD COLUMN card_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE accounts ADD COLUMN waitlist_at INTEGER NOT NULL DEFAULT 0`,
 }
 
 var addonColumns = []string{
@@ -200,14 +201,10 @@ func (s *frontDB) reserve(name string, account int64, token, version string, max
 	if err != nil {
 		return "", err
 	}
-	n := 0
-	for _, c := range per {
-		n += c
-	}
-	at := place(servers, per)
-	if max > 0 && n >= max || at < 0 {
+	if isFull(per, max, servers) {
 		return "", errFull
 	}
+	at := place(servers, per)
 	var until int64
 	if tx.QueryRow(`SELECT until FROM retired WHERE name = ?`, name).Scan(&until) == nil && until > time.Now().UnixMilli() {
 		return "", errRetired
@@ -240,6 +237,53 @@ func (s *frontDB) reserve(name string, account int64, token, version string, max
 		return "", err
 	}
 	return srv, tx.Commit()
+}
+
+func isFull(per map[string]int, max int, servers []CellServer) bool {
+	n := 0
+	for _, c := range per {
+		n += c
+	}
+	return max > 0 && n >= max || place(servers, per) < 0
+}
+
+func (s *frontDB) full(max int, servers []CellServer) (bool, error) {
+	per, err := countPerServer(s.db)
+	if err != nil {
+		return false, err
+	}
+	return isFull(per, max, servers), nil
+}
+
+func (s *frontDB) waitlist(account int64, now time.Time) error {
+	_, err := s.db.Exec(`UPDATE accounts SET waitlist_at = ? WHERE id = ? AND waitlist_at = 0`, now.UnixMilli(), account)
+	return err
+}
+
+type waiter struct {
+	Login string `json:"login"`
+	Email string `json:"email"`
+	Since string `json:"since"`
+}
+
+func (s *frontDB) waiting() ([]waiter, error) {
+	rows, err := s.db.Query(`SELECT login, email, waitlist_at FROM accounts a WHERE waitlist_at != 0
+		AND NOT EXISTS (SELECT 1 FROM cells c WHERE c.account_id = a.id) ORDER BY waitlist_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []waiter{}
+	for rows.Next() {
+		var w waiter
+		var at int64
+		if err := rows.Scan(&w.Login, &w.Email, &at); err != nil {
+			return nil, err
+		}
+		w.Since = time.UnixMilli(at).UTC().Format(time.RFC3339)
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }
 
 func (s *frontDB) home(name string) error {

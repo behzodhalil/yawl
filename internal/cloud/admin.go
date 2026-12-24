@@ -29,6 +29,17 @@ func (f *front) routesAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/upgrade", f.admin(f.upgrade))
 	mux.HandleFunc("GET /admin/servers", f.admin(f.servers))
 	mux.HandleFunc("GET /admin/funnel", f.admin(f.funnel))
+	mux.HandleFunc("GET /admin/waitlist", f.admin(f.waiting))
+}
+
+func (f *front) waiting(w http.ResponseWriter, r *http.Request) {
+	out, err := f.st.waiting()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
 }
 
 func (f *front) funnel(w http.ResponseWriter, r *http.Request) {
