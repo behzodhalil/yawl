@@ -276,8 +276,27 @@ func TestFrontLimitsAndInvites(t *testing.T) {
 		t.Fatalf("%d", res.StatusCode)
 	}
 	q := f.person(t, "c2")
-	if _, b := q.post("/new", url.Values{"name": {"beta"}, "terms": {"on"}, "invite": {"yawl-first"}}); !strings.Contains(b, "Yawl Cloud is full for now.") {
+	if _, b := q.post("/new", url.Values{"name": {"beta"}, "terms": {"on"}, "invite": {"yawl-first"}}); !strings.Contains(b, "Yawl Cloud is full for now. You are on the waitlist: we will write to a@acme.uz when a spot opens.") {
 		t.Fatalf("%s", b)
+	}
+	res := f.person(t, "c3").get("/new")
+	page, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if s := string(page); !strings.Contains(s, "we will write to n@acme.uz") || strings.Contains(s, `action="/new"`) {
+		t.Fatalf("/new when full: %s", s)
+	}
+	if code, b, typ := adminGet(t, f, "/admin/waitlist", "admin-tok"); code != 200 || typ != "application/json" ||
+		!strings.HasPrefix(b, `[{"login":"aziz","email":"a@acme.uz","since":"`) || !strings.Contains(b, `{"login":"nodira","email":"n@acme.uz"`) || strings.Contains(b, "behzod") {
+		t.Fatalf("waitlist: %d %s %s", code, typ, b)
+	}
+	if code, _, _ := adminGet(t, f, "/admin/waitlist", ""); code != 401 {
+		t.Fatalf("waitlist without a token: %d", code)
+	}
+	if _, err := f.st(t).db.Exec(`INSERT INTO cells (name, account_id, created_at) VALUES ('late', 2, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, _ := adminGet(t, f, "/admin/waitlist", "admin-tok"); strings.Contains(b, "aziz") || !strings.Contains(b, "nodira") {
+		t.Fatalf("a waiter with a panel is still listed: %s", b)
 	}
 }
 
