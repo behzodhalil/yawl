@@ -26,12 +26,15 @@ type Watch struct {
 	mu      sync.Mutex
 	fails   map[string]int
 	started time.Time
+
+	routedForBoot map[string]int64
 }
 
 const (
 	failsInARow    = 3
 	rollbackWindow = 5 * time.Minute
 	offlineAfter   = 2 * time.Minute
+	sameBootWithin = 30 * time.Second
 )
 
 func (w *Watch) now() time.Time {
@@ -69,7 +72,48 @@ func (w *Watch) Tick(ctx context.Context) error {
 		}
 	}
 	w.mu.Unlock()
+	if err := w.rerouteAfterBoot(ctx, svcs); err != nil {
+		return err
+	}
 	return w.servers(ctx)
+}
+
+func (w *Watch) rerouteAfterBoot(ctx context.Context, svcs []db.LiveServicesRow) error {
+	if w.routedForBoot == nil {
+		w.routedForBoot = map[string]int64{}
+	}
+	now := w.now()
+	boots := map[string]int64{}
+	web := map[string]bool{}
+	for _, s := range svcs {
+		if s.Kind != "web" {
+			continue
+		}
+		web[s.ID] = true
+		booted, ok := boots[s.ServerID]
+		if !ok {
+			srv, err := w.St.Q.GetServer(ctx, s.ServerID)
+			if err != nil {
+				return err
+			}
+			if srv.LastHeartbeat.Valid && now.Sub(time.UnixMilli(srv.LastHeartbeat.Int64)) < offlineAfter {
+				booted = srv.BootedAt
+			}
+			boots[s.ServerID] = booted
+		}
+		if d := booted - w.routedForBoot[s.ID]; booted == 0 || max(d, -d) < sameBootWithin.Milliseconds() {
+			continue
+		}
+		if err := Reroute(ctx, w.St.Q, w.GW, s.ID); err == nil || errors.Is(err, ErrDeployRunning) || errors.Is(err, ErrMoving) {
+			w.routedForBoot[s.ID] = booted
+		}
+	}
+	for id := range w.routedForBoot {
+		if !web[id] {
+			delete(w.routedForBoot, id)
+		}
+	}
+	return nil
 }
 
 func (w *Watch) probe(ctx context.Context, s db.LiveServicesRow) error {

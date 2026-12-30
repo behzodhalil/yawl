@@ -313,3 +313,73 @@ func TestFailsForgetsReplaced(t *testing.T) {
 		t.Fatalf("fails %v", w.fails)
 	}
 }
+
+func booted(t *testing.T, st *store.Store, boot, seen time.Time) {
+	t.Helper()
+	if _, err := st.DB.Exec(`UPDATE servers SET booted_at = ?, last_heartbeat = ? WHERE id = 'srv_1'`, boot.UnixMilli(), seen.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func switches(gw *probes) int {
+	n := 0
+	for _, c := range gw.sent {
+		if c.Name == proto.CmdSwitchRoute {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRebootReroutesOncePerBoot(t *testing.T) {
+	st, _, _, _ := twoDeploys(t)
+	gw := &probes{up: true}
+	w := &Watch{St: st, GW: gw, App: app.New(st)}
+	at := ticks(t, w, tLive.Add(6*time.Minute), 1)
+	if n := switches(gw); n != 0 {
+		t.Fatalf("boot unknown: %d route switches, want 0", n)
+	}
+	booted(t, st, tLive, at)
+	at = ticks(t, w, at, 2)
+	if n := switches(gw); n != 1 {
+		t.Fatalf("first boot seen: %d route switches, want 1", n)
+	}
+	booted(t, st, tLive.Add(time.Second), at)
+	at = ticks(t, w, at, 2)
+	if n := switches(gw); n != 1 {
+		t.Fatalf("same boot a second off: %d route switches, want 1", n)
+	}
+	booted(t, st, at.Add(-time.Minute), at)
+	ticks(t, w, at, 2)
+	if n := switches(gw); n != 2 {
+		t.Fatalf("after a reboot: %d route switches, want 2", n)
+	}
+}
+
+func TestRebootRerouteRetriesUntilTheAppHasAnAddress(t *testing.T) {
+	st, _, _, _ := twoDeploys(t)
+	gw := &probes{up: true}
+	gw.fail = map[string]string{proto.CmdSwitchRoute: "no copy of yawl-acme-production-api has an address"}
+	w := &Watch{St: st, GW: gw, App: app.New(st)}
+	start := tLive.Add(6 * time.Minute)
+	booted(t, st, tLive, start)
+	at := ticks(t, w, start, 2)
+	booted(t, st, tLive, at)
+	delete(gw.fail, proto.CmdSwitchRoute)
+	ticks(t, w, at, 2)
+	if n := switches(gw); n != 3 {
+		t.Fatalf("%d route switches, want 2 refused then 1 that took", n)
+	}
+}
+
+func TestRebootRerouteWaitsForTheAgent(t *testing.T) {
+	st, _, _, _ := twoDeploys(t)
+	gw := &probes{up: true}
+	w := &Watch{St: st, GW: gw, App: app.New(st)}
+	start := tLive.Add(6 * time.Minute)
+	booted(t, st, tLive, start.Add(-offlineAfter))
+	ticks(t, w, start, 2)
+	if n := switches(gw); n != 0 {
+		t.Fatalf("agent silent for %s: %d route switches, want 0", offlineAfter, n)
+	}
+}
