@@ -104,7 +104,7 @@ func (w *Watch) rerouteAfterBoot(ctx context.Context, svcs []db.LiveServicesRow)
 		if d := booted - w.routedForBoot[s.ID]; booted == 0 || max(d, -d) < sameBootWithin.Milliseconds() {
 			continue
 		}
-		if err := Reroute(ctx, w.St.Q, w.GW, s.ID); err == nil || errors.Is(err, ErrDeployRunning) || errors.Is(err, ErrMoving) {
+		if Reroute(ctx, w.St.Q, w.GW, s.ID) == nil {
 			w.routedForBoot[s.ID] = booted
 		}
 	}

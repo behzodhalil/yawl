@@ -383,3 +383,23 @@ func TestRebootRerouteWaitsForTheAgent(t *testing.T) {
 		t.Fatalf("agent silent for %s: %d route switches, want 0", offlineAfter, n)
 	}
 }
+
+func TestRebootRerouteAfterADeployThatFails(t *testing.T) {
+	st, _, first, _ := twoDeploys(t)
+	gw := &probes{up: true}
+	w := &Watch{St: st, GW: gw, App: app.New(st)}
+	if _, err := st.DB.Exec(`UPDATE deploys SET state = 'building' WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	start := tLive.Add(6 * time.Minute)
+	booted(t, st, tLive, start)
+	at := ticks(t, w, start, 1)
+	if _, err := st.DB.Exec(`UPDATE deploys SET state = 'failed' WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	booted(t, st, tLive, at)
+	ticks(t, w, at, 1)
+	if n := switches(gw); n != 1 {
+		t.Fatalf("%d route switches after the deploy failed, want 1", n)
+	}
+}
